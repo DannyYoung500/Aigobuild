@@ -18,6 +18,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../lib/firebase';
+import { checkSupabaseConnection } from '../lib/supabase';
 import { apiRequest } from '../services/apiClient';
 import { clearGoogleWorkspaceSession } from '../services/googleWorkspace';
 import {
@@ -230,6 +231,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Test Firestore connection once on mount and observe auth state
   useEffect(() => {
     void testConnection();
+    void checkSupabaseConnection().then((result) => {
+      if (result.status !== 'connected' && result.status !== 'not_configured') {
+        console.warn('Supabase connection check failed:', result.message);
+      }
+    });
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
