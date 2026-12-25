@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the studio.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address associated with the account.",
+          "format": "email",
+          "maxLength": 160
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Preferred visual appearance mode."
+        },
+        "defaultMode": {
+          "type": "string",
+          "enum": ["plan", "build"],
+          "description": "Default AI workspace mode."
+        },
+        "defaultReasoning": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Default Gemini reasoning depth."
+        },
+        "autoPreview": {
+          "type": "boolean",
+          "description": "Whether preview refreshes automatically after file updates."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "theme",
+        "defaultMode",
+        "defaultReasoning",
+        "autoPreview",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "An AigoBuild application project owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the project owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable project name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Concise summary of what the application does.",
+          "maxLength": 400
+        },
+        "templateId": {
+          "type": "string",
+          "description": "Optional identifier of the template this project was created from.",
+          "maxLength": 80
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["plan", "build"],
+          "description": "Current AI workspace mode for this project."
+        },
+        "entryFile": {
+          "type": "string",
+          "description": "Entry file path used for preview rendering.",
+          "maxLength": 160
+        },
+        "fileCount": {
+          "type": "integer",
+          "description": "Count of source files stored in the project."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "ready", "error"],
+          "description": "Current project state based on real build/check outcomes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "description",
+        "mode",
+        "entryFile",
+        "fileCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectFile": {
+      "title": "ProjectFile",
+      "description": "A single source code file inside a project.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Parent project document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "path": {
+          "type": "string",
+          "description": "Normalized relative file path inside the project.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "language": {
+          "type": "string",
+          "description": "Syntax language label for the file.",
+          "maxLength": 40
+        },
+        "content": {
+          "type": "string",
+          "description": "Raw UTF-8 source contents of the file.",
+          "maxLength": 200000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last save."
+        }
+      },
+      "required": ["ownerId", "projectId", "path", "language", "content", "updatedAt"]
+    },
+    "ProjectMessage": {
+      "title": "ProjectMessage",
+      "description": "A conversation turn between the user and the AigoBuild AI assistant.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Parent project document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Message author role."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["plan", "build"],
+          "description": "Workspace mode active when this message was created."
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown text body of the message.",
+          "maxLength": 60000
+        },
+        "filePaths": {
+          "type": "array",
+          "description": "Relative paths of files generated or modified by this turn."
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "Optional error text if generation or validation failed.",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was stored."
+        }
+      },
+      "required": ["ownerId", "projectId", "role", "mode", "content", "filePaths", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and studio preferences strictly owned by userId."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Top-level projects scoped strictly to ownerId."
+    },
+    "/projects/{projectId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/ProjectFile" },
+      "description": "Source files belonging to a project owned by ownerId."
+    },
+    "/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ProjectMessage" },
+      "description": "AI chat history messages belonging to a project owned by ownerId."
+    }
+  }
+}

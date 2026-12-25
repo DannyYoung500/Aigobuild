@@ -1,0 +1,484 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
+import { tryExtractAuth } from './server/auth.ts';
+import { decryptJsonObject } from './server/crypto.ts';
+import { apiRouter } from './server/routes.ts';
+import { getMemberRole, readStore, recordUsageEvent } from './server/store.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+function createGeminiClient(overrideKey?: string): GoogleGenAI | null {
+  const apiKey = (overrideKey?.trim() || process.env.GEMINI_API_KEY?.trim() || '');
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+const MessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().min(1).max(60000),
+});
+
+const ProjectFileSchema = z.object({
+  path: z.string().min(1).max(200),
+  content: z.string().max(200000),
+});
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+const AttachmentSchema = z.object({
+  name: z.string().min(1).max(160),
+  mimeType: z.string().min(1).max(120),
+  kind: z.enum(['image', 'document']),
+  data: z.string().max(6_000_000),
+});
+
+const ToolContextSchema = z.object({
+  provider: z.string().min(1).max(60),
+  label: z.string().min(1).max(120),
+  summary: z.string().min(1).max(15000),
+});
+
+const ChatRequestSchema = z.object({
+  mode: z.enum(['plan', 'build']),
+  reasoning: z.enum(['low', 'medium', 'high']).optional().default('medium'),
+  messages: z.array(MessageSchema).min(1).max(40),
+  files: z.array(ProjectFileSchema).max(40).optional().default([]),
+  attachments: z.array(AttachmentSchema).max(5).optional().default([]),
+  projectName: z.string().max(100).optional().default('Untitled Project'),
+  projectId: z.string().max(128).optional().default('unknown'),
+  workspaceId: z.string().max(128).optional(),
+  selectedConnectorIds: z.array(z.string().max(128)).max(30).optional(),
+  toolContext: z.array(ToolContextSchema).max(8).optional().default([]),
+});
+
+const TitleRequestSchema = z.object({
+  prompt: z.string().min(1).max(1000),
+});
+
+const PLAN_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack software architect operating in PLAN mode.
+
+Your job:
+1. Understand what the user wants to build.
+2. If critical requirements are missing or ambiguous (target users, key workflow, visual theme, data structure), ask 2 to 4 crisp, concrete clarification questions before proposing a build.
+3. Otherwise, write a concise, actionable architectural plan with:
+   - Scope & core user flows
+   - File structure to generate (list exact paths like index.html, styles.css, app.js)
+   - Technical approach & data model
+   - Verification checklist
+4. Do NOT emit <<<FILE ...>>> code blocks in Plan mode. Keep responses tight, structured in clean Markdown, and free of filler or fluff.`;
+
+const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior software engineer operating in BUILD mode.
+
+Generate complete, working, self-contained application source files that render cleanly inside a browser sandboxed iframe (standard HTML5 + CSS3 + modern vanilla ES6 JavaScript, OR clean modular files linked from index.html). Do NOT require a remote build step or broken external packages.
+
+Strict output rules:
+1. Brief 1-3 sentence summary explaining what you built or changed.
+2. Output EVERY created or modified file using this exact delimiter format:
+<<<FILE path="index.html">>>
+...complete file contents...
+<<<END_FILE>>>
+<<<FILE path="styles.css">>>
+...complete file contents...
+<<<END_FILE>>>
+<<<FILE path="app.js">>>
+...complete file contents...
+<<<END_FILE>>>
+3. Always link styles.css and app.js from index.html with relative paths (./styles.css, ./app.js) whenever using multiple files.
+4. Keep styling refined, monochrome black/white/silver by default unless the user specifically asks for color.
+5. Never emit placeholders, "// TODO" stubs, or truncated snippets — write complete, runnable code with real interactive handlers, accessible labels, and responsive layouts.
+6. If the user's request is impossible without clarifications or external credentials, ask concise questions instead of emitting broken files.`;
+
+function formatConversationPrompt(
+  projectName: string,
+  files: Array<{ path: string; content: string }>,
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  mode: 'plan' | 'build'
+): string {
+  const fileContext =
+    files.length > 0
+      ? files
+          .slice(0, 16)
+          .map((file) => {
+            const snippet =
+              file.content.length > 18000
+                ? `${file.content.slice(0, 18000)}\n/* ...truncated for context window... */`
+                : file.content;
+            return `--- EXISTING FILE: ${file.path} ---\n${snippet}`;
+          })
+          .join('\n\n')
+      : 'No existing files yet.';
+
+  const history = messages
+    .map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}:\n${m.content}`)
+    .join('\n\n');
+
+  return [
+    `PROJECT: ${projectName}`,
+    `MODE: ${mode.toUpperCase()}`,
+    `CURRENT FILES:\n${fileContext}`,
+    `CONVERSATION:\n${history}`,
+    mode === 'build'
+      ? 'Respond with a brief summary followed by complete <<<FILE path="...">>> ... <<<END_FILE>>> blocks for every file needed so the app works immediately in the browser preview.'
+      : 'Respond in Plan mode with clarification questions (if needed) or a crisp architectural plan. Do not output <<<FILE>>> blocks.',
+  ].join('\n\n');
+}
+
+function formatGeminiError(error: unknown): { status: number; message: string } {
+  const raw = error instanceof Error ? error.message : String(error);
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
+    return {
+      status: 403,
+      message: 'Your Gemini API key was rejected or lacks permission. Please verify GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message: 'Gemini API quota reached. Please wait a moment or check your billing tier in Settings > Secrets.',
+    };
+  }
+  if (lower.includes('404') || lower.includes('not_found')) {
+    return {
+      status: 404,
+      message: 'The requested Gemini model endpoint was not found. Please check SDK configuration.',
+    };
+  }
+  return {
+    status: 502,
+    message: `Gemini API request failed: ${raw}`,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '15mb' }));
+  app.use('/api', apiRouter);
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const configured = Boolean(
+      process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
+    );
+    res.json({
+      ok: true,
+      aiConfigured: configured,
+      model: 'gemini-helium',
+    });
+  });
+
+  app.post('/api/ai/title', async (req: Request, res: Response) => {
+    const parsed = TitleRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid prompt payload.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: `Write a concise 2 to 4 word project title for this app idea. Return only the title with no quotes or punctuation.\n\nIdea: ${parsed.data.prompt}`,
+        store: false,
+      });
+      const title = (interaction.output_text ?? '').trim().replace(/^["']|["']$/g, '').slice(0, 60);
+      if (!title) {
+        res.status(502).json({ error: 'Model returned an empty title.' });
+        return;
+      }
+      res.json({ title });
+    } catch (error) {
+      const mapped = formatGeminiError(error);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  app.post('/api/ai/chat', async (req: Request, res: Response) => {
+    const parsed = ChatRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid request body. Provide mode, messages, and optional files.',
+      });
+      return;
+    }
+
+    const {
+      mode,
+      reasoning,
+      messages,
+      files,
+      attachments,
+      projectName,
+      projectId,
+      workspaceId,
+      selectedConnectorIds,
+      toolContext,
+    } = parsed.data;
+    const authUser = await tryExtractAuth(req);
+    let workspaceGeminiKey: string | undefined;
+    let permittedConnectorsNote = '';
+
+    if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
+      const store = readStore();
+      const selectedSet = Array.isArray(selectedConnectorIds) ? new Set(selectedConnectorIds) : null;
+      const activeConnectors = store.connectors.filter((c) => {
+        if (c.workspaceId !== workspaceId || c.status !== 'connected') return false;
+        if (c.scopeType === 'end_user') return false;
+        if (!c.useInAiBuilder) return false;
+        if (selectedSet && !selectedSet.has(c.id)) return false;
+        if (Array.isArray(c.projectIds) && c.projectIds.length > 0 && projectId !== 'unknown') {
+          if (!c.projectIds.includes(projectId)) return false;
+        }
+        return true;
+      });
+      const activeCustom = (store.customConnectors ?? []).filter((c) => {
+        if (c.workspaceId !== workspaceId || !c.enabled || c.status !== 'connected') return false;
+        if (selectedSet && !selectedSet.has(c.id)) return false;
+        if (Array.isArray(c.projectIds) && c.projectIds.length > 0 && projectId !== 'unknown') {
+          if (!c.projectIds.includes(projectId)) return false;
+        }
+        return true;
+      });
+      if (activeConnectors.length > 0 || activeCustom.length > 0) {
+        const lines = [
+          ...activeConnectors.map(
+            (c) => `- ${c.label} (${c.provider}, scope: ${c.scopeType ?? 'workspace'}): [${c.scopes.join(', ')}]`
+          ),
+          ...activeCustom.map(
+            (c) => `- ${c.name} (custom ${c.kind.toUpperCase()}): tools [${c.tools.join(', ') || 'configured'}]`
+          ),
+        ];
+        permittedConnectorsNote = `\n\nCONNECTED WORKSPACE SERVICES (permitted for AI awareness; secrets are never shared, confirm with user before mutating/publishing):\n${lines.join('\n')}`;
+      }
+      const gemConnector = store.connectors.find(
+        (c) => c.workspaceId === workspaceId && c.provider === 'gemini' && c.status === 'connected'
+      );
+      if (gemConnector) {
+        try {
+          const decrypted = decryptJsonObject(gemConnector.encryptedPayload);
+          if (decrypted.apiKey) workspaceGeminiKey = decrypted.apiKey;
+        } catch {
+          // Fall back to process.env.GEMINI_API_KEY
+        }
+      }
+    }
+
+    const ai = createGeminiClient(workspaceGeminiKey);
+    if (!ai) {
+      if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
+        recordUsageEvent({
+          ownerUid: authUser.uid,
+          workspaceId,
+          projectId,
+          projectName,
+          kind: mode === 'build' ? 'build' : 'ai_request',
+          mode,
+          model: 'gemini-helium',
+          inputTokens: 0,
+          outputTokens: 0,
+          status: 'error',
+          errorMessage: 'GEMINI_API_KEY is not configured.',
+          durationMs: 0,
+        });
+      }
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable AI generation.',
+      });
+      return;
+    }
+
+    const toolContextNote =
+      toolContext.length > 0
+        ? `\n\nLIVE CONNECTED TOOL CONTEXT (read-only outputs explicitly authorized by the user):\n${toolContext
+            .map((t) => `--- ${t.label} (${t.provider}) ---\n${t.summary.slice(0, 12000)}`)
+            .join('\n\n')}`
+        : '';
+
+    const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
+    const systemInstruction =
+      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) + permittedConnectorsNote;
+
+    const safeFileName = (name: string) => name.replace(/[\r\n\t\0]/g, ' ').slice(0, 120);
+    let interactionInput:
+      | string
+      | Array<
+          | { type: 'text'; text: string }
+          | { type: 'image'; mime_type: string; data: string }
+          | { type: 'document'; mime_type: string; data: string }
+        > = prompt;
+
+    if (attachments.length > 0) {
+      const blocks: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'document'; mime_type: string; data: string }
+      > = [{ type: 'text', text: prompt }];
+
+      for (const att of attachments) {
+        const cleanName = safeFileName(att.name);
+        if (att.kind === 'image' && ALLOWED_IMAGE_MIMES.has(att.mimeType)) {
+          blocks.push({
+            type: 'text',
+            text: `Attached image reference: ${cleanName}`,
+          });
+          blocks.push({
+            type: 'image',
+            mime_type: att.mimeType,
+            data: att.data,
+          });
+        } else if (att.kind === 'document' && att.mimeType === 'application/pdf') {
+          blocks.push({
+            type: 'text',
+            text: `Attached PDF document: ${cleanName}`,
+          });
+          blocks.push({
+            type: 'document',
+            mime_type: 'application/pdf',
+            data: att.data,
+          });
+        } else if (att.kind === 'document') {
+          const snippet = att.data.slice(0, 40000);
+          blocks.push({
+            type: 'text',
+            text: `--- ATTACHED DOCUMENT: ${cleanName} ---\n${snippet}`,
+          });
+        }
+      }
+
+      interactionInput = blocks;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    const startedAt = Date.now();
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    try {
+      const stream = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: interactionInput,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: reasoning,
+        },
+        stream: true,
+        store: false,
+      });
+
+      for await (const event of stream) {
+        if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+          writeEvent({ type: 'delta', text: event.delta.text });
+        }
+        const maybeUsage = (event as { interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } } }).interaction?.usage;
+        if (maybeUsage) {
+          if (typeof maybeUsage.total_input_tokens === 'number') inputTokens = maybeUsage.total_input_tokens;
+          if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
+        }
+      }
+
+      if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
+        recordUsageEvent({
+          ownerUid: authUser.uid,
+          workspaceId,
+          projectId,
+          projectName,
+          kind: mode === 'build' ? 'build' : 'ai_request',
+          mode,
+          model: 'gemini-helium',
+          inputTokens,
+          outputTokens,
+          status: 'success',
+          durationMs: Date.now() - startedAt,
+        });
+      }
+
+      writeEvent({ type: 'done' });
+      res.end();
+    } catch (error) {
+      const mapped = formatGeminiError(error);
+      if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
+        recordUsageEvent({
+          ownerUid: authUser.uid,
+          workspaceId,
+          projectId,
+          projectName,
+          kind: mode === 'build' ? 'build' : 'ai_request',
+          mode,
+          model: 'gemini-helium',
+          inputTokens,
+          outputTokens,
+          status: 'error',
+          errorMessage: mapped.message,
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      writeEvent({ type: 'error', error: mapped.message });
+      res.end();
+    }
+  });
+
+  if (isProduction) {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.use((req: Request, res: Response, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      const indexFile = path.resolve(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`AigoBuild server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start AigoBuild server:', err);
+  process.exit(1);
+});

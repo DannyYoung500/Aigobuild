@@ -1,0 +1,505 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import { auth, googleProvider, testConnection } from '../lib/firebase';
+import { apiRequest } from '../services/apiClient';
+import { clearGoogleWorkspaceSession } from '../services/googleWorkspace';
+import {
+  createProject as createProjectStore,
+  DEFAULT_PREFS,
+  deleteProject as deleteProjectStore,
+  ensureUserProfile,
+  listProjects,
+  loadLocalPreferences,
+  saveLocalPreferences,
+  updateProjectMeta,
+  updateUserProfileRemote,
+} from '../services/storage';
+import type {
+  AiMode,
+  Project,
+  ProjectFile,
+  ProjectType,
+  PromptAttachment,
+  RoutePath,
+  TemplateItem,
+  UserPreferences,
+  WorkspaceInvitation,
+  WorkspaceSummary,
+} from '../types';
+
+export interface RouteState {
+  path: RoutePath;
+  projectId: string | null;
+  pendingPrompt: string | null;
+  pendingMode: AiMode | null;
+  pendingAttachments: PromptAttachment[];
+}
+
+interface AppContextValue {
+  user: User | null;
+  authReady: boolean;
+  displayName: string;
+  preferences: UserPreferences;
+  projects: Project[];
+  projectsLoading: boolean;
+  projectsError: string | null;
+  workspaces: WorkspaceSummary[];
+  activeWorkspaceId: string | null;
+  activeWorkspace: WorkspaceSummary | null;
+  pendingInvites: WorkspaceInvitation[];
+  setActiveWorkspaceId: (id: string) => void;
+  refreshWorkspaces: () => Promise<void>;
+  route: RouteState;
+  navigate: (
+    path: RoutePath,
+    opts?: {
+      projectId?: string | null;
+      pendingPrompt?: string | null;
+      pendingMode?: AiMode | null;
+      pendingAttachments?: PromptAttachment[];
+    }
+  ) => void;
+  clearPendingPrompt: () => void;
+  refreshProjects: () => Promise<void>;
+  createNewProject: (input: {
+    name: string;
+    description?: string;
+    templateId?: string;
+    iconUrl?: string;
+    projectType?: ProjectType;
+    mode?: AiMode;
+    files?: Array<{ path: string; content: string }>;
+  }) => Promise<{ project: Project; files: ProjectFile[] }>;
+  createFromTemplate: (template: TemplateItem) => Promise<Project>;
+  renameProject: (projectId: string, name: string) => Promise<void>;
+  updateProjectIdentity: (projectId: string, patch: { iconUrl?: string; projectType?: ProjectType }) => Promise<void>;
+  removeProject: (projectId: string) => Promise<void>;
+  patchProjectLocal: (projectId: string, patch: Partial<Project>) => void;
+  updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  updateAccountName: (newName: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (displayName: string, email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+const VALID_PATHS = new Set<RoutePath>([
+  '/',
+  '/login',
+  '/signup',
+  '/dashboard',
+  '/projects',
+  '/templates',
+  '/database',
+  '/integrations',
+  '/deployments',
+  '/analytics',
+  '/team',
+  '/billing',
+  '/docs',
+  '/workspace',
+  '/editor',
+  '/settings',
+  '/account',
+]);
+
+function parseBrowserRoute(): RouteState {
+  const pathname = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+  const projectId = params.get('project');
+
+  if (pathname.startsWith('/workspace')) {
+    return { path: '/workspace', projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+  }
+  if (pathname.startsWith('/editor')) {
+    return { path: '/editor', projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+  }
+  if (VALID_PATHS.has(pathname as RoutePath)) {
+    return { path: pathname as RoutePath, projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+  }
+  return { path: '/', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [preferences, setPreferences] = useState<UserPreferences>(() => loadLocalPreferences());
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('aigobuild_active_workspace');
+    } catch {
+      return null;
+    }
+  });
+  const [pendingInvites, setPendingInvites] = useState<WorkspaceInvitation[]>([]);
+  const [route, setRoute] = useState<RouteState>(() => parseBrowserRoute());
+
+  const setActiveWorkspaceId = useCallback((id: string) => {
+    setActiveWorkspaceIdState(id);
+    try {
+      localStorage.setItem('aigobuild_active_workspace', id);
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const refreshWorkspaces = useCallback(async () => {
+    if (!auth.currentUser) {
+      setWorkspaces([]);
+      setPendingInvites([]);
+      return;
+    }
+    try {
+      const data = await apiRequest<{
+        workspaces: WorkspaceSummary[];
+        pendingInvitesForMe: WorkspaceInvitation[];
+      }>('/api/workspaces');
+      setWorkspaces(data.workspaces);
+      setPendingInvites(data.pendingInvitesForMe ?? []);
+      setActiveWorkspaceIdState((prev) => {
+        if (prev && data.workspaces.some((w) => w.id === prev)) return prev;
+        const first = data.workspaces[0]?.id ?? null;
+        if (first) {
+          try {
+            localStorage.setItem('aigobuild_active_workspace', first);
+          } catch {
+            // Ignore
+          }
+        }
+        return first;
+      });
+    } catch {
+      // Keep current list on transient failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (user) {
+      void refreshWorkspaces();
+    } else {
+      setWorkspaces([]);
+      setPendingInvites([]);
+    }
+  }, [authReady, user, refreshWorkspaces]);
+
+  // Sync Tailwind v4 dark mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (preferences.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    saveLocalPreferences(preferences);
+  }, [preferences]);
+
+  // Listen to browser back/forward
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseBrowserRoute());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Test Firestore connection once on mount and observe auth state
+  useEffect(() => {
+    void testConnection();
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          const prof = await ensureUserProfile(
+            nextUser.uid,
+            nextUser.displayName || nextUser.email?.split('@')[0] || 'Builder',
+            nextUser.email || ''
+          );
+          setProfileName(prof.displayName);
+          setPreferences({
+            theme: prof.theme,
+            defaultMode: prof.defaultMode,
+            defaultReasoning: prof.defaultReasoning,
+            autoPreview: prof.autoPreview,
+          });
+        } catch {
+          setProfileName(nextUser.displayName || nextUser.email?.split('@')[0] || 'Builder');
+        }
+      } else {
+        clearGoogleWorkspaceSession();
+        setProfileName('');
+      }
+    });
+    return unsub;
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    if (!authReady) return;
+    setProjectsLoading(true);
+    setProjectsError(null);
+    try {
+      const list = await listProjects(user?.uid ?? null);
+      setProjects(list);
+    } catch (err) {
+      setProjectsError(err instanceof Error ? err.message : 'Could not load projects.');
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, [authReady, user?.uid]);
+
+  useEffect(() => {
+    void refreshProjects();
+  }, [refreshProjects]);
+
+  const navigate = useCallback(
+    (
+      path: RoutePath,
+      opts?: {
+        projectId?: string | null;
+        pendingPrompt?: string | null;
+        pendingMode?: AiMode | null;
+        pendingAttachments?: PromptAttachment[];
+      }
+    ) => {
+      const projectId = opts?.projectId ?? null;
+      const url = projectId ? `${path}?project=${encodeURIComponent(projectId)}` : path;
+      if (window.location.pathname + window.location.search !== url) {
+        window.history.pushState({}, '', url);
+      }
+      setRoute({
+        path,
+        projectId,
+        pendingPrompt: opts?.pendingPrompt ?? null,
+        pendingMode: opts?.pendingMode ?? null,
+        pendingAttachments: opts?.pendingAttachments ?? [],
+      });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    []
+  );
+
+  const clearPendingPrompt = useCallback(() => {
+    setRoute((prev) => ({ ...prev, pendingPrompt: null, pendingMode: null, pendingAttachments: [] }));
+  }, []);
+
+  const createNewProject = useCallback(
+    async (input: {
+      name: string;
+      description?: string;
+      templateId?: string;
+      iconUrl?: string;
+      projectType?: ProjectType;
+      mode?: AiMode;
+      files?: Array<{ path: string; content: string }>;
+    }) => {
+      const created = await createProjectStore(user?.uid ?? null, input);
+      setProjects((prev) => [created.project, ...prev]);
+      return created;
+    },
+    [user?.uid]
+  );
+
+  const createFromTemplate = useCallback(
+    async (template: TemplateItem) => {
+      const { project } = await createProjectStore(user?.uid ?? null, {
+        name: template.name,
+        description: template.description,
+        templateId: template.id,
+        mode: 'build',
+        files: template.files,
+      });
+      setProjects((prev) => [project, ...prev]);
+      return project;
+    },
+    [user?.uid]
+  );
+
+  const renameProject = useCallback(
+    async (projectId: string, name: string) => {
+      await updateProjectMeta(user?.uid ?? null, projectId, { name });
+      setProjects((prev) =>
+        prev.map((p) => (p.id === projectId ? { ...p, name, updatedAt: Date.now() } : p))
+      );
+    },
+    [user?.uid]
+  );
+
+  const updateProjectIdentity = useCallback(
+    async (projectId: string, patch: { iconUrl?: string; projectType?: ProjectType }) => {
+      await updateProjectMeta(user?.uid ?? null, projectId, patch);
+      setProjects((prev) =>
+        prev.map((p) => (p.id === projectId ? { ...p, ...patch, updatedAt: Date.now() } : p))
+      );
+    },
+    [user?.uid]
+  );
+
+  const removeProject = useCallback(
+    async (projectId: string) => {
+      await deleteProjectStore(user?.uid ?? null, projectId);
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    },
+    [user?.uid]
+  );
+
+  const patchProjectLocal = useCallback((projectId: string, patch: Partial<Project>) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, ...patch, updatedAt: Date.now() } : p))
+    );
+  }, []);
+
+  const updatePreferences = useCallback(
+    async (patch: Partial<UserPreferences>) => {
+      const next = { ...DEFAULT_PREFS, ...preferences, ...patch };
+      setPreferences(next);
+      saveLocalPreferences(next);
+      if (user?.uid) {
+        await updateUserProfileRemote(user.uid, patch);
+      }
+    },
+    [preferences, user?.uid]
+  );
+
+  const updateAccountName = useCallback(
+    async (newName: string) => {
+      const clean = newName.trim().slice(0, 80);
+      if (!user || !clean) return;
+      await updateProfile(user, { displayName: clean });
+      await updateUserProfileRemote(user.uid, { displayName: clean });
+      setProfileName(clean);
+    },
+    [user]
+  );
+
+  const loginWithGoogle = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const loginWithEmail = useCallback(async (email: string, password: string) => {
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const signUpWithEmail = useCallback(async (name: string, email: string, password: string) => {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    await updateProfile(cred.user, { displayName: name.trim().slice(0, 80) });
+    await sendEmailVerification(cred.user).catch(() => undefined);
+    await ensureUserProfile(cred.user.uid, name.trim().slice(0, 80), cred.user.email || email.trim());
+    setProfileName(name.trim().slice(0, 80));
+  }, []);
+
+  const logout = useCallback(async () => {
+    clearGoogleWorkspaceSession();
+    await signOut(auth);
+    setRoute({ path: '/', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] });
+    window.history.pushState({}, '', '/');
+  }, []);
+
+  const displayName = useMemo(() => {
+    if (profileName) return profileName;
+    if (user?.displayName) return user.displayName;
+    if (user?.email) return user.email.split('@')[0];
+    return 'Guest Builder';
+  }, [profileName, user]);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0] ?? null,
+    [workspaces, activeWorkspaceId]
+  );
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      user,
+      authReady,
+      displayName,
+      preferences,
+      projects,
+      projectsLoading,
+      projectsError,
+      workspaces,
+      activeWorkspaceId: activeWorkspace?.id ?? null,
+      activeWorkspace,
+      pendingInvites,
+      setActiveWorkspaceId,
+      refreshWorkspaces,
+      route,
+      navigate,
+      clearPendingPrompt,
+      refreshProjects,
+      createNewProject,
+      createFromTemplate,
+      renameProject,
+      updateProjectIdentity,
+      removeProject,
+      patchProjectLocal,
+      updatePreferences,
+      updateAccountName,
+      loginWithGoogle,
+      loginWithEmail,
+      signUpWithEmail,
+      logout,
+    }),
+    [
+      user,
+      authReady,
+      displayName,
+      preferences,
+      projects,
+      projectsLoading,
+      projectsError,
+      workspaces,
+      activeWorkspace,
+      pendingInvites,
+      setActiveWorkspaceId,
+      refreshWorkspaces,
+      route,
+      navigate,
+      clearPendingPrompt,
+      refreshProjects,
+      createNewProject,
+      createFromTemplate,
+      renameProject,
+      updateProjectIdentity,
+      removeProject,
+      patchProjectLocal,
+      updatePreferences,
+      updateAccountName,
+      loginWithGoogle,
+      loginWithEmail,
+      signUpWithEmail,
+      logout,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

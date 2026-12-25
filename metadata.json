@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "AigoBuild",
+  "description": "AI-powered application builder with Plan and Build modes, real generated source files, code editor, and live preview.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

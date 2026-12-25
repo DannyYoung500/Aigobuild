@@ -1,0 +1,196 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function ownsProject(projectId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/projects/$(projectId))
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'theme',
+          'defaultMode', 'defaultReasoning', 'autoPreview',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'theme',
+          'defaultMode', 'defaultReasoning', 'autoPreview',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() <= 160
+        && data.theme in ['dark', 'light']
+        && data.defaultMode in ['plan', 'build']
+        && data.defaultReasoning in ['low', 'medium', 'high']
+        && data.autoPreview is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'description', 'mode',
+          'entryFile', 'fileCount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'templateId', 'iconUrl', 'projectType', 'mode',
+          'entryFile', 'fileCount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 400
+        && (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 80))
+        && (!('iconUrl' in data) || (data.iconUrl is string && data.iconUrl.size() <= 280000))
+        && (!('projectType' in data) || data.projectType in ['web', 'saas', 'dashboard', 'commerce', 'marketplace', 'ai', 'tool', 'portfolio'])
+        && data.mode in ['plan', 'build']
+        && data.entryFile is string && data.entryFile.size() >= 1 && data.entryFile.size() <= 160
+        && data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 100
+        && data.status in ['draft', 'ready', 'error']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectFile(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'path', 'language', 'content', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'path', 'language', 'content', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId == projectId
+        && data.path is string && data.path.size() >= 1 && data.path.size() <= 200
+        && data.language is string && data.language.size() <= 40
+        && data.content is string && data.content.size() <= 200000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMessage(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'role', 'mode', 'content', 'filePaths', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'role', 'mode', 'content', 'filePaths', 'errorMessage', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId == projectId
+        && data.role in ['user', 'assistant']
+        && data.mode in ['plan', 'build']
+        && data.content is string && data.content.size() <= 60000
+        && data.filePaths is list && data.filePaths.size() <= 40
+        && (data.filePaths.size() == 0 || (data.filePaths[0] is string && data.filePaths[0].size() <= 200))
+        && (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'theme', 'defaultMode',
+          'defaultReasoning', 'autoPreview', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(projectId)
+        && isSignedIn()
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'iconUrl', 'projectType', 'mode', 'entryFile', 'fileCount', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
+
+      match /files/{fileId} {
+        allow get: if isValidId(projectId) && isValidId(fileId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(projectId)
+          && isValidId(fileId)
+          && isSignedIn()
+          && isValidProjectFile(incoming(), projectId)
+          && incoming().updatedAt == request.time
+          && ownsProject(projectId);
+        allow update: if isValidId(projectId)
+          && isValidId(fileId)
+          && isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && isValidProjectFile(incoming(), projectId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['path', 'language', 'content', 'updatedAt'])
+          && ownsProject(projectId);
+        allow delete: if isValidId(projectId)
+          && isValidId(fileId)
+          && isSignedIn()
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(projectId) && isValidId(messageId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(projectId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isValidProjectMessage(incoming(), projectId)
+          && incoming().createdAt == request.time
+          && ownsProject(projectId);
+        allow update: if false;
+        allow delete: if isValidId(projectId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
