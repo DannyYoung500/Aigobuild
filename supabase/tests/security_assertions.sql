@@ -79,6 +79,69 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'collaborative project read policies are missing';
   END IF;
+
+  -- New objects created by the postgres migration owner must not inherit
+  -- Data API privileges for anon/authenticated.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_default_acl d
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+    WHERE d.defaclrole = 'postgres'::regrole
+      AND d.defaclnamespace = 'public'::regnamespace
+      AND a.grantee IN ('anon'::regrole, 'authenticated'::regrole)
+      AND (
+        (d.defaclobjtype = 'r' AND a.privilege_type IN
+          ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN'))
+        OR (d.defaclobjtype = 'S' AND a.privilege_type IN ('USAGE','SELECT','UPDATE'))
+        OR (d.defaclobjtype = 'f' AND a.privilege_type = 'EXECUTE')
+      )
+  ) THEN
+    RAISE EXCEPTION 'postgres default privileges expose new public objects to Data API roles';
+  END IF;
+
+  -- Foreign-key columns used by authorization and workspace lookups must be indexed.
+  IF EXISTS (
+    SELECT 1
+    FROM (VALUES
+      ('connected_services','created_by'),
+      ('custom_connectors','created_by'),
+      ('custom_connectors','workspace_id'),
+      ('deployments','created_by'),
+      ('deployments','workspace_id'),
+      ('project_access','project_id'),
+      ('project_messages','owner_id'),
+      ('usage_events','workspace_id'),
+      ('workspace_activity','actor_id'),
+      ('workspace_invitations','invited_by'),
+      ('workspace_invitations','workspace_id'),
+      ('workspace_members','user_id'),
+      ('workspaces','owner_id')
+    ) AS required(table_name, column_name)
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM pg_index i
+      JOIN pg_class t ON t.oid = i.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey)
+      WHERE n.nspname = 'public'
+        AND t.relname = required.table_name
+        AND a.attname = required.column_name
+        AND i.indisvalid
+    )
+  ) THEN
+    RAISE EXCEPTION 'One or more required foreign-key indexes are missing';
+  END IF;
+
+  IF (
+    SELECT count(*) FROM pg_policies
+    WHERE schemaname='public'
+      AND tablename='project_access'
+      AND cmd='SELECT'
+      AND roles @> ARRAY['authenticated']::name[]
+  ) <> 1 THEN
+    RAISE EXCEPTION 'project_access should have one authenticated SELECT policy';
+  END IF;
+
 END;
 $tests$;
 
