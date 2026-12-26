@@ -26,6 +26,7 @@ import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
+import { WorkspaceWorkbenchBar } from '../components/WorkspaceWorkbenchBar';
 import { WorkspaceConnectorSelector } from '../components/WorkspaceConnectorSelector';
 import {
   DrivePickerModal,
@@ -1026,39 +1027,15 @@ export function WorkspacePage() {
             mobilePane === 'chat' ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          {/* Desktop tab bar */}
-          <div className="hidden lg:flex h-10 px-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] items-center justify-between shrink-0">
-            <div role="tablist" aria-label="Workbench view" className="flex items-center gap-1">
-              {([
-                { id: 'preview', label: 'Preview', icon: Eye },
-                { id: 'code', label: 'Code', icon: Code2 },
-                { id: 'files', label: `Files (${files.length})`, icon: FolderOpen },
-              ] as const).map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === tab.id}
-                    onClick={() => setRightTab(tab.id)}
-                    className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      rightTab === tab.id
-                        ? 'bg-zinc-200/80 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa]'
-                        : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-[11px] text-zinc-500 tabular-nums">
-              {files.length} {files.length === 1 ? 'file' : 'files'}
-              {dirtyFileIds.size > 0 ? ` · ${dirtyFileIds.size} unsaved` : ''}
-            </span>
-          </div>
+          <WorkspaceWorkbenchBar
+            activeTab={rightTab}
+            onTabChange={setRightTab}
+            fileCount={files.length}
+            unsavedCount={dirtyFileIds.size}
+            issueCount={issues.length}
+            isGenerating={streaming}
+            isLoading={loadingProject}
+          />
 
           <div className="flex-1 min-h-0 overflow-hidden">
             {/* Show preview when desktop tab is preview OR mobile pane is preview */}
