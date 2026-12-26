@@ -42,6 +42,12 @@ test('mapAuthError returns Supabase-specific guidance for disabled providers', (
   assert.ok(mapAuthError('invalid_credentials').includes('Incorrect email or password'));
 });
 
+test('mapAuthError explains Supabase email provider and signup settings', () => {
+  assert.match(mapAuthError('email_provider_disabled'), /Supabase Auth.*Email/i);
+  assert.match(mapAuthError('signup_disabled'), /sign-up is disabled/i);
+  assert.match(mapAuthError('email_not_confirmed'), /confirm your email/i);
+});
+
 test('filterTemplates filters by category and search query', () => {
   const all = filterTemplates(TEMPLATES, '', 'All');
   assert.equal(all.length, TEMPLATES.length);
