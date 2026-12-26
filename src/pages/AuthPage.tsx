@@ -37,7 +37,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       navigate('/dashboard');
     } catch (err) {
       const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-      setFormError(mapAuthError(code));
+      setFormError(code ? mapAuthError(code) : err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
