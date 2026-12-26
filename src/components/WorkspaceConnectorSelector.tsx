@@ -386,6 +386,7 @@ export function WorkspaceConnectorSelector({
             Manage connected tools
           </button>
           </div>
+          </div>
         </div>
       )}
     </div>
