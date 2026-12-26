@@ -1,11 +1,4 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export interface VerifiedUser {
   uid: string;
@@ -21,164 +14,89 @@ declare global {
   }
 }
 
-let cachedProjectId: string | null = null;
+function getSupabaseConfig(): { url: string; publishableKey: string } {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const publishableKey = (
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    ''
+  ).trim();
+  if (!url || !publishableKey) {
+    throw new Error('Supabase URL and publishable key are not configured on the server.');
+  }
+  return { url, publishableKey };
+}
 
-function getFirebaseProjectId(): string {
-  if (cachedProjectId) return cachedProjectId;
+/**
+ * Validate access tokens against Supabase Auth itself. This avoids trusting
+ * decoded JWT claims and ensures revoked/expired sessions are rejected.
+ */
+export async function verifySupabaseAccessToken(token: string): Promise<VerifiedUser> {
+  if (!token || token.length > 10000) throw new Error('Malformed authentication token.');
+  const { url, publishableKey } = getSupabaseConfig();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const cfgPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-    cachedProjectId = raw.projectId || process.env.FIREBASE_PROJECT_ID || '';
-  } catch {
-    cachedProjectId = process.env.FIREBASE_PROJECT_ID || '';
-  }
-  return cachedProjectId;
-}
-
-const CERTS_URL =
-  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
-
-let certCache: { certs: Record<string, string>; expiresAt: number } | null = null;
-
-async function getGoogleCerts(): Promise<Record<string, string>> {
-  const now = Date.now();
-  if (certCache && certCache.expiresAt > now) {
-    return certCache.certs;
-  }
-  const res = await fetch(CERTS_URL);
-  if (!res.ok) {
-    throw new Error('Unable to fetch Firebase token signing certificates.');
-  }
-  const certs = (await res.json()) as Record<string, string>;
-  const cc = res.headers.get('cache-control') ?? '';
-  const match = cc.match(/max-age=(\d+)/i);
-  const ttlSec = match ? Math.max(300, Math.min(Number(match[1]), 3600)) : 900;
-  certCache = { certs, expiresAt: now + ttlSec * 1000 };
-  return certs;
-}
-
-function base64UrlDecode(segment: string): Buffer {
-  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-  return Buffer.from(padded, 'base64');
-}
-
-export async function verifyFirebaseIdToken(token: string): Promise<VerifiedUser> {
-  const projectId = getFirebaseProjectId();
-  if (!projectId) {
-    throw new Error('Firebase project ID is not configured on the server.');
-  }
-
-  const parts = token.split('.');
-  if (parts.length !== 3) {
-    throw new Error('Malformed authentication token.');
-  }
-
-  const header = JSON.parse(base64UrlDecode(parts[0]).toString('utf8')) as {
-    alg?: string;
-    kid?: string;
-  };
-  if (header.alg !== 'RS256' || !header.kid) {
-    throw new Error('Unsupported authentication token algorithm.');
-  }
-
-  const certs = await getGoogleCerts();
-  const certPem = certs[header.kid];
-  if (!certPem) {
-    // Force refresh once in case Google rotated keys
-    certCache = null;
-    const refreshed = await getGoogleCerts();
-    if (!refreshed[header.kid]) {
-      throw new Error('Authentication token signing key not recognized.');
+    const response = await fetch(`${url}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: publishableKey,
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Your session is invalid or expired. Please sign in again.');
+      }
+      throw new Error(`Supabase Auth verification failed (HTTP ${response.status}).`);
     }
-    return verifyWithPem(parts, refreshed[header.kid], projectId);
+    const user = (await response.json()) as {
+      id?: string;
+      email?: string;
+      user_metadata?: { display_name?: string; full_name?: string; name?: string };
+    };
+    if (!user.id || user.id.length > 128) throw new Error('Supabase user identity is missing.');
+    const email = typeof user.email === 'string' ? user.email : '';
+    const metadata = user.user_metadata ?? {};
+    const name = [metadata.display_name, metadata.full_name, metadata.name]
+      .find((value) => typeof value === 'string' && value.trim())?.trim()
+      || email.split('@')[0]
+      || 'Builder';
+    return { uid: user.id, email, name };
+  } finally {
+    clearTimeout(timeout);
   }
-
-  return verifyWithPem(parts, certPem, projectId);
 }
 
-function verifyWithPem(parts: string[], certPem: string, projectId: string): VerifiedUser {
-  const verifier = crypto.createVerify('RSA-SHA256');
-  verifier.update(`${parts[0]}.${parts[1]}`);
-  verifier.end();
-  const signature = base64UrlDecode(parts[2]);
-  if (!verifier.verify(certPem, signature)) {
-    throw new Error('Invalid authentication token signature.');
+async function readBearerToken(req: Request): Promise<VerifiedUser> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith('Bearer ')) {
+    throw new Error('Authentication required. Please sign in to access this feature.');
   }
-
-  const payload = JSON.parse(base64UrlDecode(parts[1]).toString('utf8')) as {
-    aud?: string;
-    iss?: string;
-    sub?: string;
-    exp?: number;
-    iat?: number;
-    email?: string;
-    name?: string;
-  };
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (payload.aud !== projectId) {
-    throw new Error('Token audience mismatch.');
-  }
-  if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
-    throw new Error('Token issuer mismatch.');
-  }
-  if (!payload.exp || payload.exp <= nowSec) {
-    throw new Error('Authentication token expired. Please sign in again.');
-  }
-  if (!payload.iat || payload.iat > nowSec + 300) {
-    throw new Error('Token issued-at timestamp is invalid.');
-  }
-  if (!payload.sub || payload.sub.length > 128) {
-    throw new Error('Token subject missing.');
-  }
-
-  return {
-    uid: payload.sub,
-    email: typeof payload.email === 'string' ? payload.email : '',
-    name:
-      typeof payload.name === 'string' && payload.name.trim()
-        ? payload.name.trim()
-        : typeof payload.email === 'string'
-        ? payload.email.split('@')[0]
-        : 'Builder',
-  };
+  const token = authHeader.slice(7).trim();
+  if (!token) throw new Error('Empty authentication token.');
+  return verifySupabaseAccessToken(token);
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Authentication required. Please sign in to access this feature.',
-    });
-    return;
-  }
-
-  const token = authHeader.slice(7).trim();
-  if (!token) {
-    res.status(401).json({ error: 'Empty authentication token.' });
-    return;
-  }
-
-  verifyFirebaseIdToken(token)
+  void readBearerToken(req)
     .then((user) => {
       req.authUser = user;
       next();
     })
-    .catch((err) => {
+    .catch((error: unknown) => {
       res.status(401).json({
-        error: err instanceof Error ? err.message : 'Invalid authentication token.',
+        error: error instanceof Error ? error.message : 'Invalid authentication token.',
       });
     });
 }
 
 export async function tryExtractAuth(req: Request): Promise<VerifiedUser | null> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
-  if (!token) return null;
   try {
-    return await verifyFirebaseIdToken(token);
+    return await readBearerToken(req);
   } catch {
     return null;
   }
