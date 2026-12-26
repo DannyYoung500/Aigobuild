@@ -183,6 +183,11 @@ async function startServer() {
   });
 
   app.post('/api/ai/title', async (req: Request, res: Response) => {
+    const authUser = await tryExtractAuth(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Sign in with your AigoBuild account to generate project titles.' });
+      return;
+    }
     const parsed = TitleRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid prompt payload.' });
@@ -237,6 +242,10 @@ async function startServer() {
       toolContext,
     } = parsed.data;
     const authUser = await tryExtractAuth(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Sign in with your AigoBuild account to use the AI builder.' });
+      return;
+    }
     let workspaceGeminiKey: string | undefined;
     let permittedConnectorsNote = '';
 
