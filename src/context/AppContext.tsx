@@ -209,6 +209,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [authReady, user, refreshWorkspaces]);
 
+  // Keep account profile and preferences in PostgreSQL, not browser-only storage.
+  useEffect(() => {
+    if (!user || !supabase) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            id: user.id,
+            email: user.email ?? '',
+            display_name: user.displayName || user.email?.split('@')[0] || 'Builder',
+          },
+          { onConflict: 'id' }
+        )
+        .select('display_name, theme, default_mode, default_reasoning, auto_preview')
+        .single();
+      if (cancelled) return;
+      if (error) {
+        console.warn('Could not load Supabase profile:', error.message);
+        return;
+      }
+      setProfileName(data.display_name || 'Builder');
+      setPreferences({
+        theme: data.theme === 'light' ? 'light' : 'dark',
+        defaultMode: data.default_mode === 'build' ? 'build' : 'plan',
+        defaultReasoning:
+          data.default_reasoning === 'low' || data.default_reasoning === 'high'
+            ? data.default_reasoning
+            : 'medium',
+        autoPreview: Boolean(data.auto_preview),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
+
   // Sync Tailwind v4 dark mode class on <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -375,8 +411,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = { ...DEFAULT_PREFS, ...preferences, ...patch };
       setPreferences(next);
       saveLocalPreferences(next);
+      if (user && supabase) {
+        const profilePatch: Record<string, unknown> = {};
+        if ('theme' in patch) profilePatch.theme = patch.theme;
+        if ('defaultMode' in patch) profilePatch.default_mode = patch.defaultMode;
+        if ('defaultReasoning' in patch) profilePatch.default_reasoning = patch.defaultReasoning;
+        if ('autoPreview' in patch) profilePatch.auto_preview = patch.autoPreview;
+        if (Object.keys(profilePatch).length > 0) {
+          const { error } = await supabase.from('profiles').update(profilePatch).eq('id', user.id);
+          if (error) throw error;
+        }
+      }
     },
-    [preferences, user?.uid]
+    [preferences, user]
   );
 
   const updateAccountName = useCallback(
@@ -386,6 +433,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!supabase) throw new Error('Supabase is not configured.');
       const { error } = await supabase.auth.updateUser({ data: { display_name: clean } });
       if (error) throw error;
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({ display_name: clean })
+        .eq('id', user.id);
+      if (profileError) throw profileError;
       setProfileName(clean);
     },
     [user]
