@@ -90,8 +90,16 @@ export function mapAuthError(code: string): string {
       return 'Choose a stronger password (at least 6 characters).';
     case 'auth/popup-closed-by-user':
       return 'Google sign-in was cancelled before completion.';
-    case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled yet in Firebase Authentication. Use Google Sign-In or enable Email/Password in your Firebase Console.';
+    case 'invalid_credentials':
+      return 'Incorrect email or password.';
+    case 'user_already_exists':
+      return 'An account already exists with this email.';
+    case 'weak_password':
+      return 'Choose a stronger password.';
+    case 'email_not_confirmed':
+      return 'Please confirm your email address before signing in.';
+    case 'provider_disabled':
+      return 'This sign-in method is not enabled in Supabase Auth yet.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a minute and try again.';
     default:

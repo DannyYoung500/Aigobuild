@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js';
 import { resolveSupabasePublicConfig } from './supabaseConfig';
 
 const config = resolveSupabasePublicConfig(
@@ -7,18 +8,28 @@ const config = resolveSupabasePublicConfig(
 
 export const isSupabaseConfigured = config !== null;
 
+/**
+ * Browser client. Only the publishable key belongs here; authorization is
+ * enforced by PostgreSQL RLS and server-side Supabase token verification.
+ */
+export const supabase = config
+  ? createClient(config.url, config.publishableKey, {
+      auth: {
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+      },
+    })
+  : null;
+
 export type SupabaseConnectionStatus =
   | { status: 'connected'; message: string }
   | { status: 'not_configured'; message: string }
   | { status: 'error'; message: string };
 
-/**
- * Checks the Supabase Data API endpoint without reading or changing user data.
- * The publishable key is designed for browser use; database access must still
- * be protected by Row Level Security policies.
- */
 export async function checkSupabaseConnection(): Promise<SupabaseConnectionStatus> {
-  if (!config) {
+  if (!config || !supabase) {
     return {
       status: 'not_configured',
       message: 'Supabase public environment variables are not configured.',
@@ -46,10 +57,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseConnectionStatu
       };
     }
 
-    return {
-      status: 'connected',
-      message: 'Supabase Data API is reachable.',
-    };
+    return { status: 'connected', message: 'Supabase Data API is reachable.' };
   } catch (error) {
     return {
       status: 'error',
