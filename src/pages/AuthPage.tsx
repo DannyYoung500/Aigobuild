@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { useApp } from '../context/AppContext';
-import { getAuthErrorMessage, mapAuthError, validateLoginForm, validateSignUpForm } from '../utils/validation';
+import { getAuthErrorMessage, validateLoginForm, validateSignUpForm } from '../utils/validation';
 
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { navigate, loginWithGoogle, loginWithEmail, signUpWithEmail } = useApp();
