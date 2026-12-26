@@ -99,7 +99,10 @@ export function mapAuthError(code: string): string {
     case 'email_not_confirmed':
       return 'Please confirm your email address before signing in.';
     case 'provider_disabled':
-      return 'This sign-in method is not enabled in Supabase Auth yet.';
+    case 'email_provider_disabled':
+      return 'Email/password sign-in is disabled in Supabase Auth. Enable the Email provider in Supabase Authentication settings.';
+    case 'signup_disabled':
+      return 'New account sign-up is disabled in Supabase Auth. Enable Allow new users to sign up in Authentication settings.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a minute and try again.';
     default:
