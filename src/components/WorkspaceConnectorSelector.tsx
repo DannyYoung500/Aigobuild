@@ -206,7 +206,6 @@ export function WorkspaceConnectorSelector({
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end sm:p-6"
           onClick={() => setOpen(false)}
-          aria-hidden="true"
         >
           <div
             role="dialog"
