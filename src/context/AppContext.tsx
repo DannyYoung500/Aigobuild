@@ -7,30 +7,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  sendEmailVerification,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  updateProfile,
-  type User,
-} from 'firebase/auth';
-import { auth, googleProvider, testConnection } from '../lib/firebase';
-import { checkSupabaseConnection } from '../lib/supabase';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
+import { checkSupabaseConnection, supabase } from '../lib/supabase';
 import { apiRequest } from '../services/apiClient';
 import { clearGoogleWorkspaceSession } from '../services/googleWorkspace';
 import {
   createProject as createProjectStore,
   DEFAULT_PREFS,
   deleteProject as deleteProjectStore,
-  ensureUserProfile,
   listProjects,
   loadLocalPreferences,
   saveLocalPreferences,
   updateProjectMeta,
-  updateUserProfileRemote,
 } from '../services/storage';
 import type {
   AiMode,
@@ -53,8 +41,13 @@ export interface RouteState {
   pendingAttachments: PromptAttachment[];
 }
 
+interface AppUser extends SupabaseUser {
+  uid: string;
+  displayName: string | null;
+}
+
 interface AppContextValue {
-  user: User | null;
+  user: AppUser | null;
   authReady: boolean;
   displayName: string;
   preferences: UserPreferences;
@@ -140,8 +133,16 @@ function parseBrowserRoute(): RouteState {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function toAppUser(user: SupabaseUser | null): AppUser | null {
+  if (!user) return null;
+  const metadata = user.user_metadata ?? {};
+  const displayName = [metadata.display_name, metadata.full_name, metadata.name]
+    .find((value) => typeof value === 'string' && value.trim())?.trim() || null;
+  return { ...user, uid: user.id, displayName };
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AppUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [preferences, setPreferences] = useState<UserPreferences>(() => loadLocalPreferences());
@@ -169,7 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshWorkspaces = useCallback(async () => {
-    if (!auth.currentUser) {
+    if (!user) {
       setWorkspaces([]);
       setPendingInvites([]);
       return;
@@ -196,7 +197,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       // Keep current list on transient failure
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -228,40 +229,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Test Firestore connection once on mount and observe auth state
+  // Supabase is the sole application authentication provider.
   useEffect(() => {
-    void testConnection();
     void checkSupabaseConnection().then((result) => {
       if (result.status !== 'connected' && result.status !== 'not_configured') {
         console.warn('Supabase connection check failed:', result.message);
       }
     });
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUser = toAppUser(session?.user ?? null);
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
-        try {
-          const prof = await ensureUserProfile(
-            nextUser.uid,
-            nextUser.displayName || nextUser.email?.split('@')[0] || 'Builder',
-            nextUser.email || ''
-          );
-          setProfileName(prof.displayName);
-          setPreferences({
-            theme: prof.theme,
-            defaultMode: prof.defaultMode,
-            defaultReasoning: prof.defaultReasoning,
-            autoPreview: prof.autoPreview,
-          });
-        } catch {
-          setProfileName(nextUser.displayName || nextUser.email?.split('@')[0] || 'Builder');
-        }
+        const name = nextUser.displayName || nextUser.email?.split('@')[0] || 'Builder';
+        setProfileName(name);
       } else {
         clearGoogleWorkspaceSession();
         setProfileName('');
       }
     });
-    return unsub;
+    return () => data.subscription.unsubscribe();
   }, []);
 
   const refreshProjects = useCallback(async () => {
@@ -384,9 +375,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = { ...DEFAULT_PREFS, ...preferences, ...patch };
       setPreferences(next);
       saveLocalPreferences(next);
-      if (user?.uid) {
-        await updateUserProfileRemote(user.uid, patch);
-      }
     },
     [preferences, user?.uid]
   );
@@ -395,32 +383,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (newName: string) => {
       const clean = newName.trim().slice(0, 80);
       if (!user || !clean) return;
-      await updateProfile(user, { displayName: clean });
-      await updateUserProfileRemote(user.uid, { displayName: clean });
+      if (!supabase) throw new Error('Supabase is not configured.');
+      const { error } = await supabase.auth.updateUser({ data: { display_name: clean } });
+      if (error) throw error;
       setProfileName(clean);
     },
     [user]
   );
 
   const loginWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/dashboard`, queryParams: { prompt: 'select_account' } },
+    });
+    if (error) throw error;
   }, []);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw error;
   }, []);
 
   const signUpWithEmail = useCallback(async (name: string, email: string, password: string) => {
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await updateProfile(cred.user, { displayName: name.trim().slice(0, 80) });
-    await sendEmailVerification(cred.user).catch(() => undefined);
-    await ensureUserProfile(cred.user.uid, name.trim().slice(0, 80), cred.user.email || email.trim());
-    setProfileName(name.trim().slice(0, 80));
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const cleanName = name.trim().slice(0, 80);
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: { display_name: cleanName },
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
+    });
+    if (error) throw error;
+    setProfileName(cleanName);
+    if (!data.session) {
+      throw new Error('Your account has been created. Check your email for the confirmation link before signing in.');
+    }
   }, []);
 
   const logout = useCallback(async () => {
     clearGoogleWorkspaceSession();
-    await signOut(auth);
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     setRoute({ path: '/', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] });
     window.history.pushState({}, '', '/');
   }, []);
