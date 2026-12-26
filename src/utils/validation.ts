@@ -109,3 +109,27 @@ export function mapAuthError(code: string): string {
       return 'Sign-in failed. Please try again.';
   }
 }
+
+export function getAuthErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    if (code) {
+      const mapped = mapAuthError(code);
+      if (mapped !== 'Sign-in failed. Please try again.') return mapped;
+    }
+    if (typeof candidate.message === 'string' && candidate.message.trim()) {
+      const message = candidate.message.trim();
+      const normalized = message.toLowerCase();
+      if (normalized.includes('email provider') && normalized.includes('disabled')) {
+        return mapAuthError('email_provider_disabled');
+      }
+      if (normalized.includes('signups') && normalized.includes('disabled')) {
+        return mapAuthError('signup_disabled');
+      }
+      if (normalized.includes('email not confirmed')) return mapAuthError('email_not_confirmed');
+      return message;
+    }
+  }
+  return 'Sign-in failed. Please try again.';
+}
