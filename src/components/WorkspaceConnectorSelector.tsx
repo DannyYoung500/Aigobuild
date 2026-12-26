@@ -203,7 +203,18 @@ export function WorkspaceConnectorSelector({
       </button>
 
       {open && (
-        <div className="absolute bottom-10 left-0 z-40 w-[300px] sm:w-[340px] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] shadow-2xl p-3 space-y-3">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:justify-end sm:p-6"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Connected tools"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-h-[78dvh] overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl dark:border-zinc-800 dark:bg-[#111113] sm:w-[390px] sm:max-h-[min(720px,82dvh)] sm:rounded-2xl sm:p-4"
+          >
+          <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <div>
               <p className="text-xs font-semibold">Connected tools</p>
@@ -374,6 +385,8 @@ export function WorkspaceConnectorSelector({
             <Settings2 className="w-3.5 h-3.5" />
             Manage connected tools
           </button>
+          </div>
+          </div>
         </div>
       )}
     </div>
