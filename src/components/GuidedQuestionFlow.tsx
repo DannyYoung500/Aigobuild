@@ -98,7 +98,7 @@ export function GuidedQuestionFlow({
                 <span className="block text-sm font-medium">Use AigoBuild’s recommendation</span>
                 <span className={`mt-0.5 block text-xs ${choice === 'recommended' ? 'text-zinc-600' : 'text-zinc-500'}`}>Choose the most suitable option for this project.</span>
               </span>
-              <span className="rounded-md bg-blue-500/15 px-2 py-1 text-[10px] font-semibold text-blue-300">Recommended</span>
+              <span className="rounded-md bg-white/10 px-2 py-1 text-[10px] font-semibold text-zinc-300">Recommended</span>
             </button>
 
             <button
