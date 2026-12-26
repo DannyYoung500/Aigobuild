@@ -1,6 +1,17 @@
 name: Supabase migration checks
 
 on:
+  push:
+    branches:
+      - feat/complete-supabase-migration
+    paths:
+      - "src/**"
+      - "server/**"
+      - "server.ts"
+      - "package.json"
+      - "bun.lock"
+      - "supabase/**"
+      - ".github/workflows/supabase-migration-checks.yml"
   pull_request:
     branches:
       - main
