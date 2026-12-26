@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getAuthErrorMessage,
   mapAuthError,
   validateEmail,
   validateLoginForm,
@@ -46,6 +47,8 @@ test('mapAuthError explains Supabase email provider and signup settings', () => 
   assert.match(mapAuthError('email_provider_disabled'), /Supabase Auth.*Email/i);
   assert.match(mapAuthError('signup_disabled'), /sign-up is disabled/i);
   assert.match(mapAuthError('email_not_confirmed'), /confirm your email/i);
+  assert.match(getAuthErrorMessage({ code: 'email_provider_disabled', message: 'Email provider is disabled' }), /Supabase Auth/i);
+  assert.match(getAuthErrorMessage({ message: 'A network request failed' }), /network request failed/i);
 });
 
 test('filterTemplates filters by category and search query', () => {
