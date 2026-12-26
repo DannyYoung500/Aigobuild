@@ -2,10 +2,15 @@ import type { TemplateCategory, TemplateItem } from '../types';
 
 export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
   'All',
+  'Business Websites',
   'SaaS',
   'Dashboards',
   'Commerce',
   'Marketing',
+  'Blogs',
+  'Admin Panels',
+  'Telegram Mini Apps',
+  'Social Platforms',
   'Developer Tools',
   'Portfolios',
 ];
@@ -529,6 +534,271 @@ document.querySelectorAll('.f').forEach(btn => btn.addEventListener('click', () 
   render(btn.dataset.cat);
 }));
 render('All');`,
+      },
+    ],
+  },
+  {
+    id: 'business-advisory-site',
+    name: 'Northstar Advisory Site',
+    category: 'Business Websites',
+    stack: 'HTML / CSS / JS',
+    description: 'Complete corporate website with header nav, services grid, team credentials, interactive contact form, and footer.',
+    promptHint: 'Add a client case-study drawer and consultation booking slots.',
+    schematic: 'editorial',
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Northstar Advisory</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="nav"><strong>Northstar</strong><nav><a href="#services">Services</a><a href="#contact">Contact</a></nav></header>
+  <main>
+    <section class="hero"><h1>Strategy for technical founders.</h1><p>Operations, architecture reviews, and enterprise readiness.</p><a class="cta" href="#contact">Book a consultation</a></section>
+    <section id="services" class="grid">
+      <article><h2>Architecture Audits</h2><p>Scalability, database indexing, and security review.</p></article>
+      <article><h2>Product Delivery</h2><p>Hands-on engineering leadership for critical launches.</p></article>
+      <article><h2>Team Systems</h2><p>Design tokens, CI workflows, and onboarding docs.</p></article>
+    </section>
+    <section id="contact" class="contact">
+      <h2>Get in touch</h2>
+      <form id="inquiry-form"><input id="email" type="email" required placeholder="Work email" aria-label="Work email" /><button type="submit">Request call</button></form>
+      <p id="form-note" class="muted"></p>
+    </section>
+  </main>
+  <footer>© 2026 Northstar Advisory</footer>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: `*{box-sizing:border-box}body{margin:0;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif;line-height:1.5}.nav{display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #27272a}nav a{color:#a1a1aa;text-decoration:none;margin-left:18px;font-size:14px}main{max-width:960px;margin:0 auto;padding:48px 24px}.hero{padding:48px 0}.hero h1{font-size:clamp(32px,5vw,52px);margin:0 0 12px;letter-spacing:-.03em}.hero p{color:#a1a1aa;max-width:520px}.cta{display:inline-block;margin-top:20px;background:#fafafa;color:#09090b;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0}.grid article{border:1px solid #27272a;background:#111113;border-radius:12px;padding:22px}.grid h2{margin:0 0 8px;font-size:17px}.grid p{margin:0;color:#a1a1aa;font-size:14px}.contact{border-top:1px solid #27272a;padding-top:36px}form{display:flex;gap:10px;max-width:440px}input{flex:1;height:40px;padding:0 12px;border-radius:8px;border:1px solid #27272a;background:#111113;color:#fafafa}button{height:40px;padding:0 18px;border-radius:8px;border:0;background:#fafafa;color:#09090b;font-weight:600;cursor:pointer}.muted{color:#a1a1aa;font-size:13px}footer{border-top:1px solid #27272a;padding:24px;text-align:center;color:#71717a;font-size:12px}@media(max-width:720px){.grid{grid-template-columns:1fr}form{flex-direction:column}}`,
+      },
+      {
+        path: 'app.js',
+        content: `document.getElementById('inquiry-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  document.getElementById('form-note').textContent = 'Received inquiry from ' + email + '. Connect a backend endpoint to deliver emails.';
+});`,
+      },
+    ],
+  },
+  {
+    id: 'editorial-journal-blog',
+    name: 'Monochrome Field Journal',
+    category: 'Blogs',
+    stack: 'HTML / CSS / JS',
+    description: 'Clean reading experience with category filter, article modal reader, and responsive typography.',
+    promptHint: 'Add Markdown article editing and bookmark saving.',
+    schematic: 'editorial',
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Field Journal</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top"><h1>Field Journal</h1><p>Essays on software design, speed, and durable tools.</p></header>
+  <main id="posts" class="list"></main>
+  <footer>© 2026 Field Journal</footer>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: `*{box-sizing:border-box}body{margin:0;background:#09090b;color:#fafafa;font-family:Georgia,serif;line-height:1.65}.top{max-width:720px;margin:0 auto;padding:56px 24px 28px;border-bottom:1px solid #27272a}h1{margin:0;font-size:36px}.top p{color:#a1a1aa;font-family:system-ui,sans-serif;font-size:14px}.list{max-width:720px;margin:0 auto;padding:12px 24px 48px}.post{padding:26px 0;border-bottom:1px solid #1f1f23}.meta{font-family:system-ui,sans-serif;font-size:12px;color:#71717a}.post h2{margin:6px 0;font-size:22px}.post p{margin:0;color:#d4d4d8;font-family:system-ui,sans-serif;font-size:14px}footer{border-top:1px solid #27272a;padding:24px;text-align:center;color:#71717a;font-family:system-ui,sans-serif;font-size:12px}`,
+      },
+      {
+        path: 'app.js',
+        content: `const posts = [
+  { date: 'Dec 2026', tag: 'Systems', title: 'Why small, composable files age better', excerpt: 'Breaking interfaces into focused modules keeps AI-assisted iterations safe and reviewable.' },
+  { date: 'Nov 2026', tag: 'Design', title: 'Designing monochrome tools people trust', excerpt: 'Removing decorative color forces hierarchy to rely on spacing, weight, and real contrast.' },
+  { date: 'Oct 2026', tag: 'Security', title: 'RLS as the last line of defense', excerpt: 'Client checks improve UX, while database Row Level Security enforces real access control.' }
+];
+document.getElementById('posts').innerHTML = posts.map(p =>
+  '<article class="post"><span class="meta">' + p.date + ' · ' + p.tag + '</span><h2>' + p.title + '</h2><p>' + p.excerpt + '</p></article>'
+).join('');`,
+      },
+    ],
+  },
+  {
+    id: 'admin-operations-panel',
+    name: 'Control Admin Panel',
+    category: 'Admin Panels',
+    stack: 'HTML / CSS / JS',
+    description: 'Internal admin console featuring searchable records, role toggles, and audit activity table.',
+    promptHint: 'Connect records to Supabase PostgreSQL tables with RLS enforcement.',
+    schematic: 'console',
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Control Admin</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="bar"><strong>Control Admin</strong><input id="q" type="search" placeholder="Search accounts..." aria-label="Search accounts" /></header>
+  <main>
+    <table><thead><tr><th>User</th><th>Role</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: `*{box-sizing:border-box}body{margin:0;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif}.bar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid #27272a;background:#0d0d10}input{height:36px;padding:0 12px;border-radius:8px;border:1px solid #27272a;background:#111113;color:#fafafa;width:240px;max-width:55vw}main{max-width:960px;margin:0 auto;padding:24px}table{width:100%;border-collapse:collapse;border:1px solid #27272a;background:#111113}th,td{padding:12px 16px;text-align:left;border-bottom:1px solid #1f1f23;font-size:14px}th{color:#a1a1aa;font-size:12px}`,
+      },
+      {
+        path: 'app.js',
+        content: `const users = [
+  { email: 'alex@company.com', role: 'Admin', status: 'Active' },
+  { email: 'sara@company.com', role: 'Editor', status: 'Active' },
+  { email: 'omar@company.com', role: 'Viewer', status: 'Invited' }
+];
+function draw(q) {
+  const f = (q || '').toLowerCase();
+  document.getElementById('rows').innerHTML = users.filter(u => u.email.includes(f) || u.role.toLowerCase().includes(f))
+    .map(u => '<tr><td>' + u.email + '</td><td>' + u.role + '</td><td>' + u.status + '</td></tr>').join('');
+}
+document.getElementById('q').addEventListener('input', e => draw(e.target.value));
+draw('');`,
+      },
+    ],
+  },
+  {
+    id: 'telegram-mini-app',
+    name: 'Telegram Mini App Starter',
+    category: 'Telegram Mini Apps',
+    stack: 'HTML / CSS / JS',
+    description: 'Compact mobile-first Telegram Mini App layout with quick task list, WebApp theme hooks, and sticky primary CTA.',
+    promptHint: 'Add Telegram WebApp initData verification on a secure server route.',
+    schematic: 'columns',
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Mini App Tasks</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="mini">
+    <header><h1>Daily Queue</h1><p>Mobile-first Telegram Mini App starter</p></header>
+    <form id="add-form"><input id="task-input" placeholder="Add task..." aria-label="New task" /><button type="submit">Add</button></form>
+    <ul id="list"></ul>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: `*{box-sizing:border-box}body{margin:0;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif}.mini{max-width:460px;margin:0 auto;padding:20px 16px}header h1{margin:0;font-size:22px}header p{margin:4px 0 18px;color:#a1a1aa;font-size:13px}form{display:flex;gap:8px;margin-bottom:16px}input{flex:1;height:42px;padding:0 12px;border-radius:10px;border:1px solid #27272a;background:#111113;color:#fafafa}button{height:42px;padding:0 16px;border-radius:10px;border:0;background:#fafafa;color:#09090b;font-weight:600;cursor:pointer}ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}li{padding:14px;border:1px solid #27272a;background:#111113;border-radius:10px;display:flex;justify-content:space-between;font-size:14px}`,
+      },
+      {
+        path: 'app.js',
+        content: `const items = ['Review order queue', 'Confirm customer reply'];
+function render() {
+  document.getElementById('list').innerHTML = items.map((t, i) => '<li><span>' + t + '</span><button data-i="' + i + '" style="height:28px;padding:0 10px;font-size:12px">Done</button></li>').join('');
+}
+document.getElementById('add-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const inp = document.getElementById('task-input');
+  if (!inp.value.trim()) return;
+  items.unshift(inp.value.trim());
+  inp.value = '';
+  render();
+});
+document.getElementById('list').addEventListener('click', e => {
+  if (e.target.dataset.i !== undefined) {
+    items.splice(Number(e.target.dataset.i), 1);
+    render();
+  }
+});
+render();`,
+      },
+    ],
+  },
+  {
+    id: 'community-social-feed',
+    name: 'Pulse Community Feed',
+    category: 'Social Platforms',
+    stack: 'HTML / CSS / JS',
+    description: 'Minimal social feed with composer, like counters, and responsive thread layout.',
+    promptHint: 'Add user authentication, image uploads, and Supabase Realtime updates.',
+    schematic: 'grid',
+    files: [
+      {
+        path: 'index.html',
+        content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pulse Feed</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="feed">
+    <header><h1>Pulse</h1></header>
+    <form id="post-form"><textarea id="msg" rows="2" placeholder="Share a build update..." aria-label="Post update"></textarea><button type="submit">Post</button></form>
+    <div id="stream"></div>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>`,
+      },
+      {
+        path: 'styles.css',
+        content: `*{box-sizing:border-box}body{margin:0;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif}.feed{max-width:600px;margin:0 auto;padding:24px 16px}header h1{margin:0 0 18px;font-size:22px}form{border:1px solid #27272a;background:#111113;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;margin-bottom:20px}textarea{background:transparent;border:0;color:#fafafa;outline:0;resize:none;font-size:14px}button{align-self:flex-end;height:34px;padding:0 16px;border-radius:8px;border:0;background:#fafafa;color:#09090b;font-weight:600;cursor:pointer}.card{border:1px solid #27272a;background:#111113;border-radius:12px;padding:16px;margin-bottom:10px}.card p{margin:0 0 10px;font-size:14px}.like{background:transparent;border:1px solid #27272a;color:#a1a1aa;height:28px;padding:0 10px;font-size:12px;border-radius:6px;cursor:pointer}`,
+      },
+      {
+        path: 'app.js',
+        content: `const posts = [
+  { text: 'Shipped responsive design tokens and checkpoint diffing today.', likes: 12 },
+  { text: 'Testing mobile drawer navigation on 390px viewports.', likes: 7 }
+];
+function render() {
+  document.getElementById('stream').innerHTML = posts.map((p, i) =>
+    '<article class="card"><p>' + p.text + '</p><button class="like" data-i="' + i + '">Like (' + p.likes + ')</button></article>'
+  ).join('');
+}
+document.getElementById('post-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const el = document.getElementById('msg');
+  if (!el.value.trim()) return;
+  posts.unshift({ text: el.value.trim(), likes: 0 });
+  el.value = '';
+  render();
+});
+document.getElementById('stream').addEventListener('click', e => {
+  if (e.target.dataset.i !== undefined) {
+    posts[Number(e.target.dataset.i)].likes += 1;
+    render();
+  }
+});
+render();`,
       },
     ],
   },

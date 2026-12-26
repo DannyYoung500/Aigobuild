@@ -147,6 +147,117 @@ export interface RecordedDeployment {
   updatedAt: number;
 }
 
+export interface KnownUserRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
+export type UserRiskFlag = 'normal' | 'trusted' | 'watch' | 'restricted';
+
+export interface UserAccountControl {
+  uid: string;
+  email: string;
+  status: 'active' | 'suspended' | 'deleted';
+  reason: string;
+  dailyAiLimit?: number | null;
+  riskFlag?: UserRiskFlag;
+  ownerNotes?: string;
+  updatedBy: string;
+  updatedAt: number;
+}
+
+export interface OwnerAuditLog {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  resourceType: 'user' | 'workspace' | 'project' | 'setting' | 'security' | 'owner_access' | 'billing' | 'integration';
+  resourceId: string;
+  details: string;
+  outcome: 'success' | 'denied' | 'error';
+  createdAt: number;
+}
+
+export interface SecurityEvent {
+  id: string;
+  type:
+    | 'owner_access_granted'
+    | 'owner_access_denied'
+    | 'unverified_owner_attempt'
+    | 'account_suspended'
+    | 'account_restored'
+    | 'account_deleted'
+    | 'settings_updated'
+    | 'maintenance_toggled'
+    | 'announcement_updated'
+    | 'data_exported'
+    | 'quota_updated';
+  severity: 'info' | 'warning' | 'critical';
+  actorUid: string;
+  actorEmail: string;
+  message: string;
+  route: string;
+  createdAt: number;
+}
+
+export interface PlatformFeatureFlags {
+  aiBuild: boolean;
+  mcpTools: boolean;
+  githubSync: boolean;
+  vercelDeploy: boolean;
+  customConnectors: boolean;
+  templateGallery: boolean;
+}
+
+export interface PlatformAnnouncement {
+  enabled: boolean;
+  severity: 'info' | 'warning' | 'critical';
+  message: string;
+  target: 'all' | 'owners_only';
+  updatedBy: string | null;
+  updatedAt: number;
+}
+
+export interface PlatformSettings {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  allowNewSignups: boolean;
+  announcement: PlatformAnnouncement;
+  features: PlatformFeatureFlags;
+  updatedBy: string | null;
+  updatedAt: number;
+}
+
+export function defaultPlatformSettings(): PlatformSettings {
+  return {
+    maintenanceMode: false,
+    maintenanceMessage: 'AigoBuild is currently undergoing scheduled maintenance. Please check back shortly.',
+    allowNewSignups: true,
+    announcement: {
+      enabled: false,
+      severity: 'info',
+      message: '',
+      target: 'all',
+      updatedBy: null,
+      updatedAt: 0,
+    },
+    features: {
+      aiBuild: true,
+      mcpTools: true,
+      githubSync: true,
+      vercelDeploy: true,
+      customConnectors: true,
+      templateGallery: true,
+    },
+    updatedBy: null,
+    updatedAt: 0,
+  };
+}
+
 export interface ServerStoreData {
   workspaces: WorkspaceRecord[];
   members: WorkspaceMember[];
@@ -157,6 +268,11 @@ export interface ServerStoreData {
   customConnectors: CustomConnector[];
   usageEvents: UsageEvent[];
   deployments: RecordedDeployment[];
+  knownUsers: KnownUserRecord[];
+  userControls: UserAccountControl[];
+  ownerAuditLogs: OwnerAuditLog[];
+  securityEvents: SecurityEvent[];
+  platformSettings: PlatformSettings;
 }
 
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -173,6 +289,11 @@ function emptyStore(): ServerStoreData {
     customConnectors: [],
     usageEvents: [],
     deployments: [],
+    knownUsers: [],
+    userControls: [],
+    ownerAuditLogs: [],
+    securityEvents: [],
+    platformSettings: defaultPlatformSettings(),
   };
 }
 
@@ -183,9 +304,28 @@ function ensureLoaded(): ServerStoreData {
   try {
     if (fs.existsSync(STORE_PATH)) {
       const raw = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')) as Partial<ServerStoreData>;
+      const defaults = defaultPlatformSettings();
       memoryStore = {
         ...emptyStore(),
         ...raw,
+        knownUsers: Array.isArray(raw.knownUsers) ? raw.knownUsers : [],
+        userControls: Array.isArray(raw.userControls) ? raw.userControls : [],
+        ownerAuditLogs: Array.isArray(raw.ownerAuditLogs) ? raw.ownerAuditLogs : [],
+        securityEvents: Array.isArray(raw.securityEvents) ? raw.securityEvents : [],
+        platformSettings: raw.platformSettings
+          ? {
+              ...defaults,
+              ...raw.platformSettings,
+              announcement: {
+                ...defaults.announcement,
+                ...(raw.platformSettings.announcement ?? {}),
+              },
+              features: {
+                ...defaults.features,
+                ...(raw.platformSettings.features ?? {}),
+              },
+            }
+          : defaults,
       };
       return memoryStore;
     }
@@ -350,4 +490,106 @@ export function toPublicCustomConnector(c: CustomConnector) {
     lastError: c.lastError,
     updatedAt: c.updatedAt,
   };
+}
+
+export function upsertKnownUser(user: {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+}): void {
+  const now = Date.now();
+  const store = ensureLoaded();
+  const existing = store.knownUsers.find((u) => u.uid === user.uid);
+  // Throttle disk writes to at most once every 5 minutes unless profile details changed
+  if (
+    existing &&
+    existing.email === user.email &&
+    existing.displayName === user.displayName &&
+    existing.emailVerified === user.emailVerified &&
+    now - existing.lastSeenAt < 5 * 60 * 1000
+  ) {
+    return;
+  }
+  mutateStore((s) => {
+    const idx = s.knownUsers.findIndex((u) => u.uid === user.uid);
+    if (idx >= 0) {
+      s.knownUsers[idx] = {
+        ...s.knownUsers[idx],
+        email: user.email || s.knownUsers[idx].email,
+        displayName: user.displayName || s.knownUsers[idx].displayName,
+        emailVerified: user.emailVerified,
+        lastSeenAt: now,
+      };
+    } else {
+      s.knownUsers.unshift({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        emailVerified: user.emailVerified,
+        firstSeenAt: now,
+        lastSeenAt: now,
+      });
+    }
+  });
+}
+
+export function getUserControl(uid: string): UserAccountControl | null {
+  const store = ensureLoaded();
+  return store.userControls.find((u) => u.uid === uid) ?? null;
+}
+
+export function isUserSuspended(uid: string): boolean {
+  const ctrl = getUserControl(uid);
+  return Boolean(ctrl && (ctrl.status === 'suspended' || ctrl.status === 'deleted'));
+}
+
+export function getUserDailyAiUsage(uid: string, nowMs = Date.now()): number {
+  const store = ensureLoaded();
+  const cutoff = nowMs - 24 * 60 * 60 * 1000;
+  return store.usageEvents.filter(
+    (e) => e.ownerUid === uid && (e.kind === 'ai_request' || e.kind === 'build') && e.createdAt >= cutoff
+  ).length;
+}
+
+export function checkUserDailyAiQuota(
+  uid: string,
+  nowMs = Date.now()
+): { allowed: boolean; used: number; limit: number | null } {
+  const ctrl = getUserControl(uid);
+  const limit =
+    typeof ctrl?.dailyAiLimit === 'number' && ctrl.dailyAiLimit > 0 ? ctrl.dailyAiLimit : null;
+  const used = getUserDailyAiUsage(uid, nowMs);
+  if (limit === null) return { allowed: true, used, limit: null };
+  return { allowed: used < limit, used, limit };
+}
+
+export function recordOwnerAuditLog(entry: Omit<OwnerAuditLog, 'id' | 'createdAt'>): OwnerAuditLog {
+  return mutateStore((s) => {
+    const row: OwnerAuditLog = {
+      ...entry,
+      id: newId('aud'),
+      createdAt: Date.now(),
+    };
+    s.ownerAuditLogs.unshift(row);
+    if (s.ownerAuditLogs.length > 2000) {
+      s.ownerAuditLogs = s.ownerAuditLogs.slice(0, 2000);
+    }
+    return row;
+  });
+}
+
+export function recordSecurityEvent(entry: Omit<SecurityEvent, 'id' | 'createdAt'>): SecurityEvent {
+  return mutateStore((s) => {
+    const row: SecurityEvent = {
+      ...entry,
+      id: newId('sec'),
+      createdAt: Date.now(),
+    };
+    s.securityEvents.unshift(row);
+    if (s.securityEvents.length > 1000) {
+      s.securityEvents = s.securityEvents.slice(0, 1000);
+    }
+    return row;
+  });
 }

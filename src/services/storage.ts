@@ -23,6 +23,7 @@ import type {
   ProjectStatus,
   ProjectType,
   ReasoningLevel,
+  ScreenshotAttachment,
   ThemeMode,
   UserPreferences,
   UserProfile,
@@ -212,11 +213,14 @@ export async function listProjects(uid: string | null): Promise<Project[]> {
         description: String(data.description ?? ''),
         templateId: typeof data.templateId === 'string' ? data.templateId : undefined,
         iconUrl: typeof data.iconUrl === 'string' ? data.iconUrl : undefined,
+        latestScreenshotUrl: typeof data.latestScreenshotUrl === 'string' ? data.latestScreenshotUrl : undefined,
         projectType: typeof data.projectType === 'string' ? (data.projectType as ProjectType) : undefined,
         mode: (data.mode === 'build' ? 'build' : 'plan') as AiMode,
         entryFile: String(data.entryFile ?? 'index.html'),
         fileCount: Number(data.fileCount ?? 0),
         status: (data.status === 'ready' || data.status === 'error' ? data.status : 'draft') as ProjectStatus,
+        pinned: Boolean(data.pinned),
+        archived: Boolean(data.archived),
         createdAt: toMillis(data.createdAt),
         updatedAt: toMillis(data.updatedAt),
       };
@@ -331,7 +335,22 @@ export async function createProject(
 export async function updateProjectMeta(
   uid: string | null,
   projectId: string,
-  updates: Partial<Pick<Project, 'name' | 'description' | 'mode' | 'entryFile' | 'fileCount' | 'status' | 'iconUrl' | 'projectType'>>
+  updates: Partial<
+    Pick<
+      Project,
+      | 'name'
+      | 'description'
+      | 'mode'
+      | 'entryFile'
+      | 'fileCount'
+      | 'status'
+      | 'iconUrl'
+      | 'latestScreenshotUrl'
+      | 'projectType'
+      | 'pinned'
+      | 'archived'
+    >
+  >
 ): Promise<void> {
   if (!uid) {
     const list = readLocalProjects().map((p) =>
@@ -351,11 +370,33 @@ export async function updateProjectMeta(
     if (updates.fileCount !== undefined) clean.fileCount = Math.max(0, Math.min(100, Math.round(updates.fileCount)));
     if (updates.status !== undefined) clean.status = updates.status;
     if (updates.iconUrl !== undefined) clean.iconUrl = updates.iconUrl.slice(0, 280000);
+    if (updates.latestScreenshotUrl !== undefined) {
+      clean.latestScreenshotUrl = updates.latestScreenshotUrl.slice(0, 280000);
+    }
     if (updates.projectType !== undefined) clean.projectType = updates.projectType;
+    if (updates.pinned !== undefined) clean.pinned = Boolean(updates.pinned);
+    if (updates.archived !== undefined) clean.archived = Boolean(updates.archived);
     await updateDoc(doc(db, 'projects', projectId), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function duplicateProjectRecord(
+  uid: string | null,
+  source: Project
+): Promise<Project> {
+  const existingFiles = await listProjectFiles(uid, source.id);
+  const { project } = await createProject(uid, {
+    name: `${source.name} (Copy)`.slice(0, 100),
+    description: source.description,
+    templateId: source.templateId,
+    iconUrl: source.iconUrl,
+    projectType: source.projectType,
+    mode: source.mode,
+    files: existingFiles.map((f) => ({ path: f.path, content: f.content })),
+  });
+  return project;
 }
 
 export async function deleteProject(uid: string | null, projectId: string): Promise<void> {
@@ -482,6 +523,9 @@ export async function listProjectMessages(uid: string | null, projectId: string)
         mode: data.mode === 'build' ? 'build' : 'plan',
         content: String(data.content ?? ''),
         filePaths: Array.isArray(data.filePaths) ? data.filePaths.map(String) : [],
+        screenshots: Array.isArray(data.screenshots)
+          ? (data.screenshots as ScreenshotAttachment[])
+          : undefined,
         errorMessage: typeof data.errorMessage === 'string' ? data.errorMessage : undefined,
         createdAt: toMillis(data.createdAt),
       };
@@ -520,6 +564,13 @@ export async function saveProjectMessage(
       filePaths: full.filePaths.slice(0, 40),
       createdAt: serverTimestamp(),
     };
+    if (full.screenshots && full.screenshots.length > 0) {
+      // Keep remote screenshot metadata compact inside message docs (full image bytes belong in Supabase Storage when enabled)
+      payload.screenshots = full.screenshots.slice(0, 4).map((s) => ({
+        ...s,
+        dataUrl: s.dataUrl.length <= 220000 ? s.dataUrl : '',
+      }));
+    }
     if (full.errorMessage) {
       payload.errorMessage = full.errorMessage.slice(0, 1000);
     }

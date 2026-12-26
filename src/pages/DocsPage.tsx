@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { SiteFooter } from '../components/SiteFooter';
 import { useApp } from '../context/AppContext';
 
 const DOC_SECTIONS = [
@@ -30,8 +31,8 @@ const DOC_SECTIONS = [
   },
   {
     num: '06.',
-    title: 'Saving & exporting projects',
-    body: 'Signed-in accounts sync projects and files automatically to Firebase Firestore. Guest sessions persist locally in your browser. From any workspace, click Export to download your project source files as JSON.',
+    title: 'Saving, screenshots & exporting',
+    body: 'Projects, code files, and conversation history sync automatically across sessions. Capture real preview screenshots, compare before and after, annotate elements for AI edits, and export your app as a runnable ZIP archive.',
   },
 ];
 
@@ -41,6 +42,7 @@ export function DocsPage() {
   return (
     <AppShell
       title="Documentation"
+      footer={<SiteFooter compact />}
       actions={
         <button
           type="button"

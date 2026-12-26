@@ -51,10 +51,11 @@ export function ProjectThumbnail({
   size = 'md',
   className = '',
 }: {
-  project: Pick<Project, 'name' | 'description' | 'templateId' | 'iconUrl' | 'projectType'>;
+  project: Pick<Project, 'name' | 'description' | 'templateId' | 'iconUrl' | 'latestScreenshotUrl' | 'projectType'>;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
 }) {
+  const [shotFailed, setShotFailed] = useState(false);
   const [customFailed, setCustomFailed] = useState(false);
   const [tplFailed, setTplFailed] = useState(false);
 
@@ -76,7 +77,28 @@ export function ProjectThumbnail({
           ? 'w-7 h-7'
           : 'w-5 h-5';
 
-  // Priority 1 & 2: Project custom logo / generated app icon / favicon
+  // Priority 1: Real captured app screenshot thumbnail
+  const safeShot =
+    !shotFailed && project.latestScreenshotUrl && /^(https?:\/\/|data:image\/(?:png|jpeg|webp);base64,)/i.test(project.latestScreenshotUrl)
+      ? project.latestScreenshotUrl
+      : null;
+  if (safeShot) {
+    return (
+      <div
+        className={`${dims} overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-950 shrink-0 ${className}`}
+      >
+        <img
+          src={safeShot}
+          alt={`${project.name} live preview thumbnail`}
+          referrerPolicy="no-referrer"
+          onError={() => setShotFailed(true)}
+          className="w-full h-full object-cover object-top"
+        />
+      </div>
+    );
+  }
+
+  // Priority 2: Project custom logo / generated app icon / favicon
   const safeCustomIcon = !customFailed && isValidProjectIconUrl(project.iconUrl) ? project.iconUrl! : null;
   if (safeCustomIcon) {
     return (

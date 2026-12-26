@@ -27,6 +27,17 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Exact platform owner allowlist — both spellings intentionally preserved verbatim
+    function isPlatformOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'dannyyoungofficial1@gmail.com',
+          'dannyyoungofficail2@gmail.com'
+        ];
+    }
+
     function ownsProject(projectId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/projects/$(projectId))
@@ -112,7 +123,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isPlatformOwner());
+      allow list: if isPlatformOwner();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
@@ -129,11 +141,50 @@ service cloud.firestore {
           'defaultReasoning', 'autoPreview', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Non-secret connector metadata mirror (encrypted secrets stay server-side only)
+      match /connectorMetadata/{docId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && incoming().keys().hasOnly([
+            'id', 'workspaceId', 'kind', 'provider', 'label', 'accountLabel',
+            'scopeType', 'projectIds', 'scopes', 'hint', 'accountSummary',
+            'status', 'useInAiBuilder', 'enabled', 'tools', 'lastVerifiedAt', 'updatedAt'
+          ])
+          && incoming().id is string && incoming().id == docId
+          && incoming().workspaceId is string && incoming().workspaceId.size() <= 128
+          && incoming().kind in ['provider', 'custom']
+          && incoming().provider is string && incoming().provider.size() <= 80
+          && incoming().label is string && incoming().label.size() <= 120
+          && incoming().status in ['connected', 'error', 'expired', 'disconnected']
+          && incoming().updatedAt is int;
+        allow delete: if isValidId(userId) && isOwner(userId);
+      }
+
+      // Append-only integration activity mirror
+      match /connectorActivity/{eventId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(eventId)
+          && isOwner(userId)
+          && incoming().keys().hasOnly([
+            'id', 'workspaceId', 'actorUid', 'actorEmail', 'action', 'target', 'createdAt'
+          ])
+          && incoming().id is string && incoming().id == eventId
+          && incoming().actorUid is string && incoming().actorUid == request.auth.uid
+          && incoming().action is string && incoming().action.size() <= 160
+          && incoming().target is string && incoming().target.size() <= 200
+          && incoming().createdAt is int;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isOwner(userId);
+      }
     }
 
     match /projects/{projectId} {
-      allow get: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow get: if isValidId(projectId) && isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
       allow create: if isValidId(projectId)
         && isSignedIn()
         && isValidProject(incoming())
@@ -152,8 +203,8 @@ service cloud.firestore {
       allow delete: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
 
       match /files/{fileId} {
-        allow get: if isValidId(projectId) && isValidId(fileId) && isSignedIn() && existing().ownerId == request.auth.uid;
-        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(projectId) && isValidId(fileId) && isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
         allow create: if isValidId(projectId)
           && isValidId(fileId)
           && isSignedIn()
@@ -177,8 +228,8 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get: if isValidId(projectId) && isValidId(messageId) && isSignedIn() && existing().ownerId == request.auth.uid;
-        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(projectId) && isValidId(messageId) && isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isPlatformOwner());
         allow create: if isValidId(projectId)
           && isValidId(messageId)
           && isSignedIn()

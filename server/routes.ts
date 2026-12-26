@@ -39,12 +39,26 @@ apiRouter.get('/platform/status', (_req: Request, res: Response) => {
   const aiConfigured = Boolean(
     process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
   );
+  const settings = readStore().platformSettings;
+  const publicAnnouncement =
+    settings.announcement?.enabled && settings.announcement.target === 'all' && settings.announcement.message.trim()
+      ? {
+          severity: settings.announcement.severity,
+          message: settings.announcement.message.trim(),
+          updatedAt: settings.announcement.updatedAt,
+        }
+      : null;
   res.json({
     ok: true,
     aiConfigured,
     model: 'gemini-helium',
     persistentEncryption: isPersistentEncryptionConfigured(),
     authProvider: 'firebase',
+    maintenanceMode: settings.maintenanceMode,
+    maintenanceMessage: settings.maintenanceMode ? settings.maintenanceMessage : '',
+    allowNewSignups: settings.allowNewSignups,
+    announcement: publicAnnouncement,
+    features: settings.features,
   });
 });
 
@@ -910,6 +924,108 @@ apiRouter.delete('/workspaces/:workspaceId/custom-connectors/:connectorId', requ
   res.json({ ok: true });
 });
 
+const McpCallSchema = z.object({
+  toolName: z.string().trim().min(1).max(120),
+  arguments: z.record(z.string(), z.unknown()).optional().default({}),
+});
+
+apiRouter.post('/workspaces/:workspaceId/custom-connectors/:connectorId/call', requireAuth, async (req: Request, res: Response) => {
+  const { workspaceId, connectorId } = req.params;
+  if (!assertWorkspaceRole(req, res, workspaceId, 'viewer')) return;
+
+  const parsed = McpCallSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a valid MCP tool name and arguments object.' });
+    return;
+  }
+
+  const store = readStore();
+  const row = (store.customConnectors ?? []).find(
+    (c) => c.workspaceId === workspaceId && c.id === connectorId && c.enabled && c.status === 'connected'
+  );
+  if (!row) {
+    res.status(404).json({ error: 'Enabled custom connector not found.' });
+    return;
+  }
+  if (row.kind !== 'mcp') {
+    res.status(400).json({ error: 'Live tool invocation is supported for MCP connectors.' });
+    return;
+  }
+  const safeUrl = validatePublicHttpsUrl(row.endpoint);
+  if (!safeUrl) {
+    res.status(400).json({ error: 'Custom MCP endpoint must be a valid public HTTPS URL.' });
+    return;
+  }
+
+  let secret = '';
+  try {
+    secret = decryptJsonObject(row.encryptedSecret).secret || '';
+  } catch {
+    res.status(500).json({ error: 'Stored connector secret could not be decrypted. Recreate the connector.' });
+    return;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const r = await fetch(safeUrl, {
+      method: 'POST',
+      headers: {
+        ...buildCustomHeaders(row.authMethod, secret, row.headerName),
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: Date.now(),
+        method: 'tools/call',
+        params: {
+          name: parsed.data.toolName,
+          arguments: parsed.data.arguments,
+        },
+      }),
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!r.ok) {
+      res.status(502).json({ error: `MCP server returned HTTP ${r.status}.` });
+      return;
+    }
+    const rawText = await r.text();
+    let summary = rawText.slice(0, 8000);
+    try {
+      const json = JSON.parse(rawText) as {
+        error?: { message?: string };
+        result?: { content?: Array<{ type?: string; text?: string }> };
+      };
+      if (json.error?.message) {
+        res.status(502).json({ error: `MCP tool error: ${json.error.message}` });
+        return;
+      }
+      if (Array.isArray(json.result?.content)) {
+        summary = json.result.content
+          .map((c) => c.text || JSON.stringify(c))
+          .join('\n')
+          .slice(0, 8000);
+      } else if (json.result !== undefined) {
+        summary = JSON.stringify(json.result, null, 2).slice(0, 8000);
+      }
+    } catch {
+      // Plain text or SSE output kept trimmed as summary
+    }
+    recordActivity(workspaceId, req.authUser!.uid, req.authUser!.email, `ran MCP tool ${parsed.data.toolName}`, row.name);
+    res.json({
+      provider: 'mcp',
+      label: `${row.name} · ${parsed.data.toolName}`,
+      summary: summary || 'Tool completed with empty output.',
+    });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'MCP tool invocation failed.' });
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
 // =========================================================================
 // READ-ONLY AI TOOL EXECUTION (For Workspace AI connection selector)
 // =========================================================================
@@ -1103,6 +1219,202 @@ apiRouter.post('/workspaces/:workspaceId/tools/:connectorId/run', requireAuth, a
     }
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Tool execution failed.' });
+  }
+});
+
+// =========================================================================
+// CONFIRM-BEFORE-WRITE CONNECTOR ACTIONS (GitHub, Vercel, Notion)
+// =========================================================================
+const WriteActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('github_create_issue'),
+    confirm: z.literal(true),
+    repo: z.string().trim().min(3).max(200),
+    title: z.string().trim().min(2).max(160),
+    body: z.string().max(8000).optional().default(''),
+  }),
+  z.object({
+    action: z.literal('vercel_redeploy'),
+    confirm: z.literal(true),
+    deploymentId: z.string().trim().min(3).max(160),
+    name: z.string().trim().min(1).max(120).optional().default('project'),
+  }),
+  z.object({
+    action: z.literal('notion_create_page'),
+    confirm: z.literal(true),
+    parentPageId: z.string().trim().min(8).max(80),
+    title: z.string().trim().min(1).max(160),
+    content: z.string().max(8000).optional().default(''),
+  }),
+]);
+
+apiRouter.post('/workspaces/:workspaceId/tools/:connectorId/write', requireAuth, async (req: Request, res: Response) => {
+  const { workspaceId, connectorId } = req.params;
+  if (!assertWorkspaceRole(req, res, workspaceId, 'editor')) return;
+
+  const parsed = WriteActionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Write actions require explicit confirmation (confirm: true) and valid target fields.',
+    });
+    return;
+  }
+
+  const store = readStore();
+  const conn = store.connectors.find(
+    (c) => c.workspaceId === workspaceId && c.id === connectorId && c.status === 'connected'
+  );
+  if (!conn) {
+    res.status(404).json({ error: 'Connected tool not found in this workspace.' });
+    return;
+  }
+  if (conn.scopeType === 'end_user') {
+    res.status(403).json({ error: 'End-user app connections cannot be mutated by the workspace AI builder.' });
+    return;
+  }
+
+  let creds: Record<string, string>;
+  try {
+    creds = decryptJsonObject(conn.encryptedPayload);
+  } catch {
+    res.status(500).json({ error: 'Credentials could not be decrypted. Reconnect this tool.' });
+    return;
+  }
+
+  try {
+    const payload = parsed.data;
+    if (payload.action === 'github_create_issue' && conn.provider === 'github') {
+      const safeRepo = validateGitHubRepo(payload.repo);
+      if (!safeRepo) {
+        res.status(400).json({ error: 'Repository must be in owner/repo format.' });
+        return;
+      }
+      const r = await fetch(`https://api.github.com/repos/${safeRepo}/issues`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'AigoBuild-Studio',
+        },
+        body: JSON.stringify({ title: payload.title, body: payload.body }),
+        redirect: 'error',
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        res.status(502).json({ error: `GitHub issue creation failed (HTTP ${r.status}): ${txt.slice(0, 220)}` });
+        return;
+      }
+      const created = (await r.json()) as { number?: number; html_url?: string; title?: string };
+      recordActivity(
+        workspaceId,
+        req.authUser!.uid,
+        req.authUser!.email,
+        `created GitHub issue #${created.number ?? ''}`,
+        safeRepo
+      );
+      res.status(201).json({
+        ok: true,
+        provider: 'github',
+        label: `GitHub Issue #${created.number ?? ''}`,
+        url: created.html_url ?? null,
+        summary: `Created issue #${created.number ?? ''}: ${created.title || payload.title} in ${safeRepo}.`,
+      });
+      return;
+    }
+
+    if (payload.action === 'vercel_redeploy' && conn.provider === 'vercel') {
+      const qs = creds.teamId ? `?teamId=${encodeURIComponent(creds.teamId)}` : '';
+      const r = await fetch(`https://api.vercel.com/v13/deployments${qs}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: payload.name,
+          deploymentId: payload.deploymentId,
+          target: 'production',
+        }),
+        redirect: 'error',
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        res.status(502).json({ error: `Vercel redeploy failed (HTTP ${r.status}): ${txt.slice(0, 220)}` });
+        return;
+      }
+      const dep = (await r.json()) as { id?: string; url?: string; readyState?: string };
+      recordActivity(
+        workspaceId,
+        req.authUser!.uid,
+        req.authUser!.email,
+        'triggered Vercel redeploy',
+        payload.name
+      );
+      res.status(201).json({
+        ok: true,
+        provider: 'vercel',
+        label: `Vercel Redeploy (${payload.name})`,
+        url: dep.url ? `https://${dep.url}` : null,
+        summary: `Triggered redeploy for ${payload.name} (${dep.readyState || 'QUEUED'}).`,
+      });
+      return;
+    }
+
+    if (payload.action === 'notion_create_page' && conn.provider === 'notion') {
+      const cleanParent = payload.parentPageId.replace(/[^a-zA-Z0-9-]/g, '');
+      const r = await fetch('https://api.notion.com/v1/pages', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          'Notion-Version': '2022-06-28',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          parent: { page_id: cleanParent },
+          properties: {
+            title: { title: [{ text: { content: payload.title } }] },
+          },
+          children: payload.content
+            ? [
+                {
+                  object: 'block',
+                  type: 'paragraph',
+                  paragraph: {
+                    rich_text: [{ type: 'text', text: { content: payload.content.slice(0, 1900) } }],
+                  },
+                },
+              ]
+            : [],
+        }),
+        redirect: 'error',
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        res.status(502).json({ error: `Notion page creation failed (HTTP ${r.status}): ${txt.slice(0, 220)}` });
+        return;
+      }
+      const page = (await r.json()) as { id?: string; url?: string };
+      recordActivity(
+        workspaceId,
+        req.authUser!.uid,
+        req.authUser!.email,
+        'created Notion page',
+        payload.title
+      );
+      res.status(201).json({
+        ok: true,
+        provider: 'notion',
+        label: `Notion Page: ${payload.title}`,
+        url: page.url ?? null,
+        summary: `Created Notion page "${payload.title}".`,
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'Selected action does not match the connected provider.' });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Write action failed.' });
   }
 });
 
@@ -1521,6 +1833,61 @@ const GitHubPushSchema = z.object({
     )
     .min(1)
     .max(40),
+});
+
+apiRouter.post('/workspaces/:workspaceId/deployments/github/preview-diff', requireAuth, async (req: Request, res: Response) => {
+  const { workspaceId } = req.params;
+  if (!assertWorkspaceRole(req, res, workspaceId, 'viewer')) return;
+  const parsed = GitHubPushSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid diff preview request.' });
+    return;
+  }
+  const safeRepo = validateGitHubRepo(parsed.data.repo);
+  if (!safeRepo) {
+    res.status(400).json({ error: 'Repository must be in owner/repo format.' });
+    return;
+  }
+  let creds: Record<string, string> | null = null;
+  try {
+    creds = getWorkspaceConnectorSecrets(workspaceId, 'github');
+  } catch {
+    res.status(500).json({ error: 'GitHub credentials could not be decrypted. Please reconnect.' });
+    return;
+  }
+  if (!creds?.token) {
+    res.status(400).json({ error: 'GitHub is not connected.' });
+    return;
+  }
+  const headers = {
+    Authorization: `Bearer ${creds.token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'AigoBuild-Studio',
+  };
+
+  try {
+    const existingFiles: Array<{ path: string; content: string }> = [];
+    for (const file of parsed.data.files) {
+      if (file.path.includes('..') || file.path.startsWith('/')) continue;
+      const apiPath = `https://api.github.com/repos/${safeRepo}/contents/${file.path
+        .split('/')
+        .map(encodeURIComponent)
+        .join('/')}?ref=${encodeURIComponent(parsed.data.branch)}`;
+      const remote = await fetch(apiPath, { headers, redirect: 'error' });
+      if (remote.ok) {
+        const meta = (await remote.json()) as { content?: string; encoding?: string };
+        if (meta.content && meta.encoding === 'base64') {
+          existingFiles.push({
+            path: file.path,
+            content: Buffer.from(meta.content.replace(/\n/g, ''), 'base64').toString('utf8'),
+          });
+        }
+      }
+    }
+    res.json({ repo: safeRepo, branch: parsed.data.branch, existingFiles });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch remote files for diff preview.' });
+  }
 });
 
 apiRouter.post('/workspaces/:workspaceId/deployments/github/push', requireAuth, async (req: Request, res: Response) => {

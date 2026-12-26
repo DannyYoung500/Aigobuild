@@ -11,17 +11,24 @@ import { AccountPage } from './pages/AccountPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { BillingPage } from './pages/BillingPage';
+import { CheckpointsPage } from './pages/CheckpointsPage';
+import { ConversationsPage } from './pages/ConversationsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DatabasePage } from './pages/DatabasePage';
 import { DeploymentsPage } from './pages/DeploymentsPage';
+import { DesignSystemsPage } from './pages/DesignSystemsPage';
 import { DocsPage } from './pages/DocsPage';
 import { EditorPage } from './pages/EditorPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { LandingPage } from './pages/LandingPage';
+import { OwnerPage } from './pages/OwnerPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TasksPage } from './pages/TasksPage';
 import { TeamPage } from './pages/TeamPage';
 import { TemplatesPage } from './pages/TemplatesPage';
+import { TestingPage } from './pages/TestingPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import type { RoutePath } from './types';
 
@@ -43,6 +50,30 @@ const GATE_LABELS: Partial<Record<RoutePath, { title: string; desc: string }>> =
   '/editor': {
     title: 'Code Editor',
     desc: 'Sign in to edit and save your project files across devices.',
+  },
+  '/conversations': {
+    title: 'Conversations',
+    desc: 'Sign in to browse and resume AI conversations across all of your projects.',
+  },
+  '/design-systems': {
+    title: 'Design Systems',
+    desc: 'Sign in to manage design tokens and apply them directly to your projects.',
+  },
+  '/tasks': {
+    title: 'AI Tasks',
+    desc: 'Sign in to inspect recorded AI builds, scans, test runs, logs, and retries.',
+  },
+  '/checkpoints': {
+    title: 'Versions & Checkpoints',
+    desc: 'Sign in to inspect snapshots, compare diffs, and safely restore project versions.',
+  },
+  '/testing': {
+    title: 'Preview & Testing',
+    desc: 'Sign in to run automated build, responsiveness, accessibility, and runtime checks.',
+  },
+  '/security': {
+    title: 'Security Inspector',
+    desc: 'Sign in to scan project files for exposed secrets, XSS, RLS flaws, and env hygiene.',
   },
   '/integrations': {
     title: 'Integrations',
@@ -75,6 +106,10 @@ const GATE_LABELS: Partial<Record<RoutePath, { title: string; desc: string }>> =
   '/account': {
     title: 'Account',
     desc: 'Sign in to manage your AigoBuild profile and sign-in settings.',
+  },
+  '/owner': {
+    title: 'Owner Control Centre',
+    desc: 'Sign in with an authorized platform owner account to access administrative controls.',
   },
 };
 
@@ -126,10 +161,24 @@ function Router() {
       return <WorkspacePage />;
     case '/editor':
       return <EditorPage />;
+    case '/conversations':
+      return <ConversationsPage />;
+    case '/design-systems':
+      return <DesignSystemsPage />;
+    case '/tasks':
+      return <TasksPage />;
+    case '/checkpoints':
+      return <CheckpointsPage />;
+    case '/testing':
+      return <TestingPage />;
+    case '/security':
+      return <SecurityPage />;
     case '/settings':
       return <SettingsPage />;
     case '/account':
       return <AccountPage />;
+    case '/owner':
+      return <OwnerPage />;
     default:
       return <LandingPage />;
   }

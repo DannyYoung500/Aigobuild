@@ -1,5 +1,5 @@
 import { auth } from '../lib/firebase';
-import type { AiMode, ProjectFile, PromptAttachment, ReasoningLevel } from '../types';
+import type { AiMode, AiProvider, ProjectFile, PromptAttachment, ReasoningLevel } from '../types';
 
 export interface ToolContextItem {
   provider: string;
@@ -7,8 +7,17 @@ export interface ToolContextItem {
   summary: string;
 }
 
+export interface AiProviderStatus {
+  id: AiProvider;
+  name: string;
+  model: string;
+  configured: boolean;
+  source: 'workspace' | 'server' | 'none';
+}
+
 export interface StreamChatParams {
   mode: AiMode;
+  provider?: AiProvider;
   reasoning: ReasoningLevel;
   projectName: string;
   projectId?: string;
@@ -28,6 +37,25 @@ export async function checkAiHealth(): Promise<{ ok: boolean; aiConfigured: bool
     throw new Error('Could not reach the AigoBuild API server.');
   }
   return res.json();
+}
+
+export async function fetchAiProviders(workspaceId?: string | null): Promise<AiProviderStatus[]> {
+  const headers: Record<string, string> = {};
+  if (auth.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      headers.Authorization = `Bearer ${token}`;
+    } catch {
+      // Proceed unauthenticated for server env check
+    }
+  }
+  const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+  const res = await fetch(`/api/ai/providers${qs}`, { headers });
+  if (!res.ok) {
+    throw new Error('Could not check AI provider availability.');
+  }
+  const data = (await res.json()) as { providers?: AiProviderStatus[] };
+  return data.providers ?? [];
 }
 
 export async function generateProjectTitle(prompt: string): Promise<string | null> {
@@ -62,6 +90,7 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
     signal: params.signal,
     body: JSON.stringify({
       mode: params.mode,
+      provider: params.provider ?? 'gemini',
       reasoning: params.reasoning,
       projectName: params.projectName,
       projectId: params.projectId,

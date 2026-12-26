@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 export interface VerifiedUser {
   uid: string;
   email: string;
+  emailVerified: boolean;
   name: string;
 }
 
@@ -19,6 +20,20 @@ declare global {
       authUser?: VerifiedUser;
     }
   }
+}
+
+type UserObserver = (user: VerifiedUser) => void;
+type SuspensionChecker = (uid: string) => boolean;
+
+let onVerifiedUser: UserObserver | null = null;
+let isUserSuspendedFn: SuspensionChecker | null = null;
+
+export function registerAuthHooks(hooks: {
+  onVerifiedUser?: UserObserver;
+  isUserSuspended?: SuspensionChecker;
+}): void {
+  if (hooks.onVerifiedUser) onVerifiedUser = hooks.onVerifiedUser;
+  if (hooks.isUserSuspended) isUserSuspendedFn = hooks.isUserSuspended;
 }
 
 let cachedProjectId: string | null = null;
@@ -113,6 +128,7 @@ function verifyWithPem(parts: string[], certPem: string, projectId: string): Ver
     exp?: number;
     iat?: number;
     email?: string;
+    email_verified?: boolean;
     name?: string;
   };
 
@@ -133,9 +149,10 @@ function verifyWithPem(parts: string[], certPem: string, projectId: string): Ver
     throw new Error('Token subject missing.');
   }
 
-  return {
+  const user: VerifiedUser = {
     uid: payload.sub,
     email: typeof payload.email === 'string' ? payload.email : '',
+    emailVerified: payload.email_verified === true,
     name:
       typeof payload.name === 'string' && payload.name.trim()
         ? payload.name.trim()
@@ -143,6 +160,7 @@ function verifyWithPem(parts: string[], certPem: string, projectId: string): Ver
         ? payload.email.split('@')[0]
         : 'Builder',
   };
+  return user;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -162,6 +180,13 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
   verifyFirebaseIdToken(token)
     .then((user) => {
+      if (isUserSuspendedFn?.(user.uid)) {
+        res.status(403).json({
+          error: 'This account has been suspended by a platform administrator.',
+        });
+        return;
+      }
+      onVerifiedUser?.(user);
       req.authUser = user;
       next();
     })
@@ -178,7 +203,12 @@ export async function tryExtractAuth(req: Request): Promise<VerifiedUser | null>
   const token = authHeader.slice(7).trim();
   if (!token) return null;
   try {
-    return await verifyFirebaseIdToken(token);
+    const user = await verifyFirebaseIdToken(token);
+    if (isUserSuspendedFn?.(user.uid)) {
+      return null;
+    }
+    onVerifiedUser?.(user);
+    return user;
   } catch {
     return null;
   }

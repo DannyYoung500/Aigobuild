@@ -3,9 +3,11 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowUp,
+  Check,
   Code2,
+  Columns2,
+  Copy,
   Download,
   Eye,
   Figma,
@@ -15,17 +17,28 @@ import {
   HardDrive,
   History,
   Loader2,
+  Menu,
   MessageSquare,
+  Paperclip,
+  Pencil,
+  Redo2,
   Rocket,
   RotateCcw,
   Square,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
+import { StudioNavDrawer } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
+import { DiffReviewModal } from '../components/DiffReviewModal';
+import { GuidedQuestionsCard } from '../components/GuidedQuestionsCard';
+import { PlanChecklistCard } from '../components/PlanChecklistCard';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
+import { ScreenshotViewerModal } from '../components/ScreenshotViewerModal';
+import { VisualEditModal, type SelectedElementInfo } from '../components/VisualEditModal';
 import { WorkspaceConnectorSelector } from '../components/WorkspaceConnectorSelector';
 import {
   DrivePickerModal,
@@ -36,10 +49,13 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   checkAiHealth,
+  fetchAiProviders,
   generateProjectTitle,
   streamAiChat,
+  type AiProviderStatus,
   type ToolContextItem,
 } from '../services/aiClient';
+import { persistProjectScreenshot, triggerScreenshotDownload } from '../services/screenshotService';
 import {
   deleteProjectFile,
   listProjectFiles,
@@ -48,16 +64,29 @@ import {
   saveProjectMessage,
   updateProjectMeta,
 } from '../services/storage';
-import type { AiMode, ProjectFile, ProjectMessage, PromptAttachment, ReasoningLevel } from '../types';
+import type {
+  AiMode,
+  AiProvider,
+  ProjectFile,
+  ProjectMessage,
+  PromptAttachment,
+  ReasoningLevel,
+  ScreenshotAttachment,
+} from '../types';
+import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
+import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import {
   analyzeProjectHealth,
   detectLanguage,
   encodeFileId,
-  extractClarificationQuestions,
   mergeFilesIntoProject,
   parseAiBuildResponse,
   sanitizeFilePath,
+  type ParsedFileBlock,
 } from '../utils/fileParser';
+import { parsePlanMessage } from '../utils/clarificationParser';
+import { buildStepPrompt, extractPlanSteps } from '../utils/planParser';
+import { downloadProjectZip } from '../utils/zipExporter';
 import {
   deleteProjectSnapshot,
   listProjectSnapshots,
@@ -82,6 +111,7 @@ export function WorkspacePage() {
     createNewProject,
     renameProject,
     patchProjectLocal,
+    updateProjectScreenshot,
   } = useApp();
 
   const [activeProjectId, setActiveProjectId] = useState<string | null>(route.projectId);
@@ -113,22 +143,81 @@ export function WorkspacePage() {
   const [queuedAttachments, setQueuedAttachments] = useState<PromptAttachment[]>([]);
   const [selectedConnectorIds, setSelectedConnectorIds] = useState<string[]>([]);
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
+  const [aiProvider, setAiProvider] = useState<AiProvider>('gemini');
+  const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
+  const [autoCaptureToken, setAutoCaptureToken] = useState(0);
+  const [viewerState, setViewerState] = useState<{
+    screenshot: ScreenshotAttachment;
+    compareWith?: ScreenshotAttachment | null;
+  } | null>(null);
+  const [visualEditState, setVisualEditState] = useState<{
+    screenshot: ScreenshotAttachment;
+    element?: SelectedElementInfo | null;
+  } | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [chatWidthPct, setChatWidthPct] = useState<number>(42);
+  const [draggingSplit, setDraggingSplit] = useState(false);
+  const [pendingDiff, setPendingDiff] = useState<{
+    projectId: string;
+    mode: AiMode;
+    summary: string;
+    proposedFiles: ParsedFileBlock[];
+  } | null>(null);
 
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!draggingSplit) return;
+    const onMove = (e: MouseEvent) => {
+      const box = splitContainerRef.current?.getBoundingClientRect();
+      if (!box || box.width <= 0) return;
+      const pct = ((e.clientX - box.left) / box.width) * 100;
+      setChatWidthPct(Math.max(28, Math.min(62, pct)));
+    };
+    const onUp = () => setDraggingSplit(false);
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [draggingSplit]);
   const pendingSentRef = useRef(false);
+  const historyPastRef = useRef<ProjectFile[][]>([]);
+  const historyFutureRef = useRef<ProjectFile[][]>([]);
+
+  const cloneFiles = (list: ProjectFile[]): ProjectFile[] => list.map((f) => ({ ...f }));
+  const pushUndoState = useCallback((snapshot: ProjectFile[]) => {
+    historyPastRef.current = [...historyPastRef.current.slice(-19), cloneFiles(snapshot)];
+    historyFutureRef.current = [];
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(false);
+  }, []);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? null,
     [projects, activeProjectId]
   );
 
-  // Check server AI configuration status honestly
+  // Check server AI configuration and available providers (Gemini / OpenAI / Claude)
   useEffect(() => {
     void checkAiHealth()
       .then((res) => setAiConfigured(res.aiConfigured))
       .catch(() => setAiConfigured(null));
   }, []);
+
+  useEffect(() => {
+    void fetchAiProviders(activeWorkspaceId)
+      .then((list) => setAiProviders(list))
+      .catch(() => setAiProviders([]));
+  }, [activeWorkspaceId]);
 
   // Sync activeProjectId from URL route
   useEffect(() => {
@@ -166,6 +255,10 @@ export function WorkspacePage() {
         setFiles(loadedFiles);
         setMessages(loadedMsgs);
         setDirtyFileIds(new Set());
+        historyPastRef.current = [];
+        historyFutureRef.current = [];
+        setCanUndo(false);
+        setCanRedo(false);
         setSelectedFileId((prev) =>
           prev && loadedFiles.some((f) => f.id === prev)
             ? prev
@@ -201,6 +294,128 @@ export function WorkspacePage() {
     [files, selectedFileId]
   );
 
+  const projectScreenshots = useMemo(() => {
+    const out: ScreenshotAttachment[] = [];
+    for (const msg of messages) {
+      if (msg.screenshots && msg.screenshots.length > 0) {
+        out.push(...msg.screenshots);
+      }
+    }
+    return out;
+  }, [messages]);
+
+  const queueScreenshotAsAttachment = useCallback((shot: ScreenshotAttachment) => {
+    const parsed = parseImageDataUrl(shot.dataUrl);
+    if (!parsed) {
+      setAiError('This screenshot cannot be attached to the AI composer.');
+      return;
+    }
+    const attachment: PromptAttachment = {
+      id: `att_${shot.id}`,
+      name: buildScreenshotFilename(
+        activeProject?.name ?? 'project',
+        shot.viewport,
+        shot.createdAt,
+        Boolean(shot.annotated)
+      ),
+      mimeType: parsed.mimeType,
+      kind: 'image',
+      data: parsed.base64,
+      size: parsed.approxBytes,
+      previewUrl: shot.dataUrl,
+    };
+    setQueuedAttachments((prev) => [...prev.filter((a) => a.id !== attachment.id), attachment]);
+    setMobilePane('chat');
+  }, [activeProject?.name]);
+
+  const applyProposedFiles = useCallback(
+    async (projectId: string, targetMode: AiMode, selectedFiles: ParsedFileBlock[]) => {
+      if (selectedFiles.length === 0) return;
+      if (files.length > 0) {
+        pushUndoState(files);
+        setSnapshots(saveProjectSnapshot(projectId, 'Before AI build', files));
+      }
+      const merged = mergeFilesIntoProject(files, selectedFiles);
+      setFiles(merged);
+      await saveProjectFiles(user?.uid ?? null, projectId, merged);
+
+      const health = analyzeProjectHealth(merged);
+      const hasErrors = health.some((h) => h.severity === 'error');
+      const nextStatus = hasErrors ? 'error' : 'ready';
+      await updateProjectMeta(user?.uid ?? null, projectId, {
+        fileCount: merged.length,
+        mode: targetMode,
+        status: nextStatus,
+      });
+      patchProjectLocal(projectId, {
+        fileCount: merged.length,
+        mode: targetMode,
+        status: nextStatus,
+      });
+
+      const firstNew = merged.find((f) => f.path === selectedFiles[0].path);
+      if (firstNew) setSelectedFileId(firstNew.id);
+      if (preferences.autoPreview) {
+        setRightTab('preview');
+        setPreviewReloadToken((n) => n + 1);
+        setAutoCaptureToken((n) => n + 1);
+      }
+    },
+    [files, patchProjectLocal, preferences.autoPreview, pushUndoState, user?.uid]
+  );
+
+  const handleUndoFiles = useCallback(async () => {
+    if (!activeProjectId || historyPastRef.current.length === 0) return;
+    const previous = historyPastRef.current.pop()!;
+    historyFutureRef.current = [...historyFutureRef.current.slice(-19), cloneFiles(files)];
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(historyFutureRef.current.length > 0);
+    setFiles(previous);
+    setDirtyFileIds(new Set());
+    await saveProjectFiles(user?.uid ?? null, activeProjectId, previous);
+    await updateProjectMeta(user?.uid ?? null, activeProjectId, { fileCount: previous.length });
+    patchProjectLocal(activeProjectId, { fileCount: previous.length });
+    setPreviewReloadToken((n) => n + 1);
+  }, [activeProjectId, files, patchProjectLocal, user?.uid]);
+
+  const handleRedoFiles = useCallback(async () => {
+    if (!activeProjectId || historyFutureRef.current.length === 0) return;
+    const next = historyFutureRef.current.pop()!;
+    historyPastRef.current = [...historyPastRef.current.slice(-19), cloneFiles(files)];
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(historyFutureRef.current.length > 0);
+    setFiles(next);
+    setDirtyFileIds(new Set());
+    await saveProjectFiles(user?.uid ?? null, activeProjectId, next);
+    await updateProjectMeta(user?.uid ?? null, activeProjectId, { fileCount: next.length });
+    patchProjectLocal(activeProjectId, { fileCount: next.length });
+    setPreviewReloadToken((n) => n + 1);
+  }, [activeProjectId, files, patchProjectLocal, user?.uid]);
+
+  const handleCaptureComplete = useCallback(
+    async (rawShot: ScreenshotAttachment) => {
+      if (!activeProjectId) return;
+      const result = await persistProjectScreenshot(activeProjectId, rawShot);
+      const storedShot = result.screenshot;
+      const shotMsg = await saveProjectMessage(user?.uid ?? null, activeProjectId, {
+        role: 'assistant',
+        mode,
+        content: `Captured live ${storedShot.viewport} preview (${storedShot.width}×${storedShot.height}).`,
+        filePaths: [],
+        screenshots: [storedShot],
+      });
+      setMessages((prev) => [...prev, shotMsg]);
+      // Persist compact thumbnail URL on project metadata so Projects gallery displays real screenshot
+      if (storedShot.dataUrl && storedShot.dataUrl.length <= 220000) {
+        void updateProjectScreenshot(activeProjectId, storedShot.dataUrl);
+      } else if (storedShot.dataUrl.startsWith('http')) {
+        void updateProjectScreenshot(activeProjectId, storedShot.dataUrl);
+      }
+      setMobilePane('chat');
+    },
+    [activeProjectId, mode, updateProjectScreenshot, user?.uid]
+  );
+
   const ensureProject = useCallback(async (): Promise<string> => {
     if (activeProjectId) return activeProjectId;
     const { project } = await createNewProject({
@@ -218,7 +433,8 @@ export function WorkspacePage() {
       rawPrompt: string,
       overrideMode?: AiMode,
       attachments: PromptAttachment[] = [],
-      toolContext: ToolContextItem[] = []
+      toolContext: ToolContextItem[] = [],
+      messageScreenshots: ScreenshotAttachment[] = []
     ) => {
       const text = rawPrompt.trim();
       if (!text || streaming) return;
@@ -252,12 +468,23 @@ export function WorkspacePage() {
         mode: targetMode,
         content: displayContent,
         filePaths: [],
+        screenshots: messageScreenshots.length > 0 ? messageScreenshots : undefined,
       });
 
       const history = [...messages, userMsg];
       setMessages(history);
       setStreaming(true);
       setStreamingText('');
+
+      const aiTask = createAiTask({
+        projectId,
+        projectName: activeProject?.name ?? 'Untitled Project',
+        title: text.slice(0, 80),
+        mode: targetMode,
+        prompt: text,
+        initialStatus: 'running',
+      });
+      appendAiTask(aiTask);
 
       // Optionally generate a clean title on the very first message
       if (messages.length === 0 && activeProject?.name === 'Untitled Project') {
@@ -274,6 +501,7 @@ export function WorkspacePage() {
       try {
         const rawResponse = await streamAiChat({
           mode: targetMode,
+          provider: aiProvider,
           reasoning,
           projectName: activeProject?.name ?? 'Untitled Project',
           projectId,
@@ -296,33 +524,20 @@ export function WorkspacePage() {
           const parsed = parseAiBuildResponse(rawResponse);
           assistantContent = parsed.summary || rawResponse.trim();
           if (parsed.files.length > 0) {
-            if (files.length > 0) {
-              setSnapshots(saveProjectSnapshot(projectId, 'Before AI build', files));
-            }
-            const merged = mergeFilesIntoProject(files, parsed.files);
-            setFiles(merged);
             savedPaths = parsed.files.map((f) => f.path);
-            await saveProjectFiles(user?.uid ?? null, projectId, merged);
-
-            const health = analyzeProjectHealth(merged);
-            const hasErrors = health.some((h) => h.severity === 'error');
-            const nextStatus = hasErrors ? 'error' : 'ready';
-            await updateProjectMeta(user?.uid ?? null, projectId, {
-              fileCount: merged.length,
-              mode: targetMode,
-              status: nextStatus,
-            });
-            patchProjectLocal(projectId, {
-              fileCount: merged.length,
-              mode: targetMode,
-              status: nextStatus,
-            });
-
-            const firstNew = merged.find((f) => f.path === savedPaths[0]);
-            if (firstNew) setSelectedFileId(firstNew.id);
-            if (preferences.autoPreview) {
-              setRightTab('preview');
-              setPreviewReloadToken((n) => n + 1);
+            const hasExistingOverwrite = parsed.files.some((incoming) =>
+              files.some((existing) => existing.path === incoming.path && existing.content !== incoming.content)
+            );
+            if (hasExistingOverwrite) {
+              // Require diff review before overwriting existing workspace files
+              setPendingDiff({
+                projectId,
+                mode: targetMode,
+                summary: assistantContent,
+                proposedFiles: parsed.files,
+              });
+            } else {
+              await applyProposedFiles(projectId, targetMode, parsed.files);
             }
           }
         } else {
@@ -337,6 +552,18 @@ export function WorkspacePage() {
           filePaths: savedPaths,
         });
         setMessages((prev) => [...prev, assistantMsg]);
+        updateAiTask(
+          aiTask.id,
+          { status: 'completed', progress: 100, finishedAt: Date.now() },
+          {
+            at: Date.now(),
+            level: 'info',
+            message:
+              savedPaths.length > 0
+                ? `Completed with ${savedPaths.length} updated file(s).`
+                : 'Response completed.',
+          }
+        );
       } catch (err) {
         if (controller.signal.aborted) {
           const stoppedMsg = await saveProjectMessage(user?.uid ?? null, projectId, {
@@ -346,6 +573,11 @@ export function WorkspacePage() {
             filePaths: [],
           });
           setMessages((prev) => [...prev, stoppedMsg]);
+          updateAiTask(
+            aiTask.id,
+            { status: 'cancelled', finishedAt: Date.now() },
+            { at: Date.now(), level: 'warn', message: 'Generation stopped by user.' }
+          );
         } else {
           const message = err instanceof Error ? err.message : 'AI request failed.';
           setAiError(message);
@@ -357,6 +589,11 @@ export function WorkspacePage() {
             errorMessage: message,
           });
           setMessages((prev) => [...prev, errMsg]);
+          updateAiTask(
+            aiTask.id,
+            { status: 'failed', errorMessage: message, finishedAt: Date.now() },
+            { at: Date.now(), level: 'error', message }
+          );
         }
       } finally {
         setStreaming(false);
@@ -367,12 +604,13 @@ export function WorkspacePage() {
     [
       activeProject?.name,
       activeWorkspaceId,
+      aiProvider,
+      applyProposedFiles,
       ensureProject,
       files,
       messages,
       mode,
       patchProjectLocal,
-      preferences.autoPreview,
       reasoning,
       renameProject,
       selectedConnectorIds,
@@ -527,18 +765,10 @@ export function WorkspacePage() {
   };
 
   const handleExportProject = () => {
-    const payload = {
-      name: activeProject?.name ?? 'Untitled Project',
-      exportedAt: new Date().toISOString(),
-      files: files.map((f) => ({ path: f.path, content: f.content })),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(activeProject?.name ?? 'aigobuild-project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadProjectZip(
+      activeProject?.name ?? 'aigobuild-project',
+      files.map((f) => ({ path: f.path, content: f.content }))
+    );
   };
 
   const handleTitleSave = async () => {
@@ -562,13 +792,20 @@ export function WorkspacePage() {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => navigate('/dashboard')}
-            aria-label="Back to dashboard"
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+            onClick={() => setNavDrawerOpen(true)}
+            aria-label="Open navigation menu"
+            className="h-8 w-8 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center justify-center transition-colors shrink-0"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <Menu className="w-4 h-4" />
           </button>
-          <BrandMark size={16} />
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            aria-label="AigoBuild Home"
+            className="inline-flex items-center shrink-0 hover:opacity-80 transition-opacity"
+          >
+            <BrandMark size={16} />
+          </button>
           <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">/</span>
           {activeProject && <ProjectThumbnail project={activeProject} size="xs" />}
           {editingTitle ? (
@@ -625,6 +862,28 @@ export function WorkspacePage() {
             ))}
           </div>
 
+          <div className="hidden sm:inline-flex items-center gap-0.5 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
+            <button
+              type="button"
+              onClick={() => void handleUndoFiles()}
+              disabled={!canUndo}
+              aria-label="Undo file change"
+              title="Undo"
+              className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRedoFiles()}
+              disabled={!canRedo}
+              aria-label="Redo file change"
+              title="Redo"
+              className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setShowSnapshots(true)}
@@ -698,11 +957,13 @@ export function WorkspacePage() {
       </div>
 
       {/* Main Split-Pane Workspace */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div ref={splitContainerRef} className="flex-1 min-h-0 flex overflow-hidden">
         {/* LEFT PANE: AI Chat */}
         <section
           aria-label="AI Assistant Chat"
-          className={`w-full lg:w-[42%] lg:min-w-[360px] lg:max-w-[580px] border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-[#0d0d10] ${
+          data-chat-pane
+          style={{ ['--chat-w' as string]: `${chatWidthPct}%` }}
+          className={`w-full lg:w-[var(--chat-w)] lg:min-w-[320px] lg:max-w-[740px] border-r border-zinc-200 dark:border-zinc-800 lg:border-r-0 flex flex-col bg-white dark:bg-[#0d0d10] ${
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
           }`}
         >
@@ -726,7 +987,7 @@ export function WorkspacePage() {
                 <BrandMark size={28} />
                 <div className="space-y-1.5">
                   <h2 className="font-display text-lg font-semibold tracking-tight">
-                    {mode === 'plan' ? 'Plan your application' : 'Build with Gemini'}
+                    {mode === 'plan' ? 'Plan your application' : 'Build with AI'}
                   </h2>
                   <p className="text-xs text-zinc-500 leading-relaxed">
                     {mode === 'plan'
@@ -754,27 +1015,95 @@ export function WorkspacePage() {
             ) : (
               messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
-                const questions =
-                  !isUser && msg.mode === 'plan' ? extractClarificationQuestions(msg.content) : [];
+                const parsedPlan =
+                  !isUser && msg.mode === 'plan' && !msg.errorMessage
+                    ? parsePlanMessage(msg.content)
+                    : null;
+                const displayMarkdown = parsedPlan ? parsedPlan.cleanText : msg.content;
+                const hasFollowupUserMessage = messages
+                  .slice(idx + 1)
+                  .some((m) => m.role === 'user');
+                const hasActiveQuestions = Boolean(parsedPlan?.flow && !hasFollowupUserMessage);
                 const canApprovePlan =
-                  !isUser && msg.mode === 'plan' && !msg.errorMessage && idx === messages.length - 1;
+                  !isUser &&
+                  msg.mode === 'plan' &&
+                  !msg.errorMessage &&
+                  idx === messages.length - 1 &&
+                  !hasActiveQuestions;
 
                 return (
                   <article key={msg.id} className={isUser ? 'flex justify-end' : 'space-y-2'}>
                     {isUser ? (
-                      <div className="max-w-[88%] rounded-2xl bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
-                        {msg.content}
+                      <div className="max-w-[88%] space-y-2">
+                        <div className="rounded-2xl bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                          {msg.content}
+                        </div>
+                        {msg.screenshots && msg.screenshots.length > 0 && (
+                          <div className="flex flex-col items-end gap-2">
+                            {msg.screenshots.map((shot) => (
+                              <button
+                                key={shot.id}
+                                type="button"
+                                onClick={() => setViewerState({ screenshot: shot })}
+                                className="w-56 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-950 text-left hover:border-zinc-400 transition-colors"
+                              >
+                                <img
+                                  src={shot.dataUrl}
+                                  alt={shot.label}
+                                  className="w-full h-32 object-cover object-top"
+                                />
+                                <p className="px-2.5 py-1.5 text-[10px] text-zinc-400 truncate bg-[#111113]">
+                                  {shot.label}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                          <span className="font-medium text-[#09090b] dark:text-zinc-200">AigoBuild</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="capitalize">{msg.mode} mode</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">
-                            {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-medium text-[#09090b] dark:text-zinc-200">AigoBuild</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="capitalize">{msg.mode} mode</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                          {!msg.errorMessage && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(msg.content);
+                                  setCopiedMsgId(msg.id);
+                                  window.setTimeout(() => setCopiedMsgId(null), 1600);
+                                }}
+                                aria-label="Copy response"
+                                title="Copy response"
+                                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                              >
+                                {copiedMsgId === msg.id ? (
+                                  <Check className="w-3 h-3" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                              {lastUserPrompt && idx === messages.length - 1 && !streaming && (
+                                <button
+                                  type="button"
+                                  onClick={() => void sendPrompt(lastUserPrompt, msg.mode)}
+                                  aria-label="Regenerate response"
+                                  title="Regenerate"
+                                  className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {msg.errorMessage ? (
@@ -794,11 +1123,11 @@ export function WorkspacePage() {
                               </button>
                             )}
                           </div>
-                        ) : (
+                        ) : displayMarkdown ? (
                           <div className="aigo-prose text-zinc-800 dark:text-zinc-200">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayMarkdown}</ReactMarkdown>
                           </div>
-                        )}
+                        ) : null}
 
                         {msg.filePaths.length > 0 && (
                           <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg divide-y divide-zinc-200 dark:divide-zinc-800 bg-zinc-50 dark:bg-[#111113]">
@@ -824,20 +1153,133 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {questions.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {questions.map((q) => (
-                              <button
-                                key={q}
-                                type="button"
-                                onClick={() => setComposer((prev) => (prev ? `${prev}\n${q} ` : `${q} `))}
-                                className="text-left text-[11px] px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900"
-                              >
-                                Reply: {q.slice(0, 64)}{q.length > 64 ? '…' : ''}
-                              </button>
-                            ))}
+                        {msg.screenshots && msg.screenshots.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            {msg.screenshots.map((shot) => {
+                              const prevShot = projectScreenshots
+                                .filter((s) => s.id !== shot.id && s.createdAt <= shot.createdAt)
+                                .slice(-1)[0];
+                              return (
+                                <div
+                                  key={shot.id}
+                                  className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] overflow-hidden"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewerState({ screenshot: shot })}
+                                    className="block w-full bg-zinc-950 overflow-hidden"
+                                    aria-label={`Open full-size screenshot: ${shot.label}`}
+                                  >
+                                    <img
+                                      src={shot.dataUrl}
+                                      alt={shot.label}
+                                      className="w-full h-36 object-cover object-top hover:opacity-95 transition-opacity"
+                                    />
+                                  </button>
+                                  <div className="p-2.5 space-y-2">
+                                    <div className="min-w-0">
+                                      <p className="text-[11px] font-medium truncate text-[#09090b] dark:text-zinc-100">
+                                        {shot.label}
+                                      </p>
+                                      <p className="text-[10px] text-zinc-500 tabular-nums">
+                                        {shot.width}×{shot.height} · {formatBytes(shot.sizeBytes)}
+                                        {shot.storageBackend === 'supabase' ? ' · Cloud' : ''}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() => setViewerState({ screenshot: shot })}
+                                        className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-700 text-[10px] font-medium hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                      >
+                                        View
+                                      </button>
+                                      {prevShot && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setViewerState({ screenshot: shot, compareWith: prevShot })
+                                          }
+                                          className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                        >
+                                          <Columns2 className="w-2.5 h-2.5" />
+                                          Compare
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setVisualEditState({ screenshot: shot })}
+                                        className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                      >
+                                        <Pencil className="w-2.5 h-2.5" />
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => queueScreenshotAsAttachment(shot)}
+                                        className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                      >
+                                        <Paperclip className="w-2.5 h-2.5" />
+                                        Attach
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          triggerScreenshotDownload(
+                                            shot.dataUrl,
+                                            buildScreenshotFilename(
+                                              activeProject?.name ?? 'project',
+                                              shot.viewport,
+                                              shot.createdAt,
+                                              Boolean(shot.annotated)
+                                            )
+                                          )
+                                        }
+                                        aria-label="Download screenshot PNG"
+                                        className="h-6 w-6 rounded-md border border-zinc-200 dark:border-zinc-700 inline-flex items-center justify-center hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                      >
+                                        <Download className="w-2.5 h-2.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
+
+                        {parsedPlan?.flow && (
+                          <GuidedQuestionsCard
+                            flow={parsedPlan.flow}
+                            busy={streaming}
+                            submitted={hasFollowupUserMessage}
+                            onSubmitAnswers={(summary, intent) => {
+                              void sendPrompt(summary, intent);
+                            }}
+                          />
+                        )}
+
+                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && (() => {
+                          const planSteps = extractPlanSteps(msg.content);
+                          if (planSteps.length === 0) return null;
+                          return (
+                            <PlanChecklistCard
+                              steps={planSteps}
+                              busy={streaming}
+                              onRunStep={(step, completed, total) =>
+                                void sendPrompt(buildStepPrompt(step, completed, total), 'build')
+                              }
+                              onRunAll={(remaining) =>
+                                void sendPrompt(
+                                  `Implement these remaining plan steps cleanly:\n${remaining
+                                    .map((s, i) => `${i + 1}. ${s.title}`)
+                                    .join('\n')}\n\nReturn complete working file blocks.`,
+                                  'build'
+                                )
+                              }
+                            />
+                          );
+                        })()}
 
                         {canApprovePlan && (
                           <button
@@ -866,11 +1308,31 @@ export function WorkspacePage() {
                   <Loader2 className="w-3 h-3 animate-spin" />
                   <span>{mode === 'build' ? 'Generating files...' : 'Thinking...'}</span>
                 </div>
-                {streamingText && (
-                  <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm">
-                    {mode === 'build' ? parseAiBuildResponse(streamingText).summary || 'Writing source files...' : streamingText}
-                  </div>
-                )}
+                {streamingText && (() => {
+                  if (mode === 'build') {
+                    return (
+                      <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm">
+                        {parseAiBuildResponse(streamingText).summary || 'Writing source files...'}
+                      </div>
+                    );
+                  }
+                  const parsedStream = parsePlanMessage(streamingText);
+                  return (
+                    <div className="space-y-2">
+                      {parsedStream.cleanText && (
+                        <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm">
+                          {parsedStream.cleanText}
+                        </div>
+                      )}
+                      {parsedStream.hasIncompleteBlock && (
+                        <p className="text-xs text-zinc-500 inline-flex items-center gap-1.5">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          Preparing guided questions...
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
             <div ref={bottomRef} />
@@ -878,6 +1340,7 @@ export function WorkspacePage() {
 
           {/* Chat Composer */}
           <form
+            data-composer-root
             onSubmit={handleSubmit}
             className="p-3 sm:p-4 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] shrink-0 space-y-2"
           >
@@ -955,10 +1418,28 @@ export function WorkspacePage() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <select
+                    aria-label="AI provider"
+                    value={aiProvider}
+                    onChange={(e) => setAiProvider(e.target.value as AiProvider)}
+                    className="h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300"
+                  >
+                    {(['gemini', 'openai', 'anthropic'] as AiProvider[]).map((pid) => {
+                      const info = aiProviders.find((p) => p.id === pid);
+                      const label =
+                        pid === 'gemini' ? 'Gemini' : pid === 'openai' ? 'OpenAI' : 'Claude';
+                      const suffix = info && !info.configured ? ' (connect)' : '';
+                      return (
+                        <option key={pid} value={pid} className="bg-white dark:bg-zinc-900">
+                          {label}{suffix}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <select
                     aria-label="Reasoning depth"
                     value={reasoning}
                     onChange={(e) => setReasoning(e.target.value as ReasoningLevel)}
-                    className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300"
+                    className="h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300"
                   >
                     <option value="low" className="bg-white dark:bg-zinc-900">Fast</option>
                     <option value="medium" className="bg-white dark:bg-zinc-900">Balanced</option>
@@ -1019,6 +1500,19 @@ export function WorkspacePage() {
           </form>
         </section>
 
+        {/* Desktop Resizable Split Handle */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize chat and preview panels"
+          onMouseDown={() => setDraggingSplit(true)}
+          className={`hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center border-r border-zinc-200 dark:border-zinc-800 hover:bg-zinc-200/70 dark:hover:bg-zinc-800/70 transition-colors ${
+            draggingSplit ? 'bg-zinc-300 dark:bg-zinc-700' : 'bg-transparent'
+          }`}
+        >
+          <span className="h-8 w-0.5 rounded-full bg-zinc-400/60 dark:bg-zinc-600/80" />
+        </div>
+
         {/* RIGHT PANE: Preview / Code / Files Workbench */}
         <section
           aria-label="Code and preview workbench"
@@ -1071,6 +1565,12 @@ export function WorkspacePage() {
                   reloadToken={previewReloadToken}
                   onFixWithAi={handleFixPreviewErrors}
                   fixingBusy={streaming}
+                  onCaptureScreenshot={(shot) => void handleCaptureComplete(shot)}
+                  onElementSelected={(element, shot) =>
+                    setVisualEditState({ screenshot: shot, element })
+                  }
+                  autoCaptureToken={autoCaptureToken}
+                  projectName={activeProject?.name ?? 'Application'}
                 />
               </div>
             )}
@@ -1232,6 +1732,67 @@ export function WorkspacePage() {
           onClose={() => setShowSyncDeploy(false)}
         />
       )}
+      {pendingDiff && (
+        <DiffReviewModal
+          existingFiles={files}
+          proposedFiles={pendingDiff.proposedFiles}
+          summary={pendingDiff.summary}
+          onAccept={(selected) => {
+            const { projectId, mode: diffMode } = pendingDiff;
+            setPendingDiff(null);
+            void applyProposedFiles(projectId, diffMode, selected);
+          }}
+          onDiscard={() => setPendingDiff(null)}
+        />
+      )}
+      {viewerState && (
+        <ScreenshotViewerModal
+          screenshot={viewerState.screenshot}
+          compareWith={viewerState.compareWith}
+          allScreenshots={projectScreenshots}
+          projectName={activeProject?.name ?? 'project'}
+          onAttachToChat={queueScreenshotAsAttachment}
+          onClose={() => setViewerState(null)}
+        />
+      )}
+      {visualEditState && (
+        <VisualEditModal
+          screenshot={visualEditState.screenshot}
+          selectedElement={visualEditState.element}
+          onClose={() => setVisualEditState(null)}
+          onSendEdit={({ prompt, annotatedScreenshot }) => {
+            setVisualEditState(null);
+            setMobilePane('chat');
+            const parsed = parseImageDataUrl(annotatedScreenshot.dataUrl);
+            const attachments: PromptAttachment[] = parsed
+              ? [
+                  {
+                    id: `att_${annotatedScreenshot.id}`,
+                    name: buildScreenshotFilename(
+                      activeProject?.name ?? 'project',
+                      annotatedScreenshot.viewport,
+                      annotatedScreenshot.createdAt,
+                      true
+                    ),
+                    mimeType: parsed.mimeType,
+                    kind: 'image',
+                    data: parsed.base64,
+                    size: parsed.approxBytes,
+                    previewUrl: annotatedScreenshot.dataUrl,
+                  },
+                ]
+              : [];
+            void (async () => {
+              const targetId = activeProjectId;
+              const stored = targetId
+                ? (await persistProjectScreenshot(targetId, annotatedScreenshot)).screenshot
+                : annotatedScreenshot;
+              await sendPrompt(prompt, 'build', attachments, [], [stored]);
+            })();
+          }}
+        />
+      )}
+      <StudioNavDrawer open={navDrawerOpen} onClose={() => setNavDrawerOpen(false)} />
     </div>
   );
 }

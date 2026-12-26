@@ -1,5 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 export type AiMode = 'plan' | 'build';
+export type AiProvider = 'gemini' | 'openai' | 'anthropic';
 export type ReasoningLevel = 'low' | 'medium' | 'high';
 export type ProjectStatus = 'draft' | 'ready' | 'error';
 
@@ -30,8 +31,15 @@ export type RoutePath =
   | '/docs'
   | '/workspace'
   | '/editor'
+  | '/conversations'
+  | '/design-systems'
+  | '/tasks'
+  | '/checkpoints'
+  | '/testing'
+  | '/security'
   | '/settings'
-  | '/account';
+  | '/account'
+  | '/owner';
 
 export type ProjectType =
   | 'web'
@@ -66,12 +74,29 @@ export interface ProjectFile {
   updatedAt: number;
 }
 
+export interface ScreenshotAttachment {
+  id: string;
+  label: string;
+  viewport: 'desktop' | 'tablet' | 'mobile';
+  width: number;
+  height: number;
+  mimeType: string;
+  sizeBytes: number;
+  /** Signed URL (Supabase) or captured data URL (local-browser) */
+  dataUrl: string;
+  storageBackend?: 'supabase' | 'local-browser';
+  storagePath?: string;
+  annotated?: boolean;
+  createdAt: number;
+}
+
 export interface ProjectMessage {
   id: string;
   role: 'user' | 'assistant';
   mode: AiMode;
   content: string;
   filePaths: string[];
+  screenshots?: ScreenshotAttachment[];
   errorMessage?: string;
   createdAt: number;
 }
@@ -83,11 +108,14 @@ export interface Project {
   description: string;
   templateId?: string;
   iconUrl?: string;
+  latestScreenshotUrl?: string;
   projectType?: ProjectType;
   mode: AiMode;
   entryFile: string;
   fileCount: number;
   status: ProjectStatus;
+  pinned?: boolean;
+  archived?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -99,10 +127,15 @@ export interface TemplateFile {
 
 export type TemplateCategory =
   | 'All'
+  | 'Business Websites'
   | 'SaaS'
   | 'Dashboards'
   | 'Commerce'
   | 'Marketing'
+  | 'Blogs'
+  | 'Admin Panels'
+  | 'Telegram Mini Apps'
+  | 'Social Platforms'
   | 'Developer Tools'
   | 'Portfolios';
 

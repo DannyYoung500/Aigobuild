@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ChevronDown,
   Code2,
+  Copy,
   FolderKanban,
   ImagePlus,
+  LayoutGrid,
+  List,
+  Loader2,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Search,
   SlidersHorizontal,
@@ -16,7 +25,9 @@ import {
 import { AppShell } from '../components/AppShell';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
 import { useApp } from '../context/AppContext';
-import type { ProjectType } from '../types';
+import { listProjectMessages } from '../services/storage';
+import type { Project, ProjectMessage, ProjectType } from '../types';
+import { filterAndSortProjects, type ProjectStatusFilter } from '../utils/projectFilters';
 import {
   formatRelativeDate,
   inferProjectType,
@@ -36,8 +47,26 @@ const ALL_TYPES: Array<{ value: 'all' | ProjectType; label: string }> = [
   { value: 'portfolio', label: 'Portfolios' },
 ];
 
+const STATUS_TABS: Array<{ value: ProjectStatusFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'pinned', label: 'Pinned' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'archived', label: 'Archived' },
+];
+
+const VIEW_MODE_KEY = 'aigobuild.projects.view';
+
+function statusDisplay(project: Project): string {
+  if (project.archived) return 'Archived';
+  if (project.status === 'ready') return 'Ready';
+  if (project.status === 'error') return 'Needs fix';
+  return 'Draft';
+}
+
 export function ProjectsPage() {
   const {
+    user,
     displayName,
     activeWorkspace,
     projects,
@@ -48,13 +77,24 @@ export function ProjectsPage() {
     renameProject,
     updateProjectIdentity,
     removeProject,
+    duplicateProject,
+    togglePinProject,
+    toggleArchiveProject,
   } = useApp();
 
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<'all' | ProjectType>('all');
+  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>('all');
   const [sortBy, setSortBy] = useState<'updated' | 'name'>('updated');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
+    try {
+      return localStorage.getItem(VIEW_MODE_KEY) === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
 
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -65,12 +105,24 @@ export function ProjectsPage() {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [iconError, setIconError] = useState<string | null>(null);
   const [iconTargetId, setIconTargetId] = useState<string | null>(null);
 
+  const [historyTarget, setHistoryTarget] = useState<Project | null>(null);
+  const [historyMessages, setHistoryMessages] = useState<ProjectMessage[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
   const iconInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [viewMode]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -90,22 +142,42 @@ export function ProjectsPage() {
     };
   }, [openMenuId]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return projects
-      .filter((p) => {
-        if (typeFilter !== 'all' && inferProjectType(p) !== typeFilter) return false;
-        if (!q) return true;
-        return (
-          p.name.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q) ||
-          PROJECT_TYPE_LABELS[inferProjectType(p)].toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) =>
-        sortBy === 'name' ? a.name.localeCompare(b.name) : b.updatedAt - a.updatedAt
-      );
-  }, [projects, query, sortBy, typeFilter]);
+  const filtered = useMemo(
+    () =>
+      filterAndSortProjects(projects, {
+        query,
+        typeFilter,
+        statusFilter,
+        sortBy,
+      }),
+    [projects, query, sortBy, statusFilter, typeFilter]
+  );
+
+  const counts = useMemo(() => {
+    const active = projects.filter((p) => !p.archived);
+    return {
+      all: active.length,
+      pinned: active.filter((p) => p.pinned).length,
+      ready: active.filter((p) => p.status === 'ready').length,
+      draft: active.filter((p) => p.status === 'draft').length,
+      archived: projects.filter((p) => p.archived).length,
+    };
+  }, [projects]);
+
+  const handleOpenHistory = async (project: Project) => {
+    setOpenMenuId(null);
+    setHistoryTarget(project);
+    setHistoryLoading(true);
+    setHistoryMessages([]);
+    try {
+      const msgs = await listProjectMessages(user?.uid ?? null, project.id);
+      setHistoryMessages(msgs);
+    } catch {
+      setHistoryMessages([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -164,6 +236,136 @@ export function ProjectsPage() {
     reader.readAsDataURL(file);
   };
 
+  const renderProjectMenu = (project: Project) => (
+    <div
+      role="menu"
+      className="absolute right-0 top-10 z-40 w-52 rounded-2xl border border-zinc-200 dark:border-zinc-700/80 bg-white dark:bg-[#16161a] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] p-1.5 text-xs"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          navigate('/workspace', { projectId: project.id });
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <TerminalSquare className="w-3.5 h-3.5 text-zinc-400" />
+        Open workspace
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => void handleOpenHistory(project)}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
+        Conversations
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          navigate('/editor', { projectId: project.id });
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <Code2 className="w-3.5 h-3.5 text-zinc-400" />
+        Edit code
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          void togglePinProject(project.id);
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        {project.pinned ? (
+          <>
+            <PinOff className="w-3.5 h-3.5 text-zinc-400" />
+            Unpin project
+          </>
+        ) : (
+          <>
+            <Pin className="w-3.5 h-3.5 text-zinc-400" />
+            Pin to top
+          </>
+        )}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          void duplicateProject(project.id);
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <Copy className="w-3.5 h-3.5 text-zinc-400" />
+        Duplicate
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => triggerIconUpload(project.id)}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <ImagePlus className="w-3.5 h-3.5 text-zinc-400" />
+        Upload / change icon
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          setEditingId(project.id);
+          setEditName(project.name);
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+        Rename
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          void toggleArchiveProject(project.id);
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        {project.archived ? (
+          <>
+            <ArchiveRestore className="w-3.5 h-3.5 text-zinc-400" />
+            Restore project
+          </>
+        ) : (
+          <>
+            <Archive className="w-3.5 h-3.5 text-zinc-400" />
+            Archive
+          </>
+        )}
+      </button>
+      <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenuId(null);
+          setDeleteTarget(project);
+        }}
+        className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
+      >
+        <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
+        Delete project
+      </button>
+    </div>
+  );
+
   const ownerLabel = activeWorkspace?.name || displayName;
 
   return (
@@ -215,9 +417,9 @@ export function ProjectsPage() {
         aria-hidden="true"
       />
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-8 pt-6 pb-32 sm:py-8 space-y-5">
-        {/* Heading + counts */}
-        <div className="flex items-end justify-between gap-4">
+      <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 pb-20 sm:py-8 space-y-5">
+        {/* Heading + View Toggle + Sort */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
               Projects
@@ -226,19 +428,80 @@ export function ProjectsPage() {
               {filtered.length} {filtered.length === 1 ? 'project' : 'projects'} · {ownerLabel}
             </p>
           </div>
-          <div className="relative shrink-0">
-            <select
-              id="sort-projects"
-              aria-label="Sort projects"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
-              className="appearance-none h-9 pl-3.5 pr-8 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] text-xs font-medium cursor-pointer focus:outline-none focus:border-zinc-500"
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Project layout view"
+              className="inline-flex items-center p-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417]"
             >
-              <option value="updated">Recent</option>
-              <option value="name">Name (A–Z)</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                className={`h-7 w-8 rounded-full inline-flex items-center justify-center transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                    : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
+                className={`h-7 w-8 rounded-full inline-flex items-center justify-center transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                    : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <select
+                id="sort-projects"
+                aria-label="Sort projects"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
+                className="appearance-none h-9 pl-3.5 pr-8 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] text-xs font-medium cursor-pointer focus:outline-none focus:border-zinc-500"
+              >
+                <option value="updated">Recent</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
+        </div>
+
+        {/* Status filter tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {STATUS_TABS.map((tab) => {
+            const count = counts[tab.value as keyof typeof counts] ?? 0;
+            const active = statusFilter === tab.value;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => setStatusFilter(tab.value)}
+                className={`h-8 px-3 rounded-full text-xs font-medium border transition-colors whitespace-nowrap tabular-nums inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] border-transparent'
+                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] text-zinc-600 dark:text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className={active ? 'opacity-70' : 'text-zinc-400 dark:text-zinc-500'}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Expandable Search */}
@@ -390,11 +653,17 @@ export function ProjectsPage() {
           <div className="border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl p-12 text-center space-y-3">
             <FolderKanban className="w-6 h-6 mx-auto text-zinc-400" />
             <h3 className="font-display text-base font-semibold">
-              {query || typeFilter !== 'all' ? 'No matching projects' : 'No projects yet'}
+              {statusFilter === 'archived'
+                ? 'No archived projects'
+                : query || typeFilter !== 'all' || statusFilter !== 'all'
+                ? 'No matching projects'
+                : 'No projects yet'}
             </h3>
             <p className="text-sm text-zinc-500 max-w-sm mx-auto">
-              {query || typeFilter !== 'all'
-                ? 'Try clearing your search or filter to see all applications.'
+              {statusFilter === 'archived'
+                ? 'Projects you archive will stay safely stored here and can be restored anytime.'
+                : query || typeFilter !== 'all' || statusFilter !== 'all'
+                ? 'Try clearing your search or filters to see your applications.'
                 : 'Create a new project or start from a template in the gallery.'}
             </p>
             <div className="pt-2 flex justify-center gap-2 flex-wrap">
@@ -413,6 +682,65 @@ export function ProjectsPage() {
                 Browse templates
               </button>
             </div>
+          </div>
+        ) : viewMode === 'grid' ? (
+          <div ref={menuContainerRef} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map((project) => {
+              const pType = inferProjectType(project);
+              const isMenuOpen = openMenuId === project.id;
+              return (
+                <div
+                  key={project.id}
+                  className="relative rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col gap-3 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => navigate('/workspace', { projectId: project.id })}
+                    className="block w-full rounded-xl overflow-hidden border border-zinc-200/70 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 aspect-[16/10] flex items-center justify-center"
+                  >
+                    {project.latestScreenshotUrl ? (
+                      <img
+                        src={project.latestScreenshotUrl}
+                        alt={`${project.name} preview`}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <ProjectThumbnail project={project} size="md" />
+                    )}
+                  </button>
+
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/workspace', { projectId: project.id })}
+                      className="min-w-0 flex-1 text-left space-y-1"
+                    >
+                      <p className="font-display text-sm font-semibold truncate flex items-center gap-1.5">
+                        {project.pinned && <Pin className="w-3 h-3 text-zinc-400 shrink-0" />}
+                        <span className="truncate">{project.name}</span>
+                      </p>
+                      <p className="text-[11px] text-zinc-500 truncate tabular-nums">
+                        {statusDisplay(project)} · {PROJECT_TYPE_LABELS[pType]} ·{' '}
+                        {formatRelativeDate(project.updatedAt)}
+                      </p>
+                    </button>
+
+                    <div className="relative shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Project options for ${project.name}`}
+                        aria-expanded={isMenuOpen}
+                        onClick={() => setOpenMenuId(isMenuOpen ? null : project.id)}
+                        className="h-8 w-8 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] inline-flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                      {isMenuOpen && renderProjectMenu(project)}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div ref={menuContainerRef} className="space-y-1.5">
@@ -463,12 +791,13 @@ export function ProjectsPage() {
                           </button>
                         </form>
                       ) : (
-                        <p className="font-display text-[15px] font-semibold tracking-tight truncate">
-                          {project.name}
+                        <p className="font-display text-[15px] font-semibold tracking-tight truncate flex items-center gap-1.5">
+                          {project.pinned && <Pin className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
+                          <span className="truncate">{project.name}</span>
                         </p>
                       )}
                       <div className="flex items-center gap-1.5 text-xs text-zinc-500 truncate tabular-nums">
-                        <span className="truncate">{ownerLabel}</span>
+                        <span className="shrink-0">{statusDisplay(project)}</span>
                         <span aria-hidden="true">·</span>
                         <span className="shrink-0">{formatRelativeDate(project.updatedAt)}</span>
                         <span className="hidden sm:inline" aria-hidden="true">·</span>
@@ -479,106 +808,18 @@ export function ProjectsPage() {
                     </div>
                   </button>
 
-                  {deletingId === project.id ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void removeProject(project.id);
-                          setDeletingId(null);
-                        }}
-                        className="h-8 px-3 rounded-full bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingId(null)}
-                        className="h-8 px-2.5 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="relative shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Project options for ${project.name}`}
-                        aria-expanded={isMenuOpen}
-                        onClick={() => setOpenMenuId(isMenuOpen ? null : project.id)}
-                        className="h-9 w-9 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] inline-flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-
-                      {isMenuOpen && (
-                        <div
-                          role="menu"
-                          className="absolute right-0 top-11 z-40 w-52 rounded-2xl border border-zinc-200 dark:border-zinc-700/80 bg-white dark:bg-[#16161a] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] p-1.5 text-xs"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              navigate('/workspace', { projectId: project.id });
-                            }}
-                            className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
-                          >
-                            <TerminalSquare className="w-3.5 h-3.5 text-zinc-400" />
-                            Open workspace
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              navigate('/editor', { projectId: project.id });
-                            }}
-                            className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
-                          >
-                            <Code2 className="w-3.5 h-3.5 text-zinc-400" />
-                            Edit code
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => triggerIconUpload(project.id)}
-                            className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
-                          >
-                            <ImagePlus className="w-3.5 h-3.5 text-zinc-400" />
-                            Upload / change icon
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              setEditingId(project.id);
-                              setEditName(project.name);
-                            }}
-                            className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
-                          >
-                            <Pencil className="w-3.5 h-3.5 text-zinc-400" />
-                            Rename
-                          </button>
-                          <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              setDeletingId(project.id);
-                            }}
-                            className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
-                            Delete project
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Project options for ${project.name}`}
+                      aria-expanded={isMenuOpen}
+                      onClick={() => setOpenMenuId(isMenuOpen ? null : project.id)}
+                      className="h-9 w-9 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] inline-flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                    {isMenuOpen && renderProjectMenu(project)}
+                  </div>
                 </div>
               );
             })}
@@ -586,15 +827,135 @@ export function ProjectsPage() {
         )}
       </div>
 
-      {/* Mobile floating "+ New project" pill above bottom dock */}
+      {/* Mobile primary action button (no bottom nav dock present) */}
       <button
         type="button"
         onClick={() => setCreating(true)}
-        className="sm:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 h-11 px-5 rounded-full bg-[#141417]/92 dark:bg-[#1a1a1f]/92 border border-white/[0.14] text-[#fafafa] backdrop-blur-xl shadow-[0_14px_36px_-10px_rgba(0,0,0,0.65)] inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap"
+        className="sm:hidden fixed bottom-5 right-5 z-30 h-11 px-4 rounded-full bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] shadow-[0_12px_28px_-8px_rgba(0,0,0,0.45)] inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap"
       >
         <Plus className="w-4 h-4" />
         New project
       </button>
+
+      {/* Delete confirmation modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete project confirmation"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 aigo-fade-in"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 space-y-4 shadow-2xl">
+            <div className="space-y-1.5">
+              <h3 className="font-display text-base font-semibold">Delete project?</h3>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                This will permanently delete <strong>{deleteTarget.name}</strong> and its files
+                and conversation history. Consider archiving instead if you might return to it.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="h-9 px-4 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = deleteTarget.id;
+                  setDeleteTarget(null);
+                  void removeProject(id);
+                }}
+                className="h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold"
+              >
+                Delete permanently
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Conversation history preview modal */}
+      {historyTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Conversations for ${historyTarget.name}`}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4 aigo-fade-in"
+        >
+          <div className="w-full max-w-xl max-h-[82vh] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="font-display text-sm font-semibold truncate">
+                  {historyTarget.name}
+                </h3>
+                <p className="text-[11px] text-zinc-500">Conversation history</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryTarget(null)}
+                aria-label="Close conversation history"
+                className="h-8 w-8 rounded-lg border border-zinc-200 dark:border-zinc-800 inline-flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
+              {historyLoading ? (
+                <div className="flex items-center justify-center py-10 text-xs text-zinc-500 gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading messages...
+                </div>
+              ) : historyMessages.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-10">
+                  No messages recorded for this project yet.
+                </p>
+              ) : (
+                historyMessages.slice(-20).map((m) => (
+                  <div
+                    key={m.id}
+                    className={`rounded-xl p-3 text-xs space-y-1 border ${
+                      m.role === 'user'
+                        ? 'border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                      <span className="font-medium capitalize">{m.role === 'user' ? 'You' : 'AigoBuild'}</span>
+                      <span className="tabular-nums">{formatRelativeDate(m.createdAt)}</span>
+                    </div>
+                    <p className="text-zinc-800 dark:text-zinc-200 line-clamp-3 whitespace-pre-wrap">
+                      {m.content}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="px-5 py-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setHistoryTarget(null)}
+                className="h-9 px-3.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = historyTarget.id;
+                  setHistoryTarget(null);
+                  navigate('/workspace', { projectId: id });
+                }}
+                className="h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold"
+              >
+                Continue in workspace
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

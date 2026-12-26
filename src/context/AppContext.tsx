@@ -25,6 +25,7 @@ import {
   createProject as createProjectStore,
   DEFAULT_PREFS,
   deleteProject as deleteProjectStore,
+  duplicateProjectRecord,
   ensureUserProfile,
   listProjects,
   loadLocalPreferences,
@@ -56,6 +57,7 @@ export interface RouteState {
 interface AppContextValue {
   user: User | null;
   authReady: boolean;
+  isPlatformOwner: boolean;
   displayName: string;
   preferences: UserPreferences;
   projects: Project[];
@@ -90,6 +92,10 @@ interface AppContextValue {
   }) => Promise<{ project: Project; files: ProjectFile[] }>;
   createFromTemplate: (template: TemplateItem) => Promise<Project>;
   renameProject: (projectId: string, name: string) => Promise<void>;
+  duplicateProject: (projectId: string) => Promise<Project | null>;
+  togglePinProject: (projectId: string) => Promise<void>;
+  toggleArchiveProject: (projectId: string) => Promise<void>;
+  updateProjectScreenshot: (projectId: string, screenshotUrl: string) => Promise<void>;
   updateProjectIdentity: (projectId: string, patch: { iconUrl?: string; projectType?: ProjectType }) => Promise<void>;
   removeProject: (projectId: string) => Promise<void>;
   patchProjectLocal: (projectId: string, patch: Partial<Project>) => void;
@@ -119,6 +125,7 @@ const VALID_PATHS = new Set<RoutePath>([
   '/editor',
   '/settings',
   '/account',
+  '/owner',
 ]);
 
 function parseBrowserRoute(): RouteState {
@@ -132,6 +139,9 @@ function parseBrowserRoute(): RouteState {
   if (pathname.startsWith('/editor')) {
     return { path: '/editor', projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
   }
+  if (pathname.startsWith('/owner')) {
+    return { path: '/owner', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+  }
   if (VALID_PATHS.has(pathname as RoutePath)) {
     return { path: pathname as RoutePath, projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
   }
@@ -143,6 +153,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [isPlatformOwner, setIsPlatformOwner] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [preferences, setPreferences] = useState<UserPreferences>(() => loadLocalPreferences());
   const [projects, setProjects] = useState<Project[]>([]);
@@ -202,9 +213,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!authReady) return;
     if (user) {
       void refreshWorkspaces();
+      // Check owner status strictly on the server only when signed in
+      const emailLower = (user.email ?? '').trim().toLowerCase();
+      if (
+        emailLower === 'dannyyoungofficial1@gmail.com' ||
+        emailLower === 'dannyyoungofficail2@gmail.com'
+      ) {
+        void apiRequest<{ authorized: boolean }>('/api/owner/session')
+          .then((res) => setIsPlatformOwner(Boolean(res.authorized)))
+          .catch(() => setIsPlatformOwner(false));
+      } else {
+        setIsPlatformOwner(false);
+      }
     } else {
       setWorkspaces([]);
       setPendingInvites([]);
+      setIsPlatformOwner(false);
     }
   }, [authReady, user, refreshWorkspaces]);
 
@@ -355,6 +379,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [user?.uid]
   );
 
+  const duplicateProject = useCallback(
+    async (projectId: string) => {
+      const source = projects.find((p) => p.id === projectId);
+      if (!source) return null;
+      const copy = await duplicateProjectRecord(user?.uid ?? null, source);
+      setProjects((prev) => [copy, ...prev]);
+      return copy;
+    },
+    [projects, user?.uid]
+  );
+
+  const togglePinProject = useCallback(
+    async (projectId: string) => {
+      const target = projects.find((p) => p.id === projectId);
+      if (!target) return;
+      const next = !target.pinned;
+      await updateProjectMeta(user?.uid ?? null, projectId, { pinned: next });
+      setProjects((prev) =>
+        prev.map((p) => (p.id === projectId ? { ...p, pinned: next, updatedAt: Date.now() } : p))
+      );
+    },
+    [projects, user?.uid]
+  );
+
+  const toggleArchiveProject = useCallback(
+    async (projectId: string) => {
+      const target = projects.find((p) => p.id === projectId);
+      if (!target) return;
+      const next = !target.archived;
+      await updateProjectMeta(user?.uid ?? null, projectId, {
+        archived: next,
+        pinned: next ? false : target.pinned,
+      });
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? { ...p, archived: next, pinned: next ? false : p.pinned, updatedAt: Date.now() }
+            : p
+        )
+      );
+    },
+    [projects, user?.uid]
+  );
+
+  const updateProjectScreenshot = useCallback(
+    async (projectId: string, screenshotUrl: string) => {
+      const safe = screenshotUrl.slice(0, 280000);
+      await updateProjectMeta(user?.uid ?? null, projectId, { latestScreenshotUrl: safe });
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId ? { ...p, latestScreenshotUrl: safe, updatedAt: Date.now() } : p
+        )
+      );
+    },
+    [user?.uid]
+  );
+
   const updateProjectIdentity = useCallback(
     async (projectId: string, patch: { iconUrl?: string; projectType?: ProjectType }) => {
       await updateProjectMeta(user?.uid ?? null, projectId, patch);
@@ -441,6 +522,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       authReady,
+      isPlatformOwner,
       displayName,
       preferences,
       projects,
@@ -459,6 +541,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createNewProject,
       createFromTemplate,
       renameProject,
+      duplicateProject,
+      togglePinProject,
+      toggleArchiveProject,
+      updateProjectScreenshot,
       updateProjectIdentity,
       removeProject,
       patchProjectLocal,
@@ -472,6 +558,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       user,
       authReady,
+      isPlatformOwner,
       displayName,
       preferences,
       projects,
@@ -489,6 +576,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createNewProject,
       createFromTemplate,
       renameProject,
+      duplicateProject,
+      togglePinProject,
+      toggleArchiveProject,
+      updateProjectScreenshot,
       updateProjectIdentity,
       removeProject,
       patchProjectLocal,

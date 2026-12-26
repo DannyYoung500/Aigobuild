@@ -14,9 +14,12 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
+import { DiffReviewModal } from '../components/DiffReviewModal';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 import { listProjectFiles } from '../services/storage';
+import type { ProjectFile } from '../types';
+import { detectLanguage, encodeFileId, type ParsedFileBlock } from '../utils/fileParser';
 
 type DeployTab = 'deploy' | 'github' | 'env' | 'domains';
 
@@ -102,6 +105,12 @@ export function DeploymentsPage() {
   const [commitMsg, setCommitMsg] = useState('Sync project files from AigoBuild');
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const [diffPreview, setDiffPreview] = useState<{
+    repo: string;
+    branch: string;
+    remoteFiles: ProjectFile[];
+    localFiles: ParsedFileBlock[];
+  } | null>(null);
 
   // Env vars
   const [envProject, setEnvProject] = useState('');
@@ -231,6 +240,32 @@ export function DeploymentsPage() {
     }
   };
 
+  const executeGitHubPush = async (selectedFiles: Array<{ path: string; content: string }>) => {
+    if (!activeWorkspaceId || !targetRepo || selectedFiles.length === 0) return;
+    setPushBusy(true);
+    setReposError(null);
+    setPushNotice(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; pushed: string[]; repo: string }>(
+        `/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/deployments/github/push`,
+        {
+          method: 'POST',
+          body: {
+            repo: targetRepo,
+            branch: targetBranch.trim() || 'main',
+            commitMessage: commitMsg.trim() || 'Sync project files from AigoBuild',
+            files: selectedFiles.map((f) => ({ path: f.path, content: f.content })),
+          },
+        }
+      );
+      setPushNotice(`Pushed ${res.pushed.length} files to ${res.repo} (${targetBranch}).`);
+    } catch (err) {
+      setReposError(err instanceof Error ? err.message : 'GitHub push failed.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const handleGitHubPush = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !activeWorkspaceId || !selectedProjectId || !targetRepo) return;
@@ -245,21 +280,37 @@ export function DeploymentsPage() {
         setReposError('Selected project has no source files to push.');
         return;
       }
-      const res = await apiRequest<{ ok: boolean; pushed: string[]; repo: string }>(
-        `/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/deployments/github/push`,
-        {
-          method: 'POST',
-          body: {
-            repo: targetRepo,
-            branch: targetBranch.trim() || 'main',
-            commitMessage: commitMsg.trim() || 'Sync project files from AigoBuild',
-            files: files.map((f) => ({ path: f.path, content: f.content })),
-          },
-        }
-      );
-      setPushNotice(`Pushed ${res.pushed.length} files to ${res.repo} (${targetBranch}).`);
+      const res = await apiRequest<{
+        repo: string;
+        branch: string;
+        existingFiles: Array<{ path: string; content: string }>;
+      }>(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/deployments/github/preview-diff`, {
+        method: 'POST',
+        body: {
+          repo: targetRepo,
+          branch: targetBranch.trim() || 'main',
+          commitMessage: commitMsg.trim() || 'Sync project files from AigoBuild',
+          files: files.map((f) => ({ path: f.path, content: f.content })),
+        },
+      });
+      setDiffPreview({
+        repo: res.repo,
+        branch: res.branch,
+        remoteFiles: res.existingFiles.map((f) => ({
+          id: encodeFileId(f.path),
+          path: f.path,
+          language: detectLanguage(f.path),
+          content: f.content,
+          updatedAt: Date.now(),
+        })),
+        localFiles: files.map((f) => ({
+          path: f.path,
+          content: f.content,
+          language: f.language,
+        })),
+      });
     } catch (err) {
-      setReposError(err instanceof Error ? err.message : 'GitHub push failed.');
+      setReposError(err instanceof Error ? err.message : 'Could not fetch repository diff preview.');
     } finally {
       setPushBusy(false);
     }
@@ -708,7 +759,7 @@ export function DeploymentsPage() {
                   disabled={!selectedProjectId || !targetRepo.trim() || pushBusy}
                   className="h-10 px-5 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold disabled:opacity-40"
                 >
-                  {pushBusy ? 'Pushing files…' : 'Push to GitHub'}
+                  {pushBusy ? 'Checking diff…' : 'Preview diff & push'}
                 </button>
               </div>
             </form>
@@ -930,6 +981,18 @@ export function DeploymentsPage() {
             </div>
           )}
         </div>
+      )}
+      {diffPreview && (
+        <DiffReviewModal
+          existingFiles={diffPreview.remoteFiles}
+          proposedFiles={diffPreview.localFiles}
+          summary={`Compare local files against ${diffPreview.repo} (${diffPreview.branch}) before committing.`}
+          onAccept={(selected) => {
+            setDiffPreview(null);
+            void executeGitHubPush(selected);
+          }}
+          onDiscard={() => setDiffPreview(null)}
+        />
       )}
     </AppShell>
   );

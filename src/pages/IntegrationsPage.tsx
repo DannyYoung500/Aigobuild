@@ -20,6 +20,14 @@ import { UserAvatar } from '../components/UserAvatar';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 import {
+  loadActivityFromFirestore,
+  loadConnectorMetadataFromFirestore,
+  removeConnectorMetadataFromFirestore,
+  syncActivityToFirestore,
+  syncConnectorMetadataToFirestore,
+  type PersistedConnectorMeta,
+} from '../services/connectorSync';
+import {
   clearGoogleWorkspaceSession,
   getGoogleWorkspaceProfile,
   getGoogleWorkspaceToken,
@@ -54,6 +62,7 @@ export function IntegrationsPage() {
   const [connectors, setConnectors] = useState<PublicConnector[]>([]);
   const [customConnectors, setCustomConnectors] = useState<PublicCustomConnector[]>([]);
   const [activity, setActivity] = useState<CollaborationEvent[]>([]);
+  const [persistedMeta, setPersistedMeta] = useState<PersistedConnectorMeta[]>([]);
   const [persistentEncryption, setPersistentEncryption] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,14 +114,31 @@ export function IntegrationsPage() {
           activity?: CollaborationEvent[];
           persistentEncryption: boolean;
         }>(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/connectors`);
-        setConnectors(conRes.connectors);
-        setCustomConnectors(conRes.customConnectors ?? []);
-        setActivity(conRes.activity ?? []);
+        const liveConnectors = conRes.connectors;
+        const liveCustom = conRes.customConnectors ?? [];
+        const liveActivity = conRes.activity ?? [];
+        setConnectors(liveConnectors);
+        setCustomConnectors(liveCustom);
         setPersistentEncryption(conRes.persistentEncryption);
+
+        // Mirror strictly non-secret metadata and activity to Firestore
+        void syncConnectorMetadataToFirestore(user.uid, activeWorkspaceId, liveConnectors, liveCustom);
+        if (liveActivity.length > 0) {
+          setActivity(liveActivity);
+          void syncActivityToFirestore(user.uid, liveActivity);
+        } else {
+          void loadActivityFromFirestore(user.uid, activeWorkspaceId).then((cached) => {
+            if (cached.length > 0) setActivity(cached);
+          });
+        }
+        void loadConnectorMetadataFromFirestore(user.uid, activeWorkspaceId).then((meta) => {
+          setPersistedMeta(meta);
+        });
       } else {
         setConnectors([]);
         setCustomConnectors([]);
         setActivity([]);
+        setPersistedMeta([]);
       }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load connected tools.');
@@ -304,6 +330,10 @@ export function IntegrationsPage() {
         { method: 'DELETE' }
       );
       setConnectors((prev) => prev.filter((c) => c.id !== connector.id));
+      setPersistedMeta((prev) => prev.filter((m) => m.id !== connector.id));
+      if (user) {
+        void removeConnectorMetadataFromFirestore(user.uid, connector.id);
+      }
       if (activeConnectorId === connector.id) setActiveConnectorId(null);
       setFeedback({ ok: true, text: `Disconnected ${connector.label} and removed stored credentials.` });
       void loadData();
@@ -757,6 +787,43 @@ export function IntegrationsPage() {
               {activeWorkspace?.name ?? 'Personal workspace'}
             </span>
           </div>
+
+          {persistedMeta.some(
+            (m) =>
+              m.kind === 'provider' &&
+              !connectors.some((c) => c.id === m.id) &&
+              !GOOGLE_LIVE_IDS.has(m.provider)
+          ) && (
+            <div className="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 px-4 py-3 space-y-2">
+              <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+                Saved connection history (reconnect to restore server credentials)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {persistedMeta
+                  .filter(
+                    (m) =>
+                      m.kind === 'provider' &&
+                      !connectors.some((c) => c.id === m.id) &&
+                      !GOOGLE_LIVE_IDS.has(m.provider)
+                  )
+                  .map((m) => {
+                    const cat = catalog.find((item) => item.id === m.provider);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => cat && openProvider(cat, null, true)}
+                        className="h-8 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] text-xs inline-flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      >
+                        <ProviderLogo providerId={m.provider} size={18} />
+                        <span>{m.label}</span>
+                        <span className="text-[10px] font-mono text-zinc-500">Reconnect</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
 
           {!googleToken && connectors.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-5 py-6 text-xs text-zinc-500">
