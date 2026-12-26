@@ -7,6 +7,7 @@ on:
     paths:
       - package.json
       - bun.lock
+      - .github/workflows/refresh-bun-lockfile.yml
 
 permissions:
   contents: write
@@ -21,8 +22,8 @@ jobs:
           ref: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: oven-sh/setup-bun@v2
-          with:
-            bun-version: latest
+        with:
+          bun-version: latest
       - run: bun install
       - name: Commit regenerated lockfile
         run: |
