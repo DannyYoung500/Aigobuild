@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/complete-supabase-migration
+      - feat/visual-builder-workspace
     paths:
       - "src/**"
       - "server/**"
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/complete-supabase-migration
     paths:
       - "src/**"
       - "server/**"

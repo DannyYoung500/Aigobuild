@@ -93,7 +93,7 @@ interface AppContextValue {
   updateAccountName: (newName: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (displayName: string, email: string, password: string) => Promise<void>;
+  signUpWithEmail: (displayName: string, email: string, password: string) => Promise<{ confirmationRequired: boolean }>;
   logout: () => Promise<void>;
 }
 
@@ -486,9 +486,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     if (error) throw error;
     setProfileName(cleanName);
-    if (!data.session) {
-      throw new Error('Your account has been created. Check your email for the confirmation link before signing in.');
-    }
+    return { confirmationRequired: !data.session };
   }, []);
 
   const logout = useCallback(async () => {

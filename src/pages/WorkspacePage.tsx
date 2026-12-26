@@ -11,7 +11,6 @@ import {
   Figma,
   FileCode2,
   FilePlus2,
-  FolderOpen,
   HardDrive,
   History,
   Loader2,
@@ -26,6 +25,7 @@ import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
+import { WorkspaceWorkbenchBar } from '../components/WorkspaceWorkbenchBar';
 import { WorkspaceConnectorSelector } from '../components/WorkspaceConnectorSelector';
 import {
   DrivePickerModal,
@@ -556,9 +556,9 @@ export function WorkspacePage() {
   }, [messages]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#f7f7f8] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
       {/* Full-screen Workspace Top Bar */}
-      <header className="h-14 px-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-3 shrink-0">
+      <header className="h-14 px-3 sm:px-5 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-3 shrink-0 shadow-[0_1px_0_rgba(0,0,0,0.02)]">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -702,7 +702,7 @@ export function WorkspacePage() {
         {/* LEFT PANE: AI Chat */}
         <section
           aria-label="AI Assistant Chat"
-          className={`w-full lg:w-[42%] lg:min-w-[360px] lg:max-w-[580px] border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-[#0d0d10] ${
+          className={`w-full lg:w-[40%] lg:min-w-[360px] lg:max-w-[600px] border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-white dark:bg-[#0d0d10] ${
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
           }`}
         >
@@ -714,6 +714,24 @@ export function WorkspacePage() {
               </span>
             </div>
           )}
+
+          <div className="h-12 px-4 sm:px-5 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#0d0d10]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-7 w-7 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#17171a] flex items-center justify-center">
+                <MessageSquare className="h-3.5 w-3.5 text-zinc-500" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">AigoBuild assistant</p>
+                <p className="text-[10px] text-zinc-500">{mode === 'plan' ? 'Thinking through your idea' : 'Building your application'}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {streaming && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500" />}
+              <span className="rounded-md border border-zinc-200 dark:border-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-500 capitalize">
+                {mode} mode
+              </span>
+            </div>
+          </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-5 space-y-5">
             {loadingProject ? (
@@ -1026,39 +1044,15 @@ export function WorkspacePage() {
             mobilePane === 'chat' ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          {/* Desktop tab bar */}
-          <div className="hidden lg:flex h-10 px-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] items-center justify-between shrink-0">
-            <div role="tablist" aria-label="Workbench view" className="flex items-center gap-1">
-              {([
-                { id: 'preview', label: 'Preview', icon: Eye },
-                { id: 'code', label: 'Code', icon: Code2 },
-                { id: 'files', label: `Files (${files.length})`, icon: FolderOpen },
-              ] as const).map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === tab.id}
-                    onClick={() => setRightTab(tab.id)}
-                    className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      rightTab === tab.id
-                        ? 'bg-zinc-200/80 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa]'
-                        : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-[11px] text-zinc-500 tabular-nums">
-              {files.length} {files.length === 1 ? 'file' : 'files'}
-              {dirtyFileIds.size > 0 ? ` · ${dirtyFileIds.size} unsaved` : ''}
-            </span>
-          </div>
+          <WorkspaceWorkbenchBar
+            activeTab={rightTab}
+            onTabChange={setRightTab}
+            fileCount={files.length}
+            unsavedCount={dirtyFileIds.size}
+            issueCount={issues.length}
+            isGenerating={streaming}
+            isLoading={loadingProject}
+          />
 
           <div className="flex-1 min-h-0 overflow-hidden">
             {/* Show preview when desktop tab is preview OR mobile pane is preview */}

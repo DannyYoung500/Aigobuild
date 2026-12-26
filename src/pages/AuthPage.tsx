@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { useApp } from '../context/AppContext';
-import { mapAuthError, validateLoginForm, validateSignUpForm } from '../utils/validation';
+import { getAuthErrorMessage, validateLoginForm, validateSignUpForm } from '../utils/validation';
 
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { navigate, loginWithGoogle, loginWithEmail, signUpWithEmail } = useApp();
@@ -13,6 +13,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const isSignUp = mode === 'signup';
@@ -20,6 +21,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setFormNotice(null);
     const errors = isSignUp
       ? validateSignUpForm({ displayName, email, password, confirmPassword })
       : validateLoginForm({ email, password });
@@ -30,14 +32,19 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     setSubmitting(true);
     try {
       if (isSignUp) {
-        await signUpWithEmail(displayName, email, password);
+        const result = await signUpWithEmail(displayName, email, password);
+        if (result.confirmationRequired) {
+          setFormNotice('Your account has been created. Check your inbox for the Supabase confirmation link, then return here to sign in.');
+          setPassword('');
+          setConfirmPassword('');
+          return;
+        }
       } else {
         await loginWithEmail(email, password);
       }
       navigate('/dashboard');
     } catch (err) {
-      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-      setFormError(code ? mapAuthError(code) : err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+      setFormError(getAuthErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -50,8 +57,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       await loginWithGoogle();
       navigate('/dashboard');
     } catch (err) {
-      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-      setFormError(mapAuthError(code));
+      setFormError(getAuthErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -89,6 +95,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
               ? 'Save projects, source files, and chat history across devices.'
               : 'Continue to your dashboard and active build workspaces.'}
           </p>
+
+          {formNotice && (
+            <div role="status" className="mb-5 p-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 text-xs text-[#09090b] dark:text-zinc-100 leading-relaxed">
+              {formNotice}
+            </div>
+          )}
 
           {formError && (
             <div

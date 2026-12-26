@@ -99,10 +99,37 @@ export function mapAuthError(code: string): string {
     case 'email_not_confirmed':
       return 'Please confirm your email address before signing in.';
     case 'provider_disabled':
-      return 'This sign-in method is not enabled in Supabase Auth yet.';
+    case 'email_provider_disabled':
+      return 'Email/password sign-in is disabled in Supabase Auth. Enable the Email provider in Supabase Authentication settings.';
+    case 'signup_disabled':
+      return 'New account sign-up is disabled in Supabase Auth. Enable Allow new users to sign up in Authentication settings.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a minute and try again.';
     default:
       return 'Sign-in failed. Please try again.';
   }
+}
+
+export function getAuthErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    if (code) {
+      const mapped = mapAuthError(code);
+      if (mapped !== 'Sign-in failed. Please try again.') return mapped;
+    }
+    if (typeof candidate.message === 'string' && candidate.message.trim()) {
+      const message = candidate.message.trim();
+      const normalized = message.toLowerCase();
+      if (normalized.includes('email provider') && normalized.includes('disabled')) {
+        return mapAuthError('email_provider_disabled');
+      }
+      if (normalized.includes('signups') && normalized.includes('disabled')) {
+        return mapAuthError('signup_disabled');
+      }
+      if (normalized.includes('email not confirmed')) return mapAuthError('email_not_confirmed');
+      return message;
+    }
+  }
+  return 'Sign-in failed. Please try again.';
 }
