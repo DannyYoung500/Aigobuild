@@ -44,6 +44,9 @@ export interface RouteState {
 interface AppUser extends SupabaseUser {
   uid: string;
   displayName: string | null;
+  photoURL: string | null;
+  emailVerified: boolean;
+  providerData: Array<{ providerId: string; email: string | null }>;
 }
 
 interface AppContextValue {
@@ -138,7 +141,19 @@ function toAppUser(user: SupabaseUser | null): AppUser | null {
   const metadata = user.user_metadata ?? {};
   const displayName = [metadata.display_name, metadata.full_name, metadata.name]
     .find((value) => typeof value === 'string' && value.trim())?.trim() || null;
-  return { ...user, uid: user.id, displayName };
+  const photoURL = typeof metadata.avatar_url === 'string' ? metadata.avatar_url : null;
+  const providerData = (user.identities ?? []).map((identity) => ({
+    providerId: identity.provider,
+    email: user.email ?? null,
+  }));
+  return {
+    ...user,
+    uid: user.id,
+    displayName,
+    photoURL,
+    emailVerified: Boolean(user.email_confirmed_at),
+    providerData,
+  };
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
