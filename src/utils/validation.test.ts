@@ -37,8 +37,9 @@ test('validateLoginForm and validatePrompt catch empty inputs', () => {
   assert.equal(validatePrompt('Build an invoice tracker'), null);
 });
 
-test('mapAuthError returns helpful message for disabled email/password provider', () => {
-  assert.ok(mapAuthError('auth/operation-not-allowed').includes('Firebase'));
+test('mapAuthError returns Supabase-specific guidance for disabled providers', () => {
+  assert.ok(mapAuthError('provider_disabled').includes('Supabase'));
+  assert.ok(mapAuthError('invalid_credentials').includes('Incorrect email or password'));
 });
 
 test('filterTemplates filters by category and search query', () => {
