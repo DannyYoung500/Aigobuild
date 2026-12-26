@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
+import { GuidedQuestionFlow } from '../components/GuidedQuestionFlow';
 import { CodeEditor } from '../components/CodeEditor';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
@@ -113,6 +114,7 @@ export function WorkspacePage() {
   const [queuedAttachments, setQueuedAttachments] = useState<PromptAttachment[]>([]);
   const [selectedConnectorIds, setSelectedConnectorIds] = useState<string[]>([]);
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
+  const [guidedQuestions, setGuidedQuestions] = useState<string[] | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -825,18 +827,14 @@ export function WorkspacePage() {
                         )}
 
                         {questions.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {questions.map((q) => (
-                              <button
-                                key={q}
-                                type="button"
-                                onClick={() => setComposer((prev) => (prev ? `${prev}\n${q} ` : `${q} `))}
-                                className="text-left text-[11px] px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900"
-                              >
-                                Reply: {q.slice(0, 64)}{q.length > 64 ? '…' : ''}
-                              </button>
-                            ))}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setGuidedQuestions(questions)}
+                            className="mt-2 inline-flex h-10 items-center gap-2 rounded-xl border border-zinc-300 bg-zinc-100 px-4 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                          >
+                            Answer {questions.length} question{questions.length === 1 ? '' : 's'}
+                            <span aria-hidden="true">→</span>
+                          </button>
                         )}
 
                         {canApprovePlan && (
@@ -1230,6 +1228,17 @@ export function WorkspacePage() {
             navigate('/integrations');
           }}
           onClose={() => setShowSyncDeploy(false)}
+        />
+      )}
+      {guidedQuestions && (
+        <GuidedQuestionFlow
+          questions={guidedQuestions}
+          onClose={() => setGuidedQuestions(null)}
+          onSubmit={(answers) => {
+            setGuidedQuestions(null);
+            const response = answers.map((answer, index) => `${index + 1}. ${answer}`).join('\n');
+            void sendPrompt(`Here are my answers to your clarification questions. Continue with the project plan using these decisions:\n\n${response}`, 'plan');
+          }}
         />
       )}
     </div>
