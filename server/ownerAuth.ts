@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { verifyFirebaseIdToken, type VerifiedUser } from './auth.ts';
+import { verifySupabaseAccessToken, type VerifiedUser } from './auth.ts';
 import {
   isUserSuspended,
   recordOwnerAuditLog,
@@ -102,7 +102,7 @@ export function requireOwner(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  verifyFirebaseIdToken(token)
+  verifySupabaseAccessToken(token)
     .then((user) => {
       upsertKnownUser({
         uid: user.uid,
