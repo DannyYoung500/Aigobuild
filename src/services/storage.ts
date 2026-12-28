@@ -12,6 +12,7 @@ import type {
   UserProfile,
 } from '../types';
 import { detectLanguage, encodeFileId, sanitizeFilePath } from '../utils/fileParser';
+import { requireUserId } from './storageAuth';
 
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -49,11 +50,6 @@ export function saveLocalPreferences(_prefs: UserPreferences): void { /* Authent
 
 
 
-
-export function requireUserId(uid: string | null): string {
-  if (!uid) throw new Error('Sign in to AigoBuild before saving or accessing private project data.');
-  return uid;
-}
 
 function mapProject(row: Record<string, unknown>): Project {
   return {
