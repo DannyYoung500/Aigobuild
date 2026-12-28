@@ -179,7 +179,7 @@ export async function duplicateProjectRecord(uid: string | null, source: Project
 export async function updateProjectMeta(
   uid: string | null,
   projectId: string,
-  updates: Partial<Pick<Project, 'name' | 'description' | 'mode' | 'entryFile' | 'fileCount' | 'status' | 'iconUrl' | 'projectType'>>
+  updates: Partial<Pick<Project, 'name' | 'description' | 'mode' | 'entryFile' | 'fileCount' | 'status' | 'iconUrl' | 'projectType' | 'pinned' | 'archived' | 'latestScreenshotUrl'>>
 ): Promise<void> {
   const ownerId = requireUserId(uid);
   const payload: Record<string, unknown> = {};
