@@ -24,7 +24,7 @@ export function StudioAuthGate({
     } catch (err) {
       const code =
         typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-      setError(mapAuthError(code));
+      setError(getAuthErrorMessage(err));
     } finally {
       setBusy(false);
     }
