@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, BookOpen, LayoutTemplate } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { useApp } from '../context/AppContext';
-import { mapAuthError } from '../utils/validation';
+import { getAuthErrorMessage } from '../utils/validation';
 
 export function StudioAuthGate({
   sectionTitle,
