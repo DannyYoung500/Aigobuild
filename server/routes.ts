@@ -2171,6 +2171,79 @@ apiRouter.get('/workspaces/:workspaceId/deployments/:deploymentId/logs', require
   }
 });
 
+const RollbackVercelSchema = z.object({
+  deploymentId: z.string().trim().min(1).max(160),
+  projectName: z.string().trim().min(1).max(160),
+});
+
+apiRouter.post('/workspaces/:workspaceId/deployments/vercel/rollback', requireAuth, async (req: Request, res: Response) => {
+  const { workspaceId } = req.params;
+  if (!assertWorkspaceRole(req, res, workspaceId, 'editor')) return;
+  const parsed = RollbackVercelSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a valid Vercel deployment ID and project name.' });
+    return;
+  }
+  const creds = getWorkspaceConnectorSecrets(workspaceId, 'vercel');
+  if (!creds?.token) {
+    res.status(400).json({ error: 'Vercel is not connected. Connect Vercel in Integrations first.' });
+    return;
+  }
+
+  const teamQs = vercelTeamQuery(creds.teamId);
+  try {
+    // Resolve project ID from Vercel project lookup first
+    const projRes = await fetch(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(parsed.data.projectName)}${teamQs}`,
+      {
+        headers: { Authorization: `Bearer ${creds.token}` },
+        redirect: 'error',
+      }
+    );
+    const projData = (await projRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (!projRes.ok || !projData.id) {
+      res.status(projRes.status >= 400 ? projRes.status : 502).json({
+        error: projData.error?.message || `Could not locate Vercel project "${parsed.data.projectName}" for rollback.`,
+      });
+      return;
+    }
+
+    const rollbackRes = await fetch(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(projData.id)}/rollback/${encodeURIComponent(parsed.data.deploymentId)}${teamQs}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          'Content-Type': 'application/json',
+        },
+        redirect: 'error',
+      }
+    );
+
+    if (!rollbackRes.ok) {
+      const errBody = (await rollbackRes.json().catch(() => ({}))) as { error?: { message?: string } };
+      res.status(rollbackRes.status >= 400 ? rollbackRes.status : 502).json({
+        error: errBody.error?.message || `Vercel Instant Rollback failed (HTTP ${rollbackRes.status}).`,
+      });
+      return;
+    }
+
+    recordActivity(
+      workspaceId,
+      req.authUser!.uid,
+      req.authUser!.email,
+      'rolled back Vercel deployment',
+      `${parsed.data.projectName} → ${parsed.data.deploymentId}`
+    );
+    res.json({ ok: true, deploymentId: parsed.data.deploymentId, projectName: parsed.data.projectName });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Vercel rollback request failed.' });
+  }
+});
+
 apiRouter.get('/workspaces/:workspaceId/deployments/vercel/env', requireAuth, async (req: Request, res: Response) => {
   const { workspaceId } = req.params;
   if (!assertWorkspaceRole(req, res, workspaceId, 'admin')) return;

@@ -57,161 +57,241 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     }
   };
 
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
   return (
-    <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa] flex flex-col">
-      <header className="h-16 px-6 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 font-display text-sm font-semibold tracking-tight"
-        >
-          <BrandMark size={17} />
-          AigoBuild
-        </button>
-        <div className="w-16" aria-hidden="true" />
-      </header>
-
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-8">
-          <h1 className="font-display text-2xl font-semibold tracking-tight mb-1.5">
-            {isSignUp ? 'Create your account' : 'Sign in to AigoBuild'}
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-6">
-            {isSignUp
-              ? 'Save projects, source files, and chat history across devices.'
-              : 'Continue to your dashboard and active build workspaces.'}
-          </p>
-
-          {formError && (
-            <div
-              role="alert"
-              className="mb-5 p-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 flex items-start gap-2.5 text-xs text-[#09090b] dark:text-zinc-100 leading-relaxed"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{formError}</span>
-            </div>
-          )}
-
-          <GoogleSignInButton
-            label="Continue with Google"
-            disabled={submitting}
-            onClick={() => void handleGoogle()}
-            className="w-full"
+    <div className="min-h-screen bg-[#09090b] text-[#fafafa] flex flex-col lg:grid lg:grid-cols-12">
+      {/* Left Monochrome Architectural Showcase (Desktop) */}
+      <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-10 xl:p-14 border-r border-zinc-800/90 bg-black overflow-hidden">
+        {!heroImgFailed && (
+          <img
+            src="/src/assets/images/landing_hero_monolith_1798392391317.jpg"
+            alt="Sculptural monochrome obsidian and brushed aluminum architecture"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover opacity-55"
           />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/90"
+        />
 
-          <div className="flex items-center gap-3 my-6 text-xs text-zinc-400">
-            <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
-            <span>or</span>
-            <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
-          </div>
-
-          <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
-            {isSignUp && (
-              <div>
-                <label htmlFor="auth-name" className="block text-xs font-medium mb-1.5 text-zinc-700 dark:text-zinc-300">
-                  Full name
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  autoComplete="name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Alex Mercer"
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm"
-                />
-                {fieldErrors.displayName && (
-                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{fieldErrors.displayName}</p>
-                )}
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="auth-email" className="block text-xs font-medium mb-1.5 text-zinc-700 dark:text-zinc-300">
-                Email address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-                className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm"
-              />
-              {fieldErrors.email && (
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{fieldErrors.email}</p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="auth-password" className="block text-xs font-medium mb-1.5 text-zinc-700 dark:text-zinc-300">
-                Password
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
-                className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm"
-              />
-              {fieldErrors.password && (
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{fieldErrors.password}</p>
-              )}
-            </div>
-
-            {isSignUp && (
-              <div>
-                <label htmlFor="auth-confirm" className="block text-xs font-medium mb-1.5 text-zinc-700 dark:text-zinc-300">
-                  Confirm password
-                </label>
-                <input
-                  id="auth-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repeat password"
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm"
-                />
-                {fieldErrors.confirmPassword && (
-                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{fieldErrors.confirmPassword}</p>
-                )}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-11 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isSignUp ? 'Create account' : 'Sign in'}
-            </button>
-          </form>
-
-          <div className="mt-6 text-center text-xs text-zinc-500">
-            {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
-            <button
-              type="button"
-              onClick={() => navigate(isSignUp ? '/login' : '/signup')}
-              className="text-[#09090b] dark:text-[#fafafa] font-medium underline underline-offset-4"
-            >
-              {isSignUp ? 'Sign in' : 'Sign up'}
-            </button>
-          </div>
+        <div className="relative z-10 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2.5 font-display text-base font-semibold tracking-tight text-[#fafafa] hover:opacity-85 transition-opacity"
+          >
+            <BrandMark size={19} />
+            <span>AigoBuild</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-[#fafafa] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to overview
+          </button>
         </div>
-      </main>
+
+        <div className="relative z-10 max-w-lg space-y-6">
+          <div className="space-y-3">
+            <p className="text-xs font-medium text-zinc-400">
+              {isSignUp ? 'Create workspace account' : 'Studio sign in'}
+            </p>
+            <h2 className="font-display text-3xl xl:text-4xl font-semibold tracking-[-0.03em] leading-[1.1] text-balance text-[#fafafa]">
+              Build, inspect, and refine real digital products in one workspace.
+            </h2>
+          </div>
+
+          <ul className="divide-y divide-zinc-800/80 border-t border-b border-zinc-800/80 text-sm text-zinc-300">
+            <li className="py-3 flex items-center gap-3">
+              <span className="font-mono text-xs text-zinc-500 tabular-nums">01</span>
+              <span>Plan mode and natural-language multi-file generation</span>
+            </li>
+            <li className="py-3 flex items-center gap-3">
+              <span className="font-mono text-xs text-zinc-500 tabular-nums">02</span>
+              <span>Live preview editing, checkpoints, and readable code diffs</span>
+            </li>
+            <li className="py-3 flex items-center gap-3">
+              <span className="font-mono text-xs text-zinc-500 tabular-nums">03</span>
+              <span>App Doctor diagnostics, Preview Testing, and ZIP export</span>
+            </li>
+          </ul>
+        </div>
+      </aside>
+
+      {/* Right Authentication Form */}
+      <div className="flex-1 lg:col-span-6 xl:col-span-5 flex flex-col bg-[#09090b]">
+        <header className="h-16 px-6 flex items-center justify-between border-b border-zinc-800/80 lg:hidden">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-[#fafafa] transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2 font-display text-sm font-semibold tracking-tight"
+          >
+            <BrandMark size={17} />
+            AigoBuild
+          </button>
+          <div className="w-12" aria-hidden="true" />
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-6 sm:p-10">
+          <div className="w-full max-w-md space-y-6 aigo-pop-in">
+            <div className="space-y-2">
+              <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.025em]">
+                {isSignUp ? 'Create your account' : 'Sign in to AigoBuild'}
+              </h1>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                {isSignUp
+                  ? 'Save projects, source files, checkpoints, and chat history across devices.'
+                  : 'Continue to your dashboard and active build workspaces.'}
+              </p>
+            </div>
+
+            <div className="border border-zinc-800 bg-[#111113] rounded-2xl p-6 sm:p-7">
+              {formError && (
+                <div
+                  role="alert"
+                  className="mb-5 p-3 rounded-lg border border-zinc-700 bg-zinc-900 flex items-start gap-2.5 text-xs text-zinc-100 leading-relaxed"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <GoogleSignInButton
+                label="Continue with Google"
+                disabled={submitting}
+                onClick={() => void handleGoogle()}
+                className="w-full"
+              />
+
+              <div className="flex items-center gap-3 my-6 text-xs text-zinc-500">
+                <span className="h-px flex-1 bg-zinc-800" />
+                <span>or continue with email</span>
+                <span className="h-px flex-1 bg-zinc-800" />
+              </div>
+
+              <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+                {isSignUp && (
+                  <div>
+                    <label htmlFor="auth-name" className="block text-xs font-medium mb-1.5 text-zinc-300">
+                      Full name
+                    </label>
+                    <input
+                      id="auth-name"
+                      type="text"
+                      autoComplete="name"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Alex Mercer"
+                      className="w-full h-10 px-3 rounded-lg border border-zinc-700 bg-[#0d0d10] text-sm text-[#fafafa] placeholder:text-zinc-600 focus:border-zinc-400 transition-colors"
+                    />
+                    {fieldErrors.displayName && (
+                      <p className="mt-1 text-xs text-zinc-300">{fieldErrors.displayName}</p>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="auth-email" className="block text-xs font-medium mb-1.5 text-zinc-300">
+                    Email address
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-700 bg-[#0d0d10] text-sm text-[#fafafa] placeholder:text-zinc-600 focus:border-zinc-400 transition-colors"
+                  />
+                  {fieldErrors.email && (
+                    <p className="mt-1 text-xs text-zinc-300">{fieldErrors.email}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="auth-password" className="block text-xs font-medium mb-1.5 text-zinc-300">
+                    Password
+                  </label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-700 bg-[#0d0d10] text-sm text-[#fafafa] placeholder:text-zinc-600 focus:border-zinc-400 transition-colors"
+                  />
+                  {fieldErrors.password && (
+                    <p className="mt-1 text-xs text-zinc-300">{fieldErrors.password}</p>
+                  )}
+                </div>
+
+                {isSignUp && (
+                  <div>
+                    <label htmlFor="auth-confirm" className="block text-xs font-medium mb-1.5 text-zinc-300">
+                      Confirm password
+                    </label>
+                    <input
+                      id="auth-confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Repeat password"
+                      className="w-full h-10 px-3 rounded-lg border border-zinc-700 bg-[#0d0d10] text-sm text-[#fafafa] placeholder:text-zinc-600 focus:border-zinc-400 transition-colors"
+                    />
+                    {fieldErrors.confirmPassword && (
+                      <p className="mt-1 text-xs text-zinc-300">{fieldErrors.confirmPassword}</p>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full h-11 rounded-lg bg-[#fafafa] text-[#09090b] text-sm font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSignUp ? 'Create account' : 'Sign in'}
+                </button>
+              </form>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
+              <p>
+                {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
+                <button
+                  type="button"
+                  onClick={() => navigate(isSignUp ? '/login' : '/signup')}
+                  className="text-[#fafafa] font-medium underline underline-offset-4 hover:opacity-85 transition-opacity"
+                >
+                  {isSignUp ? 'Sign in' : 'Sign up'}
+                </button>
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/docs')}
+                className="text-zinc-400 hover:text-[#fafafa] transition-colors"
+              >
+                Documentation
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

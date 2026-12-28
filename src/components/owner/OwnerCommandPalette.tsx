@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  Lightbulb,
   Plug,
   RefreshCw,
   Rocket,
@@ -40,6 +41,7 @@ interface PaletteItem {
 
 const SECTION_LINKS: Array<{ id: OwnerSection; label: string; hint: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview', hint: 'KPIs, readiness & anomalies', icon: LayoutDashboard },
+  { id: 'recommendations', label: 'Advisor', hint: 'Recommendations & account health', icon: Lightbulb },
   { id: 'users', label: 'Users', hint: 'Accounts, quotas & notes', icon: Users },
   { id: 'workspaces', label: 'Workspaces', hint: 'Teams & memberships', icon: Building2 },
   { id: 'projects', label: 'Projects', hint: 'Firestore project directory', icon: FolderKanban },
@@ -156,6 +158,18 @@ export function OwnerCommandPalette({
         icon: Download,
         run: () => {
           void downloadOwnerExport('/api/owner/export/diagnostics', 'aigobuild-diagnostics.json')
+            .then(() => onClose())
+            .catch((e) => setExportErr(e instanceof Error ? e.message : 'Export failed.'));
+        },
+      },
+      {
+        id: 'export-readiness',
+        group: 'Quick Actions',
+        label: 'Export readiness report JSON',
+        hint: 'Posture, recommendations & health',
+        icon: Download,
+        run: () => {
+          void downloadOwnerExport('/api/owner/export/readiness', 'aigobuild-readiness-report.json')
             .then(() => onClose())
             .catch((e) => setExportErr(e instanceof Error ? e.message : 'Export failed.'));
         },

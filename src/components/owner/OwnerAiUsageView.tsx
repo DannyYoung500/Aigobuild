@@ -5,6 +5,12 @@ import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
 import { MonochromeAreaChart } from './OwnerCharts';
 
+function fmtLatency(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return '—';
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
+}
+
 export function OwnerAiUsageView({ dateRange }: { dateRange: OwnerDateRange }) {
   const [data, setData] = useState<OwnerAiUsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,6 +112,32 @@ export function OwnerAiUsageView({ dateRange }: { dateRange: OwnerDateRange }) {
             ))}
           </div>
 
+          {data.reliability && (
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {[
+                {
+                  label: 'Success rate',
+                  value: data.reliability.successRatePct !== null ? `${data.reliability.successRatePct}%` : '—',
+                },
+                { label: 'p50 latency', value: fmtLatency(data.reliability.p50LatencyMs) },
+                { label: 'p95 latency', value: fmtLatency(data.reliability.p95LatencyMs) },
+                {
+                  label: 'Avg tokens / req',
+                  value: data.reliability.avgTokensPerReq !== null ? data.reliability.avgTokensPerReq.toLocaleString() : '—',
+                },
+                {
+                  label: 'Input : Output',
+                  value: data.reliability.inputOutputRatio !== null ? `${data.reliability.inputOutputRatio}:1` : '—',
+                },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0d0d10] p-3.5">
+                  <p className="text-[11px] text-zinc-500">{stat.label}</p>
+                  <p className="font-mono text-base font-semibold tabular-nums mt-1">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
           <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Requests per day</h3>
@@ -189,6 +221,36 @@ export function OwnerAiUsageView({ dateRange }: { dateRange: OwnerDateRange }) {
               )}
             </section>
           </div>
+
+          {data.reliability && data.reliability.topErrors.length > 0 && (
+            <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
+              <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+                <h3 className="text-sm font-semibold">Top error signatures</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-zinc-50 dark:bg-zinc-900/50 text-zinc-500">
+                    <tr>
+                      <th className="px-4 py-2 font-medium">Error signature</th>
+                      <th className="px-4 py-2 font-medium text-right">Count</th>
+                      <th className="px-4 py-2 font-medium text-right">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                    {data.reliability.topErrors.map((sig) => (
+                      <tr key={sig.message}>
+                        <td className="px-4 py-2.5 text-zinc-700 dark:text-zinc-300 font-mono text-[11px] max-w-xl">
+                          {sig.message}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums">{sig.count}</td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-500">{sig.pct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">

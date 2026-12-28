@@ -4,15 +4,16 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Braces,
   Code2,
   CreditCard,
   Database,
-  Eye,
   FlaskConical,
   FolderKanban,
+  Gauge,
   GitCompare,
-  HelpCircle,
   Home,
+  Keyboard,
   LayoutTemplate,
   ListChecks,
   LogOut,
@@ -29,16 +30,22 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Stethoscope,
   Sun,
+  Upload,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { RoutePath } from '../types';
+import { listPublishedTemplates } from '../services/templatesService';
+import type { RoutePath, TemplateItem } from '../types';
 import { listAiTasks } from '../utils/aiTasks';
-import { TEMPLATES } from '../utils/templates';
 import { BrandMark } from './BrandMark';
+import { PromptLibraryModal } from './PromptLibraryModal';
+import { ShortcutsModal } from './ShortcutsModal';
 import { UserAvatar } from './UserAvatar';
 
 interface NavItem {
@@ -50,13 +57,13 @@ interface NavItem {
 
 const WORKSPACE_NAV: NavItem[] = [
   { label: 'Home', path: '/dashboard', icon: Home },
-  { label: 'My Projects', path: '/projects', icon: FolderKanban },
   { label: 'Conversations', path: '/conversations', icon: MessageSquare },
 ];
 
 const BUILD_NAV: NavItem[] = [
   { label: 'AI App Builder', path: '/workspace', icon: Sparkles },
-  { label: 'Templates', path: '/templates', icon: LayoutTemplate },
+  { label: 'Website Importer', path: '/importer', icon: Upload },
+  { label: 'Mobile Builder', path: '/mobile', icon: Smartphone },
   { label: 'Design Systems', path: '/design-systems', icon: Palette },
   { label: 'AI Tasks', path: '/tasks', icon: ListChecks },
   { label: 'Checkpoints', path: '/checkpoints', icon: GitCompare },
@@ -65,6 +72,10 @@ const BUILD_NAV: NavItem[] = [
 
 const DEV_NAV: NavItem[] = [
   { label: 'Preview & Testing', path: '/testing', icon: FlaskConical },
+  { label: 'App Doctor', path: '/doctor', icon: Stethoscope },
+  { label: 'Performance', path: '/performance', icon: Gauge },
+  { label: 'API Builder', path: '/api-builder', icon: Braces },
+  { label: 'Automations', path: '/automations', icon: Workflow },
   { label: 'Database Manager', path: '/database', icon: Database },
   { label: 'Integrations', path: '/integrations', icon: Plug },
   { label: 'Deployments', path: '/deployments', icon: Rocket },
@@ -77,18 +88,14 @@ const ACCOUNT_NAV: NavItem[] = [
   { label: 'Usage & Billing', path: '/billing', icon: CreditCard },
   { label: 'Settings', path: '/settings', icon: Settings },
   { label: 'Documentation', path: '/docs', icon: BookOpen },
-  { label: 'Help & Support', path: '/docs', icon: HelpCircle },
 ];
 
 const ALL_SEARCHABLE_PAGES: NavItem[] = [
   ...WORKSPACE_NAV,
   ...BUILD_NAV,
   ...DEV_NAV,
-  { label: 'Team & Sharing', path: '/team', icon: Users },
-  { label: 'Usage & Billing', path: '/billing', icon: CreditCard },
-  { label: 'Settings', path: '/settings', icon: Settings },
+  ...ACCOUNT_NAV,
   { label: 'Account', path: '/account', icon: Activity },
-  { label: 'Documentation', path: '/docs', icon: BookOpen },
 ];
 
 const COLLAPSED_STORAGE_KEY = 'aigobuild.sidebar.collapsed.v1';
@@ -104,23 +111,37 @@ function readInitialCollapsed(): boolean {
 export function GlobalSearchModal({
   open,
   onClose,
+  onOpenPrompts,
+  onOpenShortcuts,
 }: {
   open: boolean;
   onClose: () => void;
+  onOpenPrompts?: () => void;
+  onOpenShortcuts?: () => void;
 }) {
-  const { projects, navigate } = useApp();
+  const { projects, navigate, preferences, updatePreferences } = useApp();
   const [query, setQuery] = useState('');
+  const [publishedTemplates, setPublishedTemplates] = useState<TemplateItem[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    let active = true;
+    void listPublishedTemplates()
+      .then((res) => {
+        if (active) setPublishedTemplates(res.templates);
+      })
+      .catch(() => {
+        if (active) setPublishedTemplates([]);
+      });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
     };
@@ -150,14 +171,16 @@ export function GlobalSearchModal({
 
   const matchingTemplates = useMemo(
     () =>
-      TEMPLATES.filter(
-        (t) =>
-          !q ||
-          t.name.toLowerCase().includes(q) ||
-          t.category.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q)
-      ).slice(0, 4),
-    [q]
+      publishedTemplates
+        .filter(
+          (t) =>
+            !q ||
+            t.name.toLowerCase().includes(q) ||
+            t.category.toLowerCase().includes(q) ||
+            t.description.toLowerCase().includes(q)
+        )
+        .slice(0, 4),
+    [publishedTemplates, q]
   );
 
   if (!open) return null;
@@ -196,6 +219,60 @@ export function GlobalSearchModal({
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
+          {!q && (
+            <div>
+              <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                Quick actions
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPrompts?.();
+                }}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <BookOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span>Open Prompt Library</span>
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500">Blueprints</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  void updatePreferences({ theme: preferences.theme === 'dark' ? 'light' : 'dark' });
+                }}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {preferences.theme === 'dark' ? (
+                    <Sun className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  )}
+                  <span>Switch to {preferences.theme === 'dark' ? 'Light' : 'Dark'} mode</span>
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500">Theme</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenShortcuts?.();
+                }}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Keyboard className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span>Keyboard Shortcuts</span>
+                </span>
+                <kbd className="text-[10px] font-mono text-zinc-500">?</kbd>
+              </button>
+            </div>
+          )}
+
           {matchingProjects.length > 0 && (
             <div>
               <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
@@ -303,7 +380,6 @@ export function SidebarNavBody({
     user,
     isPlatformOwner,
     displayName,
-    projects,
     workspaces,
     activeWorkspaceId,
     setActiveWorkspaceId,
@@ -312,15 +388,6 @@ export function SidebarNavBody({
     createNewProject,
     logout,
   } = useApp();
-
-  const recentProjects = useMemo(
-    () =>
-      [...projects]
-        .filter((p) => !p.archived)
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, 3),
-    [projects]
-  );
 
   const handleNewProject = async () => {
     const { project } = await createNewProject({
@@ -482,39 +549,11 @@ export function SidebarNavBody({
         )}
       </div>
 
-      {/* Scrollable organized navigation sections */}
+      {/* Scrollable organized navigation sections — intentionally NO app list inside menu */}
       <nav aria-label="Primary navigation" className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-4">
         {renderSection('Workspace', WORKSPACE_NAV)}
         {renderSection('Build', BUILD_NAV)}
         {renderSection('Development', DEV_NAV)}
-        {!collapsed && user && recentProjects.length > 0 && (
-          <div className="space-y-0.5">
-            <p className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-              Recent Projects
-            </p>
-            {recentProjects.map((proj) => {
-              const isActive = route.path === '/workspace' && route.projectId === proj.id;
-              return (
-                <button
-                  key={proj.id}
-                  type="button"
-                  onClick={() => {
-                    onCloseDrawer?.();
-                    navigate('/workspace', { projectId: proj.id });
-                  }}
-                  className={`w-full h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-2 text-left transition-colors ${
-                    isActive
-                      ? 'bg-zinc-200/80 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa] font-medium'
-                      : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-[#09090b] dark:hover:text-[#fafafa]'
-                  }`}
-                >
-                  <Eye className="w-3 h-3 shrink-0 text-zinc-400" />
-                  <span className="truncate">{proj.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
         {renderSection('Account', ACCOUNT_NAV)}
       </nav>
 
@@ -637,58 +676,6 @@ export function SidebarNavBody({
   );
 }
 
-/**
- * Full-height slide-in left sidebar drawer reusable in both AppShell and WorkspacePage.
- */
-export function StudioNavDrawer({
-  open,
-  onClose,
-  onOpenSearch,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onOpenSearch?: () => void;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex">
-      <button
-        type="button"
-        aria-label="Close navigation overlay"
-        onClick={onClose}
-        className="fixed inset-0 bg-black/65 backdrop-blur-[2px] aigo-fade-in"
-      />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Navigation sidebar"
-        className="relative z-10 w-[280px] max-w-[84vw] h-full bg-white dark:bg-[#0d0d10] border-r border-zinc-200 dark:border-zinc-800 shadow-2xl aigo-drawer-in"
-      >
-        <SidebarNavBody
-          showCloseButton
-          onCloseDrawer={onClose}
-          onOpenSearch={onOpenSearch}
-        />
-      </aside>
-    </div>
-  );
-}
-
 export function AppShell({
   title,
   subtitle,
@@ -703,8 +690,10 @@ export function AppShell({
   children: ReactNode;
 }) {
   const { navigate, user, displayName } = useApp();
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
   const [statusBanner, setStatusBanner] = useState<{
@@ -719,17 +708,41 @@ export function AppShell({
     [notifOpen]
   );
 
-  // Cmd/Ctrl+K global search shortcut
+  // Cmd/Ctrl+K command palette + '?' shortcuts modal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape' && drawerOpen) {
+        setDrawerOpen(false);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (e.target as HTMLElement | null)?.isContentEditable;
+      if (!isEditable && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [drawerOpen]);
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -803,32 +816,46 @@ export function AppShell({
         />
       </aside>
 
-      {/* Mobile full-height slide-in left drawer */}
-      <div className="lg:hidden">
-        <StudioNavDrawer
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-          onOpenSearch={() => setSearchOpen(true)}
-        />
-      </div>
+      {/* Mobile Slide-In Navigation Drawer (no app list inside) */}
+      {drawerOpen && (
+        <div
+          data-mobile-drawer
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className="fixed inset-0 z-[60] lg:hidden flex"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-[2px] aigo-fade-in"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-[280px] max-w-[84vw] h-full bg-white dark:bg-[#0d0d10] border-r border-zinc-200 dark:border-zinc-800/80 shadow-2xl aigo-drawer-in">
+            <SidebarNavBody
+              showCloseButton
+              onCloseDrawer={() => setDrawerOpen(false)}
+              onOpenSearch={() => setSearchOpen(true)}
+            />
+          </aside>
+        </div>
+      )}
 
       {/* Main viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 px-3 sm:px-6 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-3">
+        <header className="h-14 px-4 sm:px-6 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden h-10 w-10 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900 shrink-0"
+              className="lg:hidden h-9 w-9 -ml-1.5 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors shrink-0"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => navigate('/dashboard')}
               aria-label="AigoBuild home"
-              className="lg:hidden inline-flex items-center shrink-0"
+              className="lg:hidden inline-flex items-center shrink-0 hover:opacity-80 transition-opacity"
             >
               <BrandMark size={18} />
             </button>
@@ -837,6 +864,14 @@ export function AppShell({
 
           <div className="flex items-center gap-2 shrink-0">
             {actions}
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              aria-label="Settings"
+              className="lg:hidden h-9 w-9 rounded-lg border border-zinc-200 dark:border-zinc-800 inline-flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
             {user && (
               <div ref={notifRef} className="relative">
                 <button
@@ -936,7 +971,20 @@ export function AppShell({
         </main>
       </div>
 
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpenPrompts={() => setPromptsOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+      <PromptLibraryModal
+        open={promptsOpen}
+        onClose={() => setPromptsOpen(false)}
+      />
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }

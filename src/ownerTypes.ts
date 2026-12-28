@@ -1,8 +1,10 @@
 export type OwnerSection =
   | 'overview'
+  | 'recommendations'
   | 'users'
   | 'workspaces'
   | 'projects'
+  | 'templates'
   | 'ai-usage'
   | 'deployments'
   | 'integrations'
@@ -59,6 +61,9 @@ export interface OwnerUserRow {
   createdAt: number;
   lastActivityAt: number;
   source: string;
+  healthScore?: number;
+  healthBand?: 'healthy' | 'watch' | 'at_risk';
+  healthReasons?: string[];
 }
 
 export interface OwnerAnnouncement {
@@ -94,13 +99,80 @@ export interface OwnerAnomalyAlert {
   section: OwnerSection;
 }
 
+export type OwnerRecommendationCategory =
+  | 'security'
+  | 'reliability'
+  | 'cost'
+  | 'configuration'
+  | 'growth';
+
+export type OwnerRecommendationImpact = 'high' | 'medium' | 'low';
+
 export interface OwnerRecommendation {
   id: string;
   priority: 'critical' | 'warning' | 'info';
+  category?: OwnerRecommendationCategory;
+  impact?: OwnerRecommendationImpact;
+  dismissible?: boolean;
   title: string;
   description: string;
   actionLabel: string;
   section: OwnerSection;
+}
+
+export interface OwnerAiErrorSignature {
+  message: string;
+  count: number;
+  pct: number;
+}
+
+export interface OwnerAiReliabilityMetrics {
+  totalRequests: number;
+  successRatePct: number | null;
+  p50LatencyMs: number | null;
+  p95LatencyMs: number | null;
+  maxLatencyMs: number | null;
+  avgTokensPerReq: number | null;
+  inputOutputRatio: number | null;
+  topErrors: OwnerAiErrorSignature[];
+}
+
+export interface OwnerQuotaSummary {
+  limitedUsers: number;
+  nearLimitUsers: number;
+  atLimitUsers: number;
+  totalDailyRequests: number;
+}
+
+export interface OwnerUserHealthRow {
+  uid: string;
+  email: string;
+  displayName: string;
+  score: number;
+  band: 'healthy' | 'watch' | 'at_risk';
+  reasons: string[];
+  quotaPct: number | null;
+  aiRequests24h: number;
+  errorRatePct: number | null;
+  lastActivityAt: number;
+}
+
+export interface OwnerUserHealthSummary {
+  healthy: number;
+  watch: number;
+  atRisk: number;
+  averageScore: number | null;
+}
+
+export interface OwnerAdvisorResponse {
+  generatedAt: number;
+  readiness: OwnerReadinessReport;
+  anomalies: OwnerAnomalyAlert[];
+  recommendations: OwnerRecommendation[];
+  aiReliability: OwnerAiReliabilityMetrics;
+  quotaSummary: OwnerQuotaSummary;
+  userHealth: OwnerUserHealthRow[];
+  userHealthSummary: OwnerUserHealthSummary;
 }
 
 export interface OwnerWorkspaceRow {
@@ -168,6 +240,9 @@ export interface OwnerOverviewResponse {
     readiness: OwnerReadinessReport;
     anomalies: OwnerAnomalyAlert[];
     recommendations: OwnerRecommendation[];
+    aiReliability?: OwnerAiReliabilityMetrics;
+    quotaSummary?: OwnerQuotaSummary;
+    userHealthSummary?: OwnerUserHealthSummary;
   };
   announcement?: OwnerAnnouncement;
   recentActivity: Array<{
@@ -248,6 +323,7 @@ export interface OwnerAiUsageResponse {
   }>;
   costStatus: string;
   costNote: string;
+  reliability?: OwnerAiReliabilityMetrics;
 }
 
 export interface OwnerDeploymentRow {

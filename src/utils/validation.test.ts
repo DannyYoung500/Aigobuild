@@ -8,7 +8,8 @@ import {
   validatePrompt,
   validateSignUpForm,
 } from './validation';
-import { filterTemplates, TEMPLATES } from './templates';
+import { filterTemplates } from './templates';
+import type { TemplateItem } from '../types';
 
 test('email and password validators enforce clear rules', () => {
   assert.equal(validateEmail('dev@aigobuild.com'), null);
@@ -42,14 +43,37 @@ test('mapAuthError returns helpful message for disabled email/password provider'
 });
 
 test('filterTemplates filters by category and search query', () => {
-  const all = filterTemplates(TEMPLATES, '', 'All');
-  assert.equal(all.length, TEMPLATES.length);
+  const sample: TemplateItem[] = [
+    {
+      id: 't-saas',
+      name: 'Team Billing Console',
+      category: 'SaaS',
+      stack: 'HTML / CSS / JS',
+      description: 'Subscription manager',
+      promptHint: '',
+      schematic: 'split',
+      files: [{ path: 'index.html', content: '<h1>Billing</h1>' }],
+    },
+    {
+      id: 't-json',
+      name: 'JSON Formatter',
+      category: 'Developer Tools',
+      stack: 'HTML / CSS / JS',
+      description: 'Format and inspect JSON payloads',
+      promptHint: '',
+      schematic: 'console',
+      files: [{ path: 'index.html', content: '<h1>JSON</h1>' }],
+    },
+  ];
 
-  const saas = filterTemplates(TEMPLATES, '', 'SaaS');
-  assert.ok(saas.length >= 1);
-  assert.ok(saas.every((t) => t.category === 'SaaS'));
+  const all = filterTemplates(sample, '', 'All');
+  assert.equal(all.length, 2);
 
-  const json = filterTemplates(TEMPLATES, 'json', 'All');
+  const saas = filterTemplates(sample, '', 'SaaS');
+  assert.equal(saas.length, 1);
+  assert.equal(saas[0].id, 't-saas');
+
+  const json = filterTemplates(sample, 'json', 'All');
   assert.equal(json.length, 1);
-  assert.equal(json[0].id, 'api-inspector-tool');
+  assert.equal(json[0].id, 't-json');
 });

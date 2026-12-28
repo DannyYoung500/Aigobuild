@@ -3,19 +3,20 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   AlertCircle,
-  ArrowUp,
+  ArrowDown,
+  Camera,
   Check,
   Code2,
   Columns2,
   Copy,
   Download,
   Eye,
-  Figma,
   FileCode2,
   FilePlus2,
   FolderOpen,
-  HardDrive,
+  GitCompare,
   History,
+  Image as ImageIcon,
   Loader2,
   Menu,
   MessageSquare,
@@ -24,12 +25,13 @@ import {
   Redo2,
   Rocket,
   RotateCcw,
-  Square,
+  Stethoscope,
   Trash2,
   Undo2,
+  Wrench,
   X,
 } from 'lucide-react';
-import { StudioNavDrawer } from '../components/AppShell';
+import { SidebarNavBody } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { DiffReviewModal } from '../components/DiffReviewModal';
@@ -39,7 +41,7 @@ import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
 import { ScreenshotViewerModal } from '../components/ScreenshotViewerModal';
 import { VisualEditModal, type SelectedElementInfo } from '../components/VisualEditModal';
-import { WorkspaceConnectorSelector } from '../components/WorkspaceConnectorSelector';
+import { WorkspaceChatComposer } from '../components/WorkspaceChatComposer';
 import {
   DrivePickerModal,
   FigmaImportModal,
@@ -94,8 +96,20 @@ import {
   saveProjectSnapshot,
   type ProjectSnapshot,
 } from '../utils/snapshots';
+import {
+  createBuildVerificationReport,
+  mergeRuntimeIssuesIntoReport,
+  type BuildRuntimeIssue,
+  type BuildVerificationReport,
+} from '../utils/buildVerify';
+import {
+  applyElementEditToFiles,
+  resetVisualEditRule,
+  type VisualElementEdit,
+} from '../utils/visualEdits';
+import { buildChatFollowUpSuggestions } from '../utils/previewQuickActions';
 
-type RightTab = 'preview' | 'code' | 'files';
+type RightTab = 'preview' | 'code' | 'files' | 'gallery';
 type MobilePane = 'chat' | 'code' | 'preview';
 
 export function WorkspacePage() {
@@ -135,6 +149,7 @@ export function WorkspacePage() {
   const [previewReloadToken, setPreviewReloadToken] = useState(0);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [snapshots, setSnapshots] = useState<ProjectSnapshot[]>([]);
   const [showSnapshots, setShowSnapshots] = useState(false);
   const [showDrivePicker, setShowDrivePicker] = useState(false);
@@ -145,7 +160,6 @@ export function WorkspacePage() {
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
   const [aiProvider, setAiProvider] = useState<AiProvider>('gemini');
   const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
-  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [autoCaptureToken, setAutoCaptureToken] = useState(0);
   const [viewerState, setViewerState] = useState<{
     screenshot: ScreenshotAttachment;
@@ -166,10 +180,51 @@ export function WorkspacePage() {
     summary: string;
     proposedFiles: ParsedFileBlock[];
   } | null>(null);
+  const [buildReport, setBuildReport] = useState<BuildVerificationReport | null>(null);
+  const [visualEditNotice, setVisualEditNotice] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [workspaceViewMode, setWorkspaceViewMode] = useState<'simple' | 'full'>(() => {
+    try {
+      return localStorage.getItem('aigobuild.workspaceViewMode') === 'simple' ? 'simple' : 'full';
+    } catch {
+      return 'full';
+    }
+  });
+  const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
 
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const pendingQuickLabelRef = useRef<string | null>(null);
+
+  const setViewMode = useCallback((next: 'simple' | 'full') => {
+    setWorkspaceViewMode(next);
+    if (next === 'simple') {
+      setRightTab('preview');
+      setMobilePane((prev) => (prev === 'code' ? 'preview' : prev));
+    }
+    try {
+      localStorage.setItem('aigobuild.workspaceViewMode', next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!previewUndoToast) return;
+    const t = window.setTimeout(() => setPreviewUndoToast(null), 12000);
+    return () => window.clearTimeout(t);
+  }, [previewUndoToast]);
+
+  useEffect(() => {
+    if (!navDrawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNavDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navDrawerOpen]);
 
   useEffect(() => {
     if (!draggingSplit) return;
@@ -304,6 +359,14 @@ export function WorkspacePage() {
     return out;
   }, [messages]);
 
+  const lastBuildMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.role === 'assistant' && m.filePaths.length > 0) return m.id;
+    }
+    return null;
+  }, [messages]);
+
   const queueScreenshotAsAttachment = useCallback((shot: ScreenshotAttachment) => {
     const parsed = parseImageDataUrl(shot.dataUrl);
     if (!parsed) {
@@ -355,6 +418,13 @@ export function WorkspacePage() {
 
       const firstNew = merged.find((f) => f.path === selectedFiles[0].path);
       if (firstNew) setSelectedFileId(firstNew.id);
+      // Run automatic build checks right after applying AI build changes
+      setBuildReport(createBuildVerificationReport(merged));
+      setVisualEditNotice(null);
+      if (pendingQuickLabelRef.current) {
+        setPreviewUndoToast({ message: `Applied "${pendingQuickLabelRef.current}"` });
+        pendingQuickLabelRef.current = null;
+      }
       if (preferences.autoPreview) {
         setRightTab('preview');
         setPreviewReloadToken((n) => n + 1);
@@ -362,6 +432,55 @@ export function WorkspacePage() {
       }
     },
     [files, patchProjectLocal, preferences.autoPreview, pushUndoState, user?.uid]
+  );
+
+  const handleApplyDirectEdit = useCallback(
+    async (edit: VisualElementEdit) => {
+      if (!activeProjectId) return;
+      const entryFile = activeProject?.entryFile ?? 'index.html';
+      const result = applyElementEditToFiles(files, entryFile, edit);
+      if (!result.updatedPath) {
+        setVisualEditNotice(result.warning ?? 'No visual changes were applied.');
+        return;
+      }
+      pushUndoState(files);
+      setFiles(result.files);
+      await saveProjectFiles(user?.uid ?? null, activeProjectId, result.files);
+      setBuildReport(createBuildVerificationReport(result.files));
+      setPreviewReloadToken((n) => n + 1);
+      const parts: string[] = [];
+      if (result.textUpdated) parts.push('text');
+      if (result.imageUpdated) parts.push('image');
+      if (result.stylesUpdated) parts.push('styles');
+      setVisualEditNotice(
+        result.warning ||
+          `Saved ${parts.join(' and ')} directly to ${result.updatedPath} (0 AI calls).`
+      );
+    },
+    [activeProject?.entryFile, activeProjectId, files, pushUndoState, user?.uid]
+  );
+
+  const handleResetVisualOverride = useCallback(
+    async (selector: string) => {
+      if (!activeProjectId) return;
+      const entryFile = activeProject?.entryFile ?? 'index.html';
+      const next = resetVisualEditRule(files, entryFile, selector);
+      if (next === files) return;
+      pushUndoState(files);
+      setFiles(next);
+      await saveProjectFiles(user?.uid ?? null, activeProjectId, next);
+      setPreviewReloadToken((n) => n + 1);
+      setVisualEditNotice(`Reset visual overrides for ${selector}.`);
+    },
+    [activeProject?.entryFile, activeProjectId, files, pushUndoState, user?.uid]
+  );
+
+  const handlePreviewRuntimeErrors = useCallback(
+    (runtimeIssues: BuildRuntimeIssue[]) => {
+      if (runtimeIssues.length === 0) return;
+      setBuildReport((prev) => mergeRuntimeIssuesIntoReport(prev, files, runtimeIssues));
+    },
+    [files]
   );
 
   const handleUndoFiles = useCallback(async () => {
@@ -641,15 +760,6 @@ export function WorkspacePage() {
     sendPrompt,
   ]);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const atts = queuedAttachments;
-    const tools = queuedToolContext;
-    setQueuedAttachments([]);
-    setQueuedToolContext([]);
-    void sendPrompt(composer, undefined, atts, tools);
-  };
-
   const handleSaveSnapshot = (label: string) => {
     if (!activeProjectId || files.length === 0) return;
     setSnapshots(saveProjectSnapshot(activeProjectId, label, files));
@@ -785,24 +895,81 @@ export function WorkspacePage() {
     return null;
   }, [messages]);
 
+  const parsedStreamingBuild = useMemo(
+    () => (streaming && mode === 'build' && streamingText ? parseAiBuildResponse(streamingText) : null),
+    [mode, streaming, streamingText]
+  );
+
+  const previewAiStatusText = useMemo(() => {
+    if (!streaming) return null;
+    if (mode !== 'build') return 'Thinking through your request...';
+    const count = parsedStreamingBuild?.files.length ?? 0;
+    if (count > 0) {
+      const latest = parsedStreamingBuild!.files[count - 1]?.path;
+      return latest ? `Writing ${latest} (${count})...` : `Writing ${count} files...`;
+    }
+    return 'Generating updated files...';
+  }, [mode, parsedStreamingBuild, streaming]);
+
+  const chatFollowUps = useMemo(() => {
+    if (messages.length === 0) return [];
+    const last = messages[messages.length - 1];
+    if (last.role !== 'assistant' || last.errorMessage) return [];
+    return buildChatFollowUpSuggestions({
+      hasFiles: files.length > 0,
+      hasErrors: issues.some((i) => i.severity === 'error'),
+      lastMode: last.mode,
+      streaming,
+    });
+  }, [files.length, issues, messages, streaming]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 180);
+  };
+
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
+      {/* Slide-in navigation drawer (no app list inside) */}
+      {navDrawerOpen && (
+        <div
+          data-mobile-drawer
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className="fixed inset-0 z-[70] flex"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-[2px] aigo-fade-in"
+            onClick={() => setNavDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-[280px] max-w-[84vw] h-full bg-white dark:bg-[#0d0d10] border-r border-zinc-200 dark:border-zinc-800/80 shadow-2xl aigo-drawer-in">
+            <SidebarNavBody
+              showCloseButton
+              onCloseDrawer={() => setNavDrawerOpen(false)}
+            />
+          </aside>
+        </div>
+      )}
+
       {/* Full-screen Workspace Top Bar */}
       <header className="h-14 px-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setNavDrawerOpen(true)}
             aria-label="Open navigation menu"
-            className="h-8 w-8 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center justify-center transition-colors shrink-0"
+            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
-            aria-label="AigoBuild Home"
-            className="inline-flex items-center shrink-0 hover:opacity-80 transition-opacity"
+            aria-label="Back to Home"
+            className="h-8 px-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 transition-colors shrink-0"
           >
             <BrandMark size={16} />
           </button>
@@ -862,41 +1029,67 @@ export function WorkspacePage() {
             ))}
           </div>
 
-          <div className="hidden sm:inline-flex items-center gap-0.5 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
-            <button
-              type="button"
-              onClick={() => void handleUndoFiles()}
-              disabled={!canUndo}
-              aria-label="Undo file change"
-              title="Undo"
-              className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRedoFiles()}
-              disabled={!canRedo}
-              aria-label="Redo file change"
-              title="Redo"
-              className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowSnapshots(true)}
-            disabled={!activeProjectId}
-            aria-label="Version history and snapshots"
-            className="hidden sm:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
+          <div
+            role="group"
+            aria-label="Interface complexity"
+            className="hidden sm:inline-flex p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
           >
-            <History className="w-3.5 h-3.5" />
-            History
-            {snapshots.length > 0 && (
-              <span className="text-[10px] font-mono text-zinc-500">{snapshots.length}</span>
-            )}
-          </button>
+            {(['simple', 'full'] as const).map((vm) => (
+              <button
+                key={vm}
+                type="button"
+                onClick={() => setViewMode(vm)}
+                aria-pressed={workspaceViewMode === vm}
+                className={`h-7 px-2.5 rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap ${
+                  workspaceViewMode === vm
+                    ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                    : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                }`}
+              >
+                {vm}
+              </button>
+            ))}
+          </div>
+
+          {workspaceViewMode === 'full' && (
+            <>
+              <div className="hidden sm:inline-flex items-center gap-0.5 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
+                <button
+                  type="button"
+                  onClick={() => void handleUndoFiles()}
+                  disabled={!canUndo}
+                  aria-label="Undo file change"
+                  title="Undo"
+                  className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRedoFiles()}
+                  disabled={!canRedo}
+                  aria-label="Redo file change"
+                  title="Redo"
+                  className="h-7 w-7 rounded-md inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-30"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSnapshots(true)}
+                disabled={!activeProjectId}
+                aria-label="Version history and snapshots"
+                className="hidden sm:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
+              >
+                <History className="w-3.5 h-3.5" />
+                History
+                {snapshots.length > 0 && (
+                  <span className="text-[10px] font-mono text-zinc-500">{snapshots.length}</span>
+                )}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setShowSyncDeploy(true)}
@@ -907,54 +1100,60 @@ export function WorkspacePage() {
             <Rocket className="w-3.5 h-3.5" />
             Deploy
           </button>
-          <button
-            type="button"
-            onClick={() => activeProjectId && navigate('/editor', { projectId: activeProjectId })}
-            disabled={!activeProjectId}
-            aria-label="Open full code editor"
-            className="hidden lg:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            Editor
-          </button>
-          <button
-            type="button"
-            onClick={handleExportProject}
-            disabled={files.length === 0}
-            aria-label="Export project files"
-            className="hidden xl:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export
-          </button>
+          {workspaceViewMode === 'full' && (
+            <>
+              <button
+                type="button"
+                onClick={() => activeProjectId && navigate('/editor', { projectId: activeProjectId })}
+                disabled={!activeProjectId}
+                aria-label="Open full code editor"
+                className="hidden lg:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                Editor
+              </button>
+              <button
+                type="button"
+                onClick={handleExportProject}
+                disabled={files.length === 0}
+                aria-label="Export project files"
+                className="hidden xl:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export
+              </button>
+            </>
+          )}
         </div>
       </header>
 
-      {/* Mobile Pane Switcher */}
-      <div className="lg:hidden grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] shrink-0">
-        {([
-          { id: 'chat', label: 'Chat', icon: MessageSquare },
-          { id: 'code', label: 'Code', icon: Code2 },
-          { id: 'preview', label: 'Preview', icon: Eye },
-        ] as const).map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMobilePane(tab.id)}
-              className={`h-10 text-xs font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
-                mobilePane === tab.id
-                  ? 'border-[#09090b] dark:border-[#fafafa] text-[#09090b] dark:text-[#fafafa]'
-                  : 'border-transparent text-zinc-500'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Mobile Pane Switcher (hidden in Preview mode so the bottom dock gives full-bleed canvas height) */}
+      {mobilePane !== 'preview' && (
+        <div className="lg:hidden grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] shrink-0">
+          {([
+            { id: 'chat', label: 'Chat', icon: MessageSquare },
+            { id: 'code', label: 'Code', icon: Code2 },
+            { id: 'preview', label: 'Preview', icon: Eye },
+          ] as const).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMobilePane(tab.id)}
+                className={`h-10 text-xs font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                  mobilePane === tab.id
+                    ? 'border-[#09090b] dark:border-[#fafafa] text-[#09090b] dark:text-[#fafafa]'
+                    : 'border-transparent text-zinc-500'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Main Split-Pane Workspace */}
       <div ref={splitContainerRef} className="flex-1 min-h-0 flex overflow-hidden">
@@ -963,7 +1162,7 @@ export function WorkspacePage() {
           aria-label="AI Assistant Chat"
           data-chat-pane
           style={{ ['--chat-w' as string]: `${chatWidthPct}%` }}
-          className={`w-full lg:w-[var(--chat-w)] lg:min-w-[320px] lg:max-w-[740px] border-r border-zinc-200 dark:border-zinc-800 lg:border-r-0 flex flex-col bg-white dark:bg-[#0d0d10] ${
+          className={`relative w-full lg:w-[var(--chat-w)] lg:min-w-[320px] lg:max-w-[740px] border-r border-zinc-200 dark:border-zinc-800 lg:border-r-0 flex flex-col bg-white dark:bg-[#0d0d10] ${
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
           }`}
         >
@@ -976,7 +1175,12 @@ export function WorkspacePage() {
             </div>
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-5 space-y-5">
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div
+              ref={chatScrollRef}
+              onScroll={handleChatScroll}
+              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-5 space-y-5"
+            >
             {loadingProject ? (
               <div className="space-y-3">
                 <div className="h-16 rounded-xl bg-zinc-100 dark:bg-zinc-900 animate-pulse" />
@@ -1129,29 +1333,97 @@ export function WorkspacePage() {
                           </div>
                         ) : null}
 
-                        {msg.filePaths.length > 0 && (
-                          <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg divide-y divide-zinc-200 dark:divide-zinc-800 bg-zinc-50 dark:bg-[#111113]">
-                            {msg.filePaths.map((p) => (
-                              <button
-                                key={p}
-                                type="button"
-                                onClick={() => {
-                                  const match = files.find((f) => f.path === p);
-                                  if (match) setSelectedFileId(match.id);
-                                  setRightTab('code');
-                                  setMobilePane('code');
-                                }}
-                                className="w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
-                              >
-                                <span className="inline-flex items-center gap-2 font-mono">
-                                  <FileCode2 className="w-3.5 h-3.5 text-zinc-500" />
-                                  {p}
-                                </span>
-                                <span className="text-zinc-500">Open</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                        {msg.filePaths.length > 0 && (() => {
+                          const isLatestBuild = msg.id === lastBuildMsgId;
+                          const errCount = isLatestBuild
+                            ? issues.filter((i) => i.severity === 'error').length
+                            : 0;
+                          const warnCount = isLatestBuild
+                            ? issues.filter((i) => i.severity === 'warning').length
+                            : 0;
+                          const healthLabel =
+                            errCount > 0
+                              ? `${errCount} ${errCount === 1 ? 'error' : 'errors'}`
+                              : warnCount > 0
+                              ? `${warnCount} ${warnCount === 1 ? 'warning' : 'warnings'}`
+                              : 'Healthy';
+                          return (
+                            <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-zinc-50 dark:bg-[#111113]">
+                              <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-semibold text-[#09090b] dark:text-[#fafafa] tabular-nums">
+                                    Build updated {msg.filePaths.length} {msg.filePaths.length === 1 ? 'file' : 'files'}
+                                  </span>
+                                  {isLatestBuild && (
+                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 uppercase">
+                                      {errCount > 0 ? (
+                                        <AlertCircle className="w-2.5 h-2.5 shrink-0" />
+                                      ) : (
+                                        <Check className="w-2.5 h-2.5 shrink-0" />
+                                      )}
+                                      {healthLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRightTab('preview');
+                                      setMobilePane('preview');
+                                    }}
+                                    className="h-6 px-2 rounded-md bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-[10px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    Preview live
+                                  </button>
+                                  {isLatestBuild && canUndo && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleUndoFiles()}
+                                      className="h-6 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                    >
+                                      <Undo2 className="w-3 h-3" />
+                                      Undo
+                                    </button>
+                                  )}
+                                  {isLatestBuild && (errCount > 0 || warnCount > 0) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate('/doctor')}
+                                      className="h-6 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                                    >
+                                      <Stethoscope className="w-3 h-3" />
+                                      App Doctor
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                                {msg.filePaths.map((p) => (
+                                  <button
+                                    key={p}
+                                    type="button"
+                                    onClick={() => {
+                                      const match = files.find((f) => f.path === p);
+                                      if (match) setSelectedFileId(match.id);
+                                      if (workspaceViewMode === 'simple') setViewMode('full');
+                                      setRightTab('code');
+                                      setMobilePane('code');
+                                    }}
+                                    className="w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                                  >
+                                    <span className="inline-flex items-center gap-2 font-mono truncate">
+                                      <FileCode2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                                      <span className="truncate">{p}</span>
+                                    </span>
+                                    <span className="text-zinc-500 shrink-0">Open</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {msg.screenshots && msg.screenshots.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -1302,17 +1574,69 @@ export function WorkspacePage() {
               })
             )}
 
+            {!streaming && chatFollowUps.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Suggested next steps">
+                {chatFollowUps.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      if (chip.action === 'preview') {
+                        setRightTab('preview');
+                        setMobilePane('preview');
+                        return;
+                      }
+                      if (chip.action === 'capture') {
+                        setRightTab('preview');
+                        setMobilePane('preview');
+                        setAutoCaptureToken((n) => n + 1);
+                        return;
+                      }
+                      if (chip.prompt) {
+                        void sendPrompt(chip.prompt, chip.mode ?? mode);
+                      }
+                    }}
+                    className="h-7 px-3 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141417] text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {streaming && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>{mode === 'build' ? 'Generating files...' : 'Thinking...'}</span>
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111113] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                  <span className="inline-flex items-center gap-2 font-medium text-[#09090b] dark:text-zinc-200">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {previewAiStatusText || (mode === 'build' ? 'Generating files...' : 'Thinking...')}
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-wider">{mode}</span>
                 </div>
                 {streamingText && (() => {
                   if (mode === 'build') {
+                    const liveFiles = parsedStreamingBuild?.files ?? [];
+                    const liveSummary = parsedStreamingBuild?.summary;
                     return (
-                      <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm">
-                        {parseAiBuildResponse(streamingText).summary || 'Writing source files...'}
+                      <div className="space-y-2">
+                        {liveSummary && (
+                          <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm">
+                            {liveSummary}
+                          </div>
+                        )}
+                        {liveFiles.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {liveFiles.map((f, i) => (
+                              <span
+                                key={`${f.path}-${i}`}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 font-mono text-[10px] text-zinc-700 dark:text-zinc-300"
+                              >
+                                <FileCode2 className="w-3 h-3 text-zinc-500" />
+                                {f.path}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   }
@@ -1336,168 +1660,52 @@ export function WorkspacePage() {
               </div>
             )}
             <div ref={bottomRef} />
+            </div>
+
+            {showScrollBottom && (
+              <button
+                type="button"
+                onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                aria-label="Scroll to latest message"
+                className="absolute right-4 bottom-3 h-8 w-8 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white/95 dark:bg-[#16161a]/95 text-[#09090b] dark:text-[#fafafa] shadow-lg inline-flex items-center justify-center hover:scale-105 transition-transform z-20"
+              >
+                <ArrowDown className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          {/* Chat Composer */}
-          <form
-            data-composer-root
-            onSubmit={handleSubmit}
-            className="p-3 sm:p-4 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] shrink-0 space-y-2"
-          >
-            {aiError && (
-              <p role="alert" className="text-xs text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{aiError}</span>
-              </p>
-            )}
-            <div className="border border-zinc-300 dark:border-zinc-700 rounded-xl bg-zinc-50 dark:bg-[#111113] p-2.5 flex flex-col gap-2">
-              {(queuedAttachments.length > 0 || queuedToolContext.length > 0) && (
-                <div className="flex flex-wrap gap-1.5">
-                  {queuedAttachments.map((att) => (
-                    <span
-                      key={att.id}
-                      className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 max-w-[200px]"
-                    >
-                      <span className="truncate">{att.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => setQueuedAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                        aria-label={`Remove ${att.name}`}
-                        className="text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                  {queuedToolContext.map((item, idx) => (
-                    <span
-                      key={`${item.provider}-${idx}`}
-                      className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 max-w-[220px]"
-                      title={item.summary}
-                    >
-                      <span className="truncate">{item.label}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setQueuedToolContext((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        aria-label={`Remove ${item.label}`}
-                        className="text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <label htmlFor="workspace-prompt" className="sr-only">
-                Message AigoBuild
-              </label>
-              <textarea
-                id="workspace-prompt"
-                value={composer}
-                onChange={(e) => setComposer(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    const atts = queuedAttachments;
-                    const tools = queuedToolContext;
-                    setQueuedAttachments([]);
-                    setQueuedToolContext([]);
-                    void sendPrompt(composer, undefined, atts, tools);
-                  }
-                }}
-                rows={2}
-                placeholder={
-                  mode === 'plan'
-                    ? 'Ask questions or describe the architecture to plan...'
-                    : 'Describe what to build or modify in the project files...'
-                }
-                className="w-full bg-transparent text-sm leading-relaxed resize-none outline-none placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
-              />
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <select
-                    aria-label="AI provider"
-                    value={aiProvider}
-                    onChange={(e) => setAiProvider(e.target.value as AiProvider)}
-                    className="h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300"
-                  >
-                    {(['gemini', 'openai', 'anthropic'] as AiProvider[]).map((pid) => {
-                      const info = aiProviders.find((p) => p.id === pid);
-                      const label =
-                        pid === 'gemini' ? 'Gemini' : pid === 'openai' ? 'OpenAI' : 'Claude';
-                      const suffix = info && !info.configured ? ' (connect)' : '';
-                      return (
-                        <option key={pid} value={pid} className="bg-white dark:bg-zinc-900">
-                          {label}{suffix}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <select
-                    aria-label="Reasoning depth"
-                    value={reasoning}
-                    onChange={(e) => setReasoning(e.target.value as ReasoningLevel)}
-                    className="h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300"
-                  >
-                    <option value="low" className="bg-white dark:bg-zinc-900">Fast</option>
-                    <option value="medium" className="bg-white dark:bg-zinc-900">Balanced</option>
-                    <option value="high" className="bg-white dark:bg-zinc-900">Deep</option>
-                  </select>
-                  <WorkspaceConnectorSelector
-                    workspaceId={activeWorkspaceId}
-                    projectId={activeProjectId}
-                    selectedConnectorIds={selectedConnectorIds}
-                    onChangeSelectedIds={setSelectedConnectorIds}
-                    onAttachToolContext={(item) =>
-                      setQueuedToolContext((prev) => [...prev, item])
-                    }
-                    onOpenDrivePicker={() => setShowDrivePicker(true)}
-                    onOpenIntegrations={() => navigate('/integrations')}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowDrivePicker(true)}
-                    title="Attach from Google Drive"
-                    aria-label="Attach from Google Drive"
-                    className="h-8 w-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  >
-                    <HardDrive className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFigmaImport(true)}
-                    title="Import Figma reference"
-                    aria-label="Import Figma reference"
-                    className="h-8 w-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  >
-                    <Figma className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {streaming ? (
-                  <button
-                    type="button"
-                    onClick={() => abortRef.current?.abort()}
-                    aria-label="Stop generation"
-                    className="h-8 px-3 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium inline-flex items-center gap-1.5"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!composer.trim()}
-                    aria-label="Send message"
-                    className="h-8 w-8 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] inline-flex items-center justify-center disabled:opacity-35 transition-opacity"
-                  >
-                    <ArrowUp className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </form>
+          <WorkspaceChatComposer
+            mode={mode}
+            onChangeMode={setMode}
+            value={composer}
+            onChangeValue={setComposer}
+            streaming={streaming}
+            aiError={aiError}
+            aiProvider={aiProvider}
+            aiProviders={aiProviders}
+            onChangeProvider={setAiProvider}
+            reasoning={reasoning}
+            onChangeReasoning={setReasoning}
+            workspaceId={activeWorkspaceId}
+            projectId={activeProjectId}
+            selectedConnectorIds={selectedConnectorIds}
+            onChangeSelectedConnectorIds={setSelectedConnectorIds}
+            queuedAttachments={queuedAttachments}
+            onChangeQueuedAttachments={setQueuedAttachments}
+            queuedToolContext={queuedToolContext}
+            onChangeQueuedToolContext={setQueuedToolContext}
+            onOpenDrivePicker={() => setShowDrivePicker(true)}
+            onOpenFigmaImport={() => setShowFigmaImport(true)}
+            onOpenIntegrations={() => navigate('/integrations')}
+            onSubmit={() => {
+              const atts = queuedAttachments;
+              const tools = queuedToolContext;
+              setQueuedAttachments([]);
+              setQueuedToolContext([]);
+              void sendPrompt(composer, undefined, atts, tools);
+            }}
+            onStop={() => abortRef.current?.abort()}
+          />
         </section>
 
         {/* Desktop Resizable Split Handle */}
@@ -1522,56 +1730,180 @@ export function WorkspacePage() {
         >
           {/* Desktop tab bar */}
           <div className="hidden lg:flex h-10 px-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] items-center justify-between shrink-0">
-            <div role="tablist" aria-label="Workbench view" className="flex items-center gap-1">
-              {([
-                { id: 'preview', label: 'Preview', icon: Eye },
-                { id: 'code', label: 'Code', icon: Code2 },
-                { id: 'files', label: `Files (${files.length})`, icon: FolderOpen },
-              ] as const).map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === tab.id}
-                    onClick={() => setRightTab(tab.id)}
-                    className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      rightTab === tab.id
-                        ? 'bg-zinc-200/80 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa]'
-                        : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-[11px] text-zinc-500 tabular-nums">
-              {files.length} {files.length === 1 ? 'file' : 'files'}
-              {dirtyFileIds.size > 0 ? ` · ${dirtyFileIds.size} unsaved` : ''}
-            </span>
+            {workspaceViewMode === 'simple' ? (
+              <div className="flex items-center justify-between w-full gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#09090b] dark:text-[#fafafa]">
+                  <Eye className="w-3.5 h-3.5 text-zinc-500" />
+                  Live Preview
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('full')}
+                  className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  Switch to Full view
+                </button>
+              </div>
+            ) : (
+              <>
+                <div role="tablist" aria-label="Workbench view" className="flex items-center gap-1">
+                  {([
+                    { id: 'preview', label: 'Preview', icon: Eye },
+                    { id: 'code', label: 'Code', icon: Code2 },
+                    { id: 'files', label: `Files (${files.length})`, icon: FolderOpen },
+                    { id: 'gallery', label: `Shots (${projectScreenshots.length})`, icon: ImageIcon },
+                  ] as const).map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={rightTab === tab.id}
+                        onClick={() => setRightTab(tab.id)}
+                        className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                          rightTab === tab.id
+                            ? 'bg-zinc-200/80 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa]'
+                            : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[11px] text-zinc-500 tabular-nums">
+                  {files.length} {files.length === 1 ? 'file' : 'files'}
+                  {dirtyFileIds.size > 0 ? ` · ${dirtyFileIds.size} unsaved` : ''}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex-1 min-h-0 overflow-hidden">
             {/* Show preview when desktop tab is preview OR mobile pane is preview */}
             {(mobilePane === 'preview' || rightTab === 'preview') && (
-              <div className={`h-full ${mobilePane === 'preview' ? 'block' : 'hidden lg:block'} ${rightTab === 'preview' ? 'lg:block' : 'lg:hidden'}`}>
-                <PreviewPane
-                  files={files}
-                  entryFile={activeProject?.entryFile ?? 'index.html'}
-                  issues={issues}
-                  reloadToken={previewReloadToken}
-                  onFixWithAi={handleFixPreviewErrors}
-                  fixingBusy={streaming}
-                  onCaptureScreenshot={(shot) => void handleCaptureComplete(shot)}
-                  onElementSelected={(element, shot) =>
-                    setVisualEditState({ screenshot: shot, element })
-                  }
-                  autoCaptureToken={autoCaptureToken}
-                  projectName={activeProject?.name ?? 'Application'}
-                />
+              <div className={`h-full flex flex-col ${mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'} ${rightTab === 'preview' ? 'lg:flex' : 'lg:hidden'}`}>
+                {visualEditNotice && (
+                  <div className="px-3.5 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] text-[11px] text-zinc-700 dark:text-zinc-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="truncate">{visualEditNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVisualEditNotice(null)}
+                      aria-label="Dismiss visual edit notice"
+                      className="p-0.5 text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+                {buildReport && (
+                  <div
+                    role="status"
+                    className={`px-3.5 py-2 border-b text-[11px] flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+                      buildReport.status === 'failed'
+                        ? 'border-zinc-400 dark:border-zinc-600 bg-zinc-100 dark:bg-zinc-900 text-[#09090b] dark:text-[#fafafa]'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {buildReport.status === 'passed' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate font-medium">Auto-check: {buildReport.summary}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {buildReport.fixPrompt && (
+                        <button
+                          type="button"
+                          disabled={streaming}
+                          onClick={() => {
+                            const prompt = buildReport.fixPrompt;
+                            setBuildReport(null);
+                            setMobilePane('chat');
+                            void sendPrompt(prompt, 'build');
+                          }}
+                          className="h-6 px-2.5 rounded-md bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-40"
+                        >
+                          <Wrench className="w-3 h-3" />
+                          Fix with AI
+                        </button>
+                      )}
+                      {canUndo && buildReport.status === 'failed' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBuildReport(null);
+                            void handleUndoFiles();
+                          }}
+                          className="h-6 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          <Undo2 className="w-3 h-3" />
+                          Undo build
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate('/testing')}
+                        className="h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 text-[10px] hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                      >
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBuildReport(null)}
+                        aria-label="Dismiss auto-check summary"
+                        className="p-0.5 text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="flex-1 min-h-0">
+                  <PreviewPane
+                    files={files}
+                    entryFile={activeProject?.entryFile ?? 'index.html'}
+                    issues={issues}
+                    reloadToken={previewReloadToken}
+                    onFixWithAi={handleFixPreviewErrors}
+                    fixingBusy={streaming}
+                    onQuickPrompt={(prompt, nextMode, atts, quickLabel) => {
+                      pendingQuickLabelRef.current = quickLabel ?? null;
+                      void sendPrompt(prompt, nextMode ?? 'build', atts ?? []);
+                    }}
+                    undoToast={
+                      previewUndoToast
+                        ? {
+                            message: previewUndoToast.message,
+                            canUndo,
+                            onUndo: () => {
+                              setPreviewUndoToast(null);
+                              void handleUndoFiles();
+                            },
+                            onDismiss: () => setPreviewUndoToast(null),
+                          }
+                        : null
+                    }
+                    onOpenDoctor={() => navigate('/doctor')}
+                    onStopAi={() => abortRef.current?.abort()}
+                    aiStatusText={previewAiStatusText}
+                    onBackToChat={() => setMobilePane('chat')}
+                    onPublish={() => setShowSyncDeploy(true)}
+                    onCaptureScreenshot={(shot) => void handleCaptureComplete(shot)}
+                    onElementSelected={(element, shot) =>
+                      setVisualEditState({ screenshot: shot, element })
+                    }
+                    onApplyDirectEdit={(edit) => void handleApplyDirectEdit(edit)}
+                    onResetVisualOverride={(selector) => void handleResetVisualOverride(selector)}
+                    onRuntimeErrorsChange={handlePreviewRuntimeErrors}
+                    autoCaptureToken={autoCaptureToken}
+                    projectName={activeProject?.name ?? 'Application'}
+                  />
+                </div>
               </div>
             )}
 
@@ -1688,6 +2020,127 @@ export function WorkspacePage() {
                 )}
               </div>
             )}
+
+            {/* Screenshot gallery view */}
+            {rightTab === 'gallery' && (
+              <div className="hidden lg:flex flex-col h-full bg-white dark:bg-[#0b0b0d] p-6 overflow-y-auto space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-sm font-semibold">Screenshot gallery</h2>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Real rendered captures from Live Preview. Compare before/after, annotate, or attach to follow-up prompts.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightTab('preview');
+                      setAutoCaptureToken((n) => n + 1);
+                    }}
+                    disabled={files.length === 0}
+                    className="h-8 px-3 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    Capture preview
+                  </button>
+                </div>
+
+                {projectScreenshots.length === 0 ? (
+                  <div className="border border-dashed border-zinc-300 dark:border-zinc-800 rounded-xl p-10 text-center space-y-2">
+                    <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No screenshots captured yet</p>
+                    <p className="text-xs text-zinc-500">
+                      Run a Build or click Capture in the Live Preview toolbar to save real rendered snapshots.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                    {projectScreenshots.map((shot, idx) => {
+                      const prevShot = idx > 0 ? projectScreenshots[idx - 1] : null;
+                      return (
+                        <div
+                          key={shot.id}
+                          className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-zinc-50/40 dark:bg-[#111113] flex flex-col"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setViewerState({ screenshot: shot, compareWith: prevShot })}
+                            className="aspect-video w-full bg-zinc-950 overflow-hidden text-left hover:opacity-95 transition-opacity"
+                          >
+                            <img
+                              src={shot.dataUrl}
+                              alt={shot.label}
+                              className="w-full h-full object-cover object-top"
+                            />
+                          </button>
+                          <div className="p-3 space-y-2.5 border-t border-zinc-200 dark:border-zinc-800">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium truncate">{shot.label}</p>
+                                <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                                  {shot.viewport} · {shot.width}×{shot.height} · {formatBytes(shot.sizeBytes)}
+                                </p>
+                              </div>
+                              <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                {new Date(shot.createdAt).toLocaleTimeString()}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setViewerState({ screenshot: shot, compareWith: null })}
+                                className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] inline-flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                              >
+                                <Eye className="w-3 h-3" /> View
+                              </button>
+                              {prevShot && (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewerState({ screenshot: shot, compareWith: prevShot })}
+                                  className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] inline-flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                                >
+                                  <GitCompare className="w-3 h-3" /> Compare
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setVisualEditState({ screenshot: shot })}
+                                className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] inline-flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                              >
+                                <Pencil className="w-3 h-3" /> Annotate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => queueScreenshotAsAttachment(shot)}
+                                className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] inline-flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                              >
+                                <Paperclip className="w-3 h-3" /> Attach
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  triggerScreenshotDownload(
+                                    shot.dataUrl,
+                                    buildScreenshotFilename(
+                                      activeProject?.name ?? 'aigobuild-project',
+                                      shot.viewport,
+                                      shot.createdAt,
+                                      Boolean(shot.annotated)
+                                    )
+                                  )
+                                }
+                                className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 text-[11px] inline-flex items-center gap-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                              >
+                                <Download className="w-3 h-3" /> PNG
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -1787,12 +2240,28 @@ export function WorkspacePage() {
               const stored = targetId
                 ? (await persistProjectScreenshot(targetId, annotatedScreenshot)).screenshot
                 : annotatedScreenshot;
-              await sendPrompt(prompt, 'build', attachments, [], [stored]);
+              const el = visualEditState.element;
+              const elementContext = el
+                ? [
+                    `Selected element context:`,
+                    `- Tag: <${el.tag}>`,
+                    `- Selector: ${el.selector}`,
+                    el.id ? `- ID: #${el.id}` : '',
+                    el.className ? `- Classes: ${el.className}` : '',
+                    el.src ? `- Image src: ${el.src}` : '',
+                    el.text ? `- Text: "${el.text}"` : '',
+                    `- Computed styles: color=${el.styles.color}, bg=${el.styles.backgroundColor}, fontSize=${el.styles.fontSize}, padding=${el.styles.padding}, display=${el.styles.display || 'auto'}`,
+                    `Modify the actual source code targeting this specific element.`,
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                : '';
+              const finalPrompt = elementContext ? `${prompt}\n\n${elementContext}` : prompt;
+              await sendPrompt(finalPrompt, 'build', attachments, [], [stored]);
             })();
           }}
         />
       )}
-      <StudioNavDrawer open={navDrawerOpen} onClose={() => setNavDrawerOpen(false)} />
     </div>
   );
 }

@@ -6,11 +6,19 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { registerAuthHooks, tryExtractAuth } from './server/auth.ts';
+import {
+  billingRouter,
+  checkUserAiEntitlement,
+  consumeAiCredits,
+  type RawBodyRequest,
+} from './server/billingRoutes.ts';
 import { decryptJsonObject } from './server/crypto.ts';
+import { importRouter } from './server/importRoutes.ts';
 import { ownerRouter } from './server/ownerRoutes.ts';
 import { apiRouter } from './server/routes.ts';
 import { screenshotRouter } from './server/screenshotRoutes.ts';
 import { securityRouter } from './server/securityRoutes.ts';
+import { templateRouter } from './server/templateRoutes.ts';
 import { getMemberRole, isUserSuspended, readStore, recordUsageEvent, upsertKnownUser } from './server/store.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -222,8 +230,18 @@ async function startServer() {
 
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '15mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req, _res, buf) => {
+        (req as RawBodyRequest).rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use('/api/owner', ownerRouter);
+  app.use('/api/import', importRouter);
+  app.use('/api', billingRouter);
+  app.use('/api', templateRouter);
   app.use('/api', screenshotRouter);
   app.use('/api', securityRouter);
   app.use('/api', apiRouter);
@@ -416,6 +434,22 @@ async function startServer() {
         : provider === 'anthropic'
         ? 'claude-3-5-sonnet-latest'
         : 'gemini-helium';
+
+    // Server-side plan entitlement check (only enforces when user has an active plan record)
+    if (authUser) {
+      const ent = checkUserAiEntitlement({
+        userId: authUser.uid,
+        requestedModel: modelName,
+        feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+      });
+      if (!ent.allowed) {
+        res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
+          error: ent.reason || 'Your current plan does not permit this AI request.',
+          code: ent.code,
+        });
+        return;
+      }
+    }
 
     // Validate selected provider key honestly before opening SSE stream
     const openAiKey = workspaceOpenAiKey || process.env.OPENAI_API_KEY?.trim() || '';
@@ -651,6 +685,17 @@ async function startServer() {
             if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
           }
         }
+      }
+
+      if (authUser) {
+        consumeAiCredits({
+          userId: authUser.uid,
+          workspaceId: workspaceId || null,
+          projectId: projectId || null,
+          feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+          model: modelName,
+          description: `${mode === 'build' ? 'AI build' : 'AI chat'} on ${projectName || 'workspace project'}`,
+        });
       }
 
       if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {

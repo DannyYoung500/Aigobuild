@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
-import type { OwnerHealthResponse } from '../../ownerTypes';
+import { ArrowRight, Download, RefreshCw } from 'lucide-react';
+import type { OwnerHealthResponse, OwnerSection } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
 
@@ -19,7 +19,11 @@ function formatUptime(sec: number): string {
   return `${s}s`;
 }
 
-export function OwnerHealthView() {
+export function OwnerHealthView({
+  onNavigateSection,
+}: {
+  onNavigateSection?: (s: OwnerSection) => void;
+}) {
   const [data, setData] = useState<OwnerHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -145,6 +149,35 @@ export function OwnerHealthView() {
               </ul>
             </section>
           </div>
+
+          {onNavigateSection && (
+            <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 space-y-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold">Operational readiness actions</h3>
+                <span className="text-[11px] text-zinc-500">Jump straight to remediation controls</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {[
+                  { id: 'recommendations' as OwnerSection, title: 'Open Advisor', desc: 'Prioritized checks & account health' },
+                  { id: 'security' as OwnerSection, title: 'Review Security', desc: 'Allowlist, encryption & blocked hits' },
+                  { id: 'integrations' as OwnerSection, title: 'Inspect Connectors', desc: 'Check failing or expired tokens' },
+                  { id: 'settings' as OwnerSection, title: 'Manage Settings', desc: 'Maintenance mode & feature flags' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onNavigateSection(item.id)}
+                    className="text-left rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0d0d10] p-3 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors space-y-1"
+                  >
+                    <span className="text-xs font-medium inline-flex items-center gap-1">
+                      {item.title} <ArrowRight className="w-3 h-3" />
+                    </span>
+                    <p className="text-[11px] text-zinc-500">{item.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

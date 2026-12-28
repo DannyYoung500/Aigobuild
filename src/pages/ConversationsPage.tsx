@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, Loader2, MessageSquare, Search } from 'lucide-react';
+import { BookOpen, Camera, Loader2, MessageSquare, Search } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PromptLibraryModal } from '../components/PromptLibraryModal';
 import { useApp } from '../context/AppContext';
 import { listProjectMessages } from '../services/storage';
 import { formatRelativeDate } from '../utils/projectIdentity';
@@ -18,6 +19,7 @@ export function ConversationsPage() {
   const { user, projects, navigate } = useApp();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [threads, setThreads] = useState<ConversationSummary[]>([]);
 
   useEffect(() => {
@@ -85,6 +87,16 @@ export function ConversationsPage() {
     <AppShell
       title="Conversations"
       subtitle="Search and resume AI planning and build conversations across your projects."
+      actions={
+        <button
+          type="button"
+          onClick={() => setLibraryOpen(true)}
+          className="h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 whitespace-nowrap"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Prompt Library</span>
+        </button>
+      }
     >
       <div className="relative max-w-lg">
         <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -151,6 +163,14 @@ export function ConversationsPage() {
           ))}
         </div>
       )}
+
+      <PromptLibraryModal
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        onSelectPrompt={({ prompt, mode }) =>
+          navigate('/workspace', { pendingPrompt: prompt, pendingMode: mode })
+        }
+      />
     </AppShell>
   );
 }

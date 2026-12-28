@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BrandMark } from './BrandMark';
+import { ProviderLogo } from './ProviderLogo';
 
 type LegalModal = 'privacy' | 'terms' | 'contact' | null;
 
@@ -42,16 +43,27 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
   const [legalModal, setLegalModal] = useState<LegalModal>(null);
   const year = new Date().getFullYear();
 
+  const scrollToLandingSection = (id: string) => {
+    if (window.location.pathname === '/') {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      navigate('/');
+      window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      }, 90);
+    }
+  };
+
   return (
     <footer className="mt-auto border-t border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-[#09090b] text-zinc-600 dark:text-zinc-400">
       <div
-        className={`max-w-[1280px] mx-auto px-6 lg:px-10 ${
-          compact ? 'py-10 space-y-8' : 'py-14 space-y-10'
+        className={`max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-10 ${
+          compact ? 'py-10 space-y-8' : 'py-16 space-y-12'
         }`}
       >
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12">
           {/* Brand */}
-          <div className="lg:col-span-5 space-y-3">
+          <div className="lg:col-span-4 space-y-3">
             <button
               type="button"
               onClick={() => navigate('/')}
@@ -61,8 +73,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
               <span>AigoBuild</span>
             </button>
             <p className="text-sm leading-relaxed max-w-sm text-zinc-500 dark:text-zinc-400">
-              An AI software-building workspace for planning architecture, generating real source
-              code, inspecting live previews, and refining applications visually.
+              An AI-powered platform for building websites, web applications, and digital products from natural-language instructions.
             </p>
           </div>
 
@@ -84,46 +95,91 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
               <li>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.location.pathname === '/') {
-                      document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
-                    } else {
-                      navigate('/');
-                      window.setTimeout(() => {
-                        document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' });
-                      }, 80);
-                    }
-                  }}
-                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
-                >
-                  Features
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
                   onClick={() => navigate('/templates')}
                   className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
                 >
-                  Templates
+                  Template Gallery
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => navigate('/projects')}
+                  onClick={() => navigate('/pricing')}
                   className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
                 >
-                  Projects
+                  Pricing
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToLandingSection('what-you-build')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  What You Can Build
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  My Studio
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Resources */}
-          <div className="lg:col-span-3 space-y-3">
+          {/* Features */}
+          <div className="lg:col-span-2 space-y-3">
             <h3 className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa] tracking-tight">
-              Resources
+              Features
+            </h3>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToLandingSection('features')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  Platform Capabilities
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToLandingSection('how-it-works')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  How It Works
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/doctor')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  App Doctor
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/deployments')}
+                  className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                >
+                  Deployments
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Documentation */}
+          <div className="lg:col-span-2 space-y-3">
+            <h3 className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa] tracking-tight">
+              Documentation
             </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
@@ -132,7 +188,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
                   onClick={() => navigate('/docs')}
                   className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
                 >
-                  Documentation
+                  Guides &amp; Reference
                 </button>
               </li>
               <li>
@@ -141,22 +197,22 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
                   onClick={() => navigate('/integrations')}
                   className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
                 >
-                  Connected Tools
+                  Integrations
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => setLegalModal('contact')}
+                  onClick={() => navigate('/testing')}
                   className="hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
                 >
-                  Help &amp; Support
+                  Testing &amp; Checks
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Legal & Contact */}
+          {/* Company */}
           <div className="lg:col-span-2 space-y-3">
             <h3 className="text-xs font-semibold text-[#09090b] dark:text-[#fafafa] tracking-tight">
               Company
@@ -193,8 +249,20 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
 
-        <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-zinc-500">
-          <p className="tabular-nums">&copy; {year} AigoBuild. All rights reserved.</p>
+        <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center gap-4">
+            <p className="tabular-nums">&copy; {year} AigoBuild. All rights reserved.</p>
+            <div className="flex items-center gap-2.5 opacity-80" aria-label="Supported platforms">
+              <ProviderLogo providerId="gemini" size={13} bare />
+              <ProviderLogo providerId="openai" size={13} bare />
+              <ProviderLogo providerId="anthropic" size={13} bare />
+              <ProviderLogo providerId="supabase" size={13} bare />
+              <ProviderLogo providerId="github" size={13} bare />
+              <ProviderLogo providerId="vercel" size={12} bare />
+              <ProviderLogo providerId="stripe" size={13} bare />
+              <ProviderLogo providerId="paystack" size={13} bare />
+            </div>
+          </div>
           <div className="flex items-center gap-4">
             <button
               type="button"

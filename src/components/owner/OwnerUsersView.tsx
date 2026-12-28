@@ -289,6 +289,7 @@ export function OwnerUsersView({ projects }: { projects: Project[] }) {
               <tr>
                 <th className="px-4 py-2.5 font-medium">Account</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
+                <th className="px-4 py-2.5 font-medium text-right">Health</th>
                 <th className="px-4 py-2.5 font-medium text-right">Workspaces</th>
                 <th className="px-4 py-2.5 font-medium text-right">Projects</th>
                 <th className="px-4 py-2.5 font-medium text-right">AI reqs</th>
@@ -299,13 +300,13 @@ export function OwnerUsersView({ projects }: { projects: Project[] }) {
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
               {loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-zinc-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-zinc-500">
                     Loading user directory…
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-zinc-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-zinc-500">
                     No accounts match your filters.
                   </td>
                 </tr>
@@ -338,13 +339,25 @@ export function OwnerUsersView({ projects }: { projects: Project[] }) {
                         </span>
                       ) : null}
                     </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      {typeof u.healthScore === 'number' ? (
+                        <div title={u.healthReasons?.length ? u.healthReasons.join(' · ') : 'Healthy baseline'}>
+                          <span className="font-medium">{u.healthScore}</span>
+                          <span className="block text-[10px] uppercase text-zinc-400">
+                            {(u.healthBand ?? 'healthy').replace('_', ' ')}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-zinc-400">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums">{u.workspaceCount}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums">{projectCountByOwner(u.uid)}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums">
                       <span>{u.aiRequests}</span>
                       {u.dailyAiLimit !== null && (
                         <span className="block text-[10px] text-zinc-400">
-                          {u.dailyAiRequestsUsed}/{u.dailyAiLimit} 24h
+                          {u.dailyAiRequestsUsed}/{u.dailyAiLimit} ({Math.round((u.dailyAiRequestsUsed / u.dailyAiLimit) * 100)}%)
                         </span>
                       )}
                     </td>

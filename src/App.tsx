@@ -9,7 +9,10 @@ import { StudioAuthGate } from './components/StudioAuthGate';
 import { AppProvider, useApp } from './context/AppContext';
 import { AccountPage } from './pages/AccountPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ApiBuilderPage } from './pages/ApiBuilderPage';
+import { AppDoctorPage } from './pages/AppDoctorPage';
 import { AuthPage } from './pages/AuthPage';
+import { AutomationsPage } from './pages/AutomationsPage';
 import { BillingPage } from './pages/BillingPage';
 import { CheckpointsPage } from './pages/CheckpointsPage';
 import { ConversationsPage } from './pages/ConversationsPage';
@@ -19,9 +22,13 @@ import { DeploymentsPage } from './pages/DeploymentsPage';
 import { DesignSystemsPage } from './pages/DesignSystemsPage';
 import { DocsPage } from './pages/DocsPage';
 import { EditorPage } from './pages/EditorPage';
+import { ImporterPage } from './pages/ImporterPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { LandingPage } from './pages/LandingPage';
+import { MobileBuilderPage } from './pages/MobileBuilderPage';
 import { OwnerPage } from './pages/OwnerPage';
+import { PerformancePage } from './pages/PerformancePage';
+import { PricingPage } from './pages/PricingPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -32,7 +39,7 @@ import { TestingPage } from './pages/TestingPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import type { RoutePath } from './types';
 
-const PUBLIC_PATHS = new Set<RoutePath>(['/', '/login', '/signup', '/templates', '/docs']);
+const PUBLIC_PATHS = new Set<RoutePath>(['/', '/login', '/signup', '/templates', '/docs', '/pricing']);
 
 const GATE_LABELS: Partial<Record<RoutePath, { title: string; desc: string }>> = {
   '/dashboard': {
@@ -75,6 +82,30 @@ const GATE_LABELS: Partial<Record<RoutePath, { title: string; desc: string }>> =
     title: 'Security Inspector',
     desc: 'Sign in to scan project files for exposed secrets, XSS, RLS flaws, and env hygiene.',
   },
+  '/doctor': {
+    title: 'App Doctor',
+    desc: 'Sign in to diagnose project issues and apply safe checkpoint-backed auto-fixes.',
+  },
+  '/importer': {
+    title: 'Website & ZIP Importer',
+    desc: 'Sign in to import existing websites, ZIP archives, or HTML files into editable projects.',
+  },
+  '/mobile': {
+    title: 'Mobile App Builder',
+    desc: 'Sign in to audit mobile readiness, preview device frames, and generate installable PWA assets.',
+  },
+  '/automations': {
+    title: 'Automation Builder',
+    desc: 'Sign in to configure event-driven workflows, validate webhooks, and inspect dry-run logs.',
+  },
+  '/api-builder': {
+    title: 'API Builder',
+    desc: 'Sign in to design REST endpoints and generate OpenAPI specs, Express routers, and fetch clients.',
+  },
+  '/performance': {
+    title: 'Performance Monitor',
+    desc: 'Sign in to audit bundle weight, render-blocking scripts, image loading, and DOM complexity.',
+  },
   '/integrations': {
     title: 'Integrations',
     desc: 'Sign in to connect verified providers including Gmail, Google Drive, GitHub, Figma, Supabase, and Vercel.',
@@ -97,7 +128,7 @@ const GATE_LABELS: Partial<Record<RoutePath, { title: string; desc: string }>> =
   },
   '/billing': {
     title: 'Billing',
-    desc: 'Sign in to view your workspace usage summary and connected provider billing details.',
+    desc: 'Sign in to manage your subscription plan, AI credits, invoices, and payment history.',
   },
   '/settings': {
     title: 'Settings',
@@ -153,6 +184,8 @@ function Router() {
       return <AnalyticsPage />;
     case '/team':
       return <TeamPage />;
+    case '/pricing':
+      return <PricingPage />;
     case '/billing':
       return <BillingPage />;
     case '/docs':
@@ -173,6 +206,18 @@ function Router() {
       return <TestingPage />;
     case '/security':
       return <SecurityPage />;
+    case '/doctor':
+      return <AppDoctorPage />;
+    case '/importer':
+      return <ImporterPage />;
+    case '/mobile':
+      return <MobileBuilderPage />;
+    case '/automations':
+      return <AutomationsPage />;
+    case '/api-builder':
+      return <ApiBuilderPage />;
+    case '/performance':
+      return <PerformancePage />;
     case '/settings':
       return <SettingsPage />;
     case '/account':

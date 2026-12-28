@@ -27,6 +27,7 @@ export type RoutePath =
   | '/deployments'
   | '/analytics'
   | '/team'
+  | '/pricing'
   | '/billing'
   | '/docs'
   | '/workspace'
@@ -37,6 +38,12 @@ export type RoutePath =
   | '/checkpoints'
   | '/testing'
   | '/security'
+  | '/doctor'
+  | '/importer'
+  | '/mobile'
+  | '/automations'
+  | '/api-builder'
+  | '/performance'
   | '/settings'
   | '/account'
   | '/owner';
@@ -149,6 +156,10 @@ export interface TemplateItem {
   imageUrl?: string;
   schematic: 'grid' | 'split' | 'columns' | 'editorial' | 'console' | 'catalog';
   files: TemplateFile[];
+  published?: boolean;
+  createdBy?: string;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface BuildCheckIssue {

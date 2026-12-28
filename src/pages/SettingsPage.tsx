@@ -150,6 +150,18 @@ export function SettingsPage() {
           </div>
           <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
             <div className="px-4 py-2.5 flex justify-between">
+              <span className="text-zinc-500">Command Palette</span>
+              <span className="font-mono">Ctrl / Cmd + K</span>
+            </div>
+            <div className="px-4 py-2.5 flex justify-between">
+              <span className="text-zinc-500">Slash Commands in composer</span>
+              <span className="font-mono">/</span>
+            </div>
+            <div className="px-4 py-2.5 flex justify-between">
+              <span className="text-zinc-500">Keyboard Shortcuts guide</span>
+              <span className="font-mono">?</span>
+            </div>
+            <div className="px-4 py-2.5 flex justify-between">
               <span className="text-zinc-500">Save active file</span>
               <span className="font-mono">Ctrl / Cmd + S</span>
             </div>

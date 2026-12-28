@@ -16,7 +16,10 @@ import {
 } from './ownerAuth.ts';
 import {
   buildRecommendations,
+  computeAiReliabilityMetrics,
   computePlatformReadiness,
+  computeQuotaSummary,
+  computeUserHealthScores,
   detectAnomalies,
   toCsv,
   type OwnerInsightsInput,
@@ -148,8 +151,26 @@ function getDirectoryUsers() {
   });
 }
 
+function getStoreFileSizeBytes(): number | null {
+  try {
+    const storeFile = path.resolve(__dirname, '..', 'data', 'aigobuild-store.json');
+    if (fs.existsSync(storeFile)) {
+      return fs.statSync(storeFile).size;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function buildInsightsInput(nowMs = Date.now()): OwnerInsightsInput {
   const store = readStore();
+  const workspaces = store.workspaces.map((w) => ({
+    id: w.id,
+    name: w.name,
+    usageCount: store.usageEvents.filter((e) => e.workspaceId === w.id).length,
+    deploymentCount: store.deployments.filter((d) => d.workspaceId === w.id).length,
+  }));
   return {
     nowMs,
     usageEvents: store.usageEvents,
@@ -172,6 +193,9 @@ function buildInsightsInput(nowMs = Date.now()): OwnerInsightsInput {
     supabaseMigrationReady: fs.existsSync(
       path.resolve(__dirname, '..', 'supabase', 'migrations', '20261226000000_owner_control_centre.sql')
     ),
+    storeBytes: getStoreFileSizeBytes(),
+    auditLogCount: store.ownerAuditLogs.length,
+    workspaces,
   };
 }
 
@@ -281,25 +305,22 @@ ownerRouter.get('/overview', (req: Request, res: Response) => {
     deployCounts.failed +
     filterByDateRange(store.securityEvents.filter((s) => s.severity !== 'info'), range, now).length;
 
-  let storeBytes: number | null = null;
-  try {
-    const storeFile = path.resolve(__dirname, '..', 'data', 'aigobuild-store.json');
-    if (fs.existsSync(storeFile)) {
-      storeBytes = fs.statSync(storeFile).size;
-    }
-  } catch {
-    storeBytes = null;
-  }
+  const storeBytes = getStoreFileSizeBytes();
 
   const aiConfigured = Boolean(
     process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
   );
 
   const insightsInput = buildInsightsInput(now);
+  const rangedUsage = filterByDateRange(store.usageEvents, range, now);
+  const userHealth = computeUserHealthScores(insightsInput);
   const insights = {
     readiness: computePlatformReadiness(insightsInput),
     anomalies: detectAnomalies(insightsInput),
     recommendations: buildRecommendations(insightsInput),
+    aiReliability: computeAiReliabilityMetrics(rangedUsage, now),
+    quotaSummary: computeQuotaSummary(insightsInput),
+    userHealthSummary: userHealth.summary,
   };
 
   res.json({
@@ -457,9 +478,22 @@ ownerRouter.get('/users', async (req: Request, res: Response) => {
     }
   });
 
+  const healthByUid = new Map(
+    computeUserHealthScores(buildInsightsInput()).rows.map((r) => [r.uid, r])
+  );
+  const enrichedUsers = users.map((u) => {
+    const h = healthByUid.get(u.uid);
+    return {
+      ...u,
+      healthScore: h?.score ?? 100,
+      healthBand: h?.band ?? ('healthy' as const),
+      healthReasons: h?.reasons ?? [],
+    };
+  });
+
   res.json({
-    users,
-    total: users.length,
+    users: enrichedUsers,
+    total: enrichedUsers.length,
     supabaseAdminConnected: Boolean(sb),
     supabaseUsersSynced,
     supabaseError,
@@ -785,14 +819,18 @@ ownerRouter.get('/workspaces', (_req: Request, res: Response) => {
 // =========================================================================
 ownerRouter.get('/ai-usage', (req: Request, res: Response) => {
   const range = parseRange(req);
+  const now = Date.now();
   const store = readStore();
-  const summary = summarizeAiUsage(store.usageEvents, range);
+  const summary = summarizeAiUsage(store.usageEvents, range, now);
+  const rangedEvents = filterByDateRange(store.usageEvents, range, now);
+  const reliability = computeAiReliabilityMetrics(rangedEvents, now);
   const userLookup = new Map(getDirectoryUsers().map((u) => [u.uid, u.email || u.displayName]));
   const wsLookup = new Map(store.workspaces.map((w) => [w.id, w.name]));
 
   res.json({
     range,
     ...summary,
+    reliability,
     byUser: summary.byUser.map((u) => ({
       ...u,
       label: userLookup.get(u.ownerUid) ?? u.ownerUid,
@@ -803,6 +841,26 @@ ownerRouter.get('/ai-usage', (req: Request, res: Response) => {
     })),
     costStatus: 'not_connected',
     costNote: 'Live model spend is not reported because no verified provider billing export is connected.',
+  });
+});
+
+// =========================================================================
+// 5B. ADVISOR / RECOMMENDATIONS & HEALTH SCORING
+// =========================================================================
+ownerRouter.get('/recommendations', (_req: Request, res: Response) => {
+  const now = Date.now();
+  const insightsInput = buildInsightsInput(now);
+  const userHealth = computeUserHealthScores(insightsInput);
+
+  res.json({
+    generatedAt: now,
+    readiness: computePlatformReadiness(insightsInput),
+    anomalies: detectAnomalies(insightsInput),
+    recommendations: buildRecommendations(insightsInput),
+    aiReliability: computeAiReliabilityMetrics(insightsInput.usageEvents, now),
+    quotaSummary: computeQuotaSummary(insightsInput),
+    userHealth: userHealth.rows,
+    userHealthSummary: userHealth.summary,
   });
 });
 
@@ -1473,6 +1531,29 @@ ownerRouter.get('/export/diagnostics', (req: Request, res: Response) => {
   const stamp = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="aigobuild-diagnostics-${stamp}.json"`);
+  res.send(JSON.stringify(report, null, 2));
+});
+
+ownerRouter.get('/export/readiness', (req: Request, res: Response) => {
+  const now = Date.now();
+  const insightsInput = buildInsightsInput(now);
+  const userHealth = computeUserHealthScores(insightsInput);
+  const report = {
+    generatedAt: new Date(now).toISOString(),
+    platform: 'AigoBuild',
+    readiness: computePlatformReadiness(insightsInput),
+    anomalies: detectAnomalies(insightsInput),
+    recommendations: buildRecommendations(insightsInput),
+    aiReliability: computeAiReliabilityMetrics(insightsInput.usageEvents, now),
+    quotaSummary: computeQuotaSummary(insightsInput),
+    userHealthSummary: userHealth.summary,
+    userHealth: userHealth.rows,
+  };
+
+  logExport(req, 'readiness', 'json', report.recommendations.length);
+  const stamp = new Date(now).toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="aigobuild-readiness-report-${stamp}.json"`);
   res.send(JSON.stringify(report, null, 2));
 });
 

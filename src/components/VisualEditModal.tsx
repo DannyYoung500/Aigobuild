@@ -17,13 +17,28 @@ export interface SelectedElementInfo {
   id: string;
   className: string;
   text: string;
+  isLeafText?: boolean;
+  src?: string;
+  alt?: string;
   rect: { x: number; y: number; width: number; height: number };
   styles: {
     color: string;
     backgroundColor: string;
     fontSize: string;
     fontFamily: string;
+    fontWeight?: string;
+    lineHeight?: string;
+    letterSpacing?: string;
+    textAlign?: string;
     padding: string;
+    margin?: string;
+    borderRadius?: string;
+    display?: string;
+    flexDirection?: string;
+    justifyContent?: string;
+    alignItems?: string;
+    gap?: string;
+    objectFit?: string;
   };
 }
 

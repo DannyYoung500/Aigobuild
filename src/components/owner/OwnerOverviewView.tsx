@@ -15,6 +15,12 @@ function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function fmtLatency(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
+}
+
 export function OwnerOverviewView({
   data,
   loading,
@@ -128,6 +134,88 @@ export function OwnerOverviewView({
         ))}
       </div>
 
+      {/* Executive Operational Pulse */}
+      {data.insights && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigateSection('recommendations')}
+            className="text-left rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs text-zinc-500">Readiness posture</span>
+              <span className="font-mono text-[10px] uppercase text-zinc-400">
+                {data.insights.readiness.grade}
+              </span>
+            </div>
+            <p className="font-display text-2xl font-semibold tabular-nums">
+              {data.insights.readiness.score}
+              <span className="text-xs font-normal text-zinc-400">/100</span>
+            </p>
+            <div className="h-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full bg-[#09090b] dark:bg-[#fafafa] transition-all duration-300"
+                style={{ width: `${Math.max(4, Math.min(100, data.insights.readiness.score))}%` }}
+              />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateSection('ai-usage')}
+            className="text-left rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors space-y-1.5"
+          >
+            <span className="text-xs text-zinc-500">AI reliability ({data.range.toUpperCase()})</span>
+            <p className="font-display text-2xl font-semibold tabular-nums">
+              {data.insights.aiReliability?.successRatePct !== null &&
+              data.insights.aiReliability?.successRatePct !== undefined
+                ? `${data.insights.aiReliability.successRatePct}%`
+                : '—'}
+            </p>
+            <p className="text-[11px] font-mono tabular-nums text-zinc-400">
+              p50 {fmtLatency(data.insights.aiReliability?.p50LatencyMs)} · p95 {fmtLatency(data.insights.aiReliability?.p95LatencyMs)}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateSection('users')}
+            className="text-left rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors space-y-1.5"
+          >
+            <span className="text-xs text-zinc-500">Quota pressure (24h)</span>
+            <p className="font-display text-2xl font-semibold tabular-nums">
+              {data.insights.quotaSummary
+                ? `${data.insights.quotaSummary.atLimitUsers + data.insights.quotaSummary.nearLimitUsers}`
+                : '0'}
+            </p>
+            <p className="text-[11px] font-mono tabular-nums text-zinc-400">
+              {data.insights.quotaSummary
+                ? `${data.insights.quotaSummary.atLimitUsers} at limit · ${data.insights.quotaSummary.nearLimitUsers} near · ${data.insights.quotaSummary.limitedUsers} capped`
+                : 'No rate-limited accounts'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateSection('recommendations')}
+            className="text-left rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors space-y-1.5"
+          >
+            <span className="text-xs text-zinc-500">Account health</span>
+            <p className="font-display text-2xl font-semibold tabular-nums">
+              {data.insights.userHealthSummary?.averageScore !== null &&
+              data.insights.userHealthSummary?.averageScore !== undefined
+                ? `${data.insights.userHealthSummary.averageScore}/100`
+                : '—'}
+            </p>
+            <p className="text-[11px] font-mono tabular-nums text-zinc-400">
+              {data.insights.userHealthSummary
+                ? `${data.insights.userHealthSummary.healthy} ok · ${data.insights.userHealthSummary.watch} watch · ${data.insights.userHealthSummary.atRisk} risk`
+                : 'No accounts yet'}
+            </p>
+          </button>
+        </div>
+      )}
+
       {/* Readiness, Anomalies & Recommendations */}
       {data.insights && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -215,9 +303,13 @@ export function OwnerOverviewView({
           <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 space-y-3">
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="text-sm font-semibold">Recommendations</h3>
-              <span className="text-[11px] font-mono text-zinc-500">
-                {data.insights.recommendations.length} open
-              </span>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('recommendations')}
+                className="text-[11px] font-medium text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] inline-flex items-center gap-1"
+              >
+                Open Advisor ({data.insights.recommendations.length}) <ArrowRight className="w-3 h-3" />
+              </button>
             </div>
             {data.insights.recommendations.length === 0 ? (
               <p className="py-8 text-xs text-zinc-500 text-center">All recommended checks are complete.</p>
@@ -228,7 +320,7 @@ export function OwnerOverviewView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium">{rec.title}</span>
                       <span className="font-mono text-[10px] uppercase text-zinc-400 shrink-0">
-                        {rec.priority}
+                        {rec.priority}{rec.category ? ` · ${rec.category}` : ''}
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-500 leading-snug">{rec.description}</p>

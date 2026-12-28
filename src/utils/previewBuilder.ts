@@ -112,14 +112,29 @@ const PREVIEW_ERROR_BRIDGE = `
         selector: buildSelector(t),
         id: t.id || '',
         className: typeof t.className === 'string' ? t.className.slice(0, 140) : '',
-        text: (t.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 160),
+        text: (t.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 160),
+        isLeafText: t.children.length === 0,
+        src: t.tagName.toLowerCase() === 'img' ? (t.getAttribute('src') || t.currentSrc || '') : '',
+        alt: t.tagName.toLowerCase() === 'img' ? (t.getAttribute('alt') || '') : '',
         rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
         styles: {
           color: cs.color,
           backgroundColor: cs.backgroundColor,
           fontSize: cs.fontSize,
           fontFamily: cs.fontFamily.slice(0, 60),
+          fontWeight: cs.fontWeight,
+          lineHeight: cs.lineHeight,
+          letterSpacing: cs.letterSpacing,
+          textAlign: cs.textAlign,
           padding: cs.padding,
+          margin: cs.margin,
+          borderRadius: cs.borderRadius,
+          display: cs.display,
+          flexDirection: cs.flexDirection,
+          justifyContent: cs.justifyContent,
+          alignItems: cs.alignItems,
+          gap: cs.gap,
+          objectFit: cs.objectFit,
         },
       },
     });
@@ -133,6 +148,41 @@ const PREVIEW_ERROR_BRIDGE = `
       if (!inspectEnabled && highlightEl) highlightEl.style.display = 'none';
       document.documentElement.style.cursor = inspectEnabled ? 'crosshair' : '';
       post({ kind: 'inspect-state', enabled: inspectEnabled });
+    } else if (msg.type === 'live-patch' && msg.selector) {
+      try {
+        var target = document.querySelector(msg.selector);
+        if (target) {
+          if (msg.styles && typeof msg.styles === 'object') {
+            var keys = ['color', 'backgroundColor', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'padding', 'margin', 'borderRadius', 'display', 'flexDirection', 'justifyContent', 'alignItems', 'gap', 'objectFit'];
+            for (var k = 0; k < keys.length; k++) {
+              var prop = keys[k];
+              if (typeof msg.styles[prop] === 'string' && msg.styles[prop].trim()) {
+                target.style.setProperty(
+                  prop.replace(/[A-Z]/g, function(ch) { return '-' + ch.toLowerCase(); }),
+                  msg.styles[prop].trim(),
+                  'important'
+                );
+              }
+            }
+          }
+          if (typeof msg.text === 'string' && target.children.length === 0) {
+            target.textContent = msg.text;
+          }
+          if (target.tagName.toLowerCase() === 'img') {
+            if (typeof msg.src === 'string' && msg.src.trim()) target.setAttribute('src', msg.src.trim());
+            if (typeof msg.alt === 'string') target.setAttribute('alt', msg.alt);
+          }
+          var nr = target.getBoundingClientRect();
+          var nh = ensureHighlight();
+          nh.style.display = 'block';
+          nh.style.left = nr.left + 'px';
+          nh.style.top = nr.top + 'px';
+          nh.style.width = nr.width + 'px';
+          nh.style.height = nr.height + 'px';
+        }
+      } catch (_) {}
+    } else if (msg.type === 'clear-highlight') {
+      if (highlightEl) highlightEl.style.display = 'none';
     } else if (msg.type === 'capture-request') {
       try {
         if (highlightEl) highlightEl.style.display = 'none';

@@ -3,12 +3,9 @@ import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
-  Figma,
   FileText,
-  GitBranch,
   History,
   Loader2,
-  Rocket,
   RotateCcw,
   Save,
   Search,
@@ -16,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../services/apiClient';
+import { ProviderLogo } from './ProviderLogo';
 import {
   connectGoogleWorkspace,
   getGoogleWorkspaceToken,
@@ -347,7 +345,7 @@ export function FigmaImportModal({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-semibold flex items-center gap-2">
-              <Figma className="w-4 h-4" />
+              <ProviderLogo providerId="figma" size={18} bare />
               Import Figma Reference
             </h3>
             <p className="text-xs text-zinc-500 mt-0.5">
@@ -543,7 +541,7 @@ export function SyncDeployModal({
               tab === 'github' ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]' : 'text-zinc-500'
             }`}
           >
-            <GitBranch className="w-3.5 h-3.5" />
+            <ProviderLogo providerId="github" size={13} bare />
             GitHub
           </button>
           <button
@@ -557,7 +555,7 @@ export function SyncDeployModal({
               tab === 'vercel' ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]' : 'text-zinc-500'
             }`}
           >
-            <Rocket className="w-3.5 h-3.5" />
+            <ProviderLogo providerId="vercel" size={12} bare />
             Vercel
           </button>
         </div>

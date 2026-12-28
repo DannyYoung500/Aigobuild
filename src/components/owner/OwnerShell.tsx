@@ -9,6 +9,8 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  LayoutTemplate,
+  Lightbulb,
   LogOut,
   Menu,
   Plug,
@@ -41,9 +43,11 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Platform',
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'recommendations', label: 'Advisor', icon: Lightbulb },
       { id: 'users', label: 'Users', icon: Users },
       { id: 'workspaces', label: 'Workspaces', icon: Building2 },
       { id: 'projects', label: 'Projects', icon: FolderKanban },
+      { id: 'templates', label: 'Templates', icon: LayoutTemplate },
     ],
   },
   {
@@ -110,8 +114,8 @@ export function OwnerShell({
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
@@ -122,11 +126,13 @@ export function OwnerShell({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && drawerOpen) {
+        setDrawerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [drawerOpen]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -152,23 +158,12 @@ export function OwnerShell({
       <div className="h-14 px-4 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800/80">
         <button
           type="button"
-          onClick={() => {
-            setDrawerOpen(false);
-            onSelectSection('overview');
-          }}
+          onClick={() => onSelectSection('overview')}
           className="inline-flex items-center gap-2.5 font-display text-[14px] font-semibold tracking-tight whitespace-nowrap shrink-0"
         >
           <BrandMark size={18} />
           <span>AigoBuild</span>
           <span className="text-[11px] font-normal text-zinc-500">· Owner</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(false)}
-          aria-label="Close owner navigation"
-          className="lg:hidden p-1.5 rounded-lg text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]"
-        >
-          <X className="w-4 h-4" />
         </button>
       </div>
 
@@ -186,8 +181,8 @@ export function OwnerShell({
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    setDrawerOpen(false);
                     onSelectSection(item.id);
+                    setDrawerOpen(false);
                   }}
                   aria-current={active ? 'page' : undefined}
                   className={`w-full h-9 px-2.5 rounded-lg inline-flex items-center gap-2.5 text-[13px] transition-colors whitespace-nowrap ${
@@ -208,10 +203,7 @@ export function OwnerShell({
       <div className="p-3 border-t border-zinc-200 dark:border-zinc-800/80 space-y-2">
         <button
           type="button"
-          onClick={() => {
-            setDrawerOpen(false);
-            onExitToStudio();
-          }}
+          onClick={() => onExitToStudio()}
           className="w-full h-8 px-2.5 rounded-lg inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors whitespace-nowrap"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -253,16 +245,28 @@ export function OwnerShell({
         {sidebarBody}
       </aside>
 
-      {/* Mobile drawer */}
+      {/* Mobile slide-in drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <button
-            type="button"
-            aria-label="Close overlay"
+        <div
+          data-mobile-drawer
+          role="dialog"
+          aria-modal="true"
+          aria-label="Owner navigation menu"
+          className="fixed inset-0 z-[60] lg:hidden flex"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-[2px] aigo-fade-in"
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
           />
-          <aside className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-[#0d0d10] border-r border-zinc-200 dark:border-zinc-800 z-10">
+          <aside className="relative z-10 w-[264px] max-w-[82vw] h-full bg-white dark:bg-[#0d0d10] border-r border-zinc-200 dark:border-zinc-800/80 shadow-2xl aigo-drawer-in flex flex-col">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close navigation menu"
+              className="absolute right-3 top-3 z-20 h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            >
+              <X className="w-4 h-4" />
+            </button>
             {sidebarBody}
           </aside>
         </div>
@@ -271,12 +275,12 @@ export function OwnerShell({
       {/* Main content area */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 px-4 sm:px-6 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              aria-label="Open owner navigation"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900 shrink-0"
+              aria-label="Open navigation menu"
+              className="lg:hidden h-9 w-9 -ml-1.5 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900 shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -476,6 +480,8 @@ export function OwnerShell({
             </div>
           </div>
         </header>
+
+
 
         {announcement?.enabled && announcement.message.trim() && (
           <div className="px-4 sm:px-6 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-[#121215] text-xs flex flex-wrap items-center justify-between gap-2">

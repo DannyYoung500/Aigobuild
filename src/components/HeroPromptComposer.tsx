@@ -10,6 +10,7 @@ import {
 import {
   AlertCircle,
   ArrowUp,
+  BookOpen,
   Check,
   ChevronDown,
   FileText,
@@ -33,7 +34,14 @@ import {
   type PromptCategorySuggestion,
   type TypewriterState,
 } from '../utils/heroPrompts';
+import {
+  applySlashCommand,
+  extractSlashQuery,
+  filterSlashCommands,
+  type SlashCommand,
+} from '../utils/slashCommands';
 import { validatePrompt } from '../utils/validation';
+import { PromptLibraryModal } from './PromptLibraryModal';
 
 interface SpeechRecognitionResultItem {
   transcript: string;
@@ -149,6 +157,9 @@ export function HeroPromptComposer({
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const [listening, setListening] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -357,7 +368,42 @@ export function HeroPromptComposer({
     void triggerSubmit();
   };
 
+  const slashQuery = !slashDismissed ? extractSlashQuery(prompt) : null;
+  const slashMatches = slashQuery !== null ? filterSlashCommands(slashQuery) : [];
+  const slashOpen = slashQuery !== null && slashMatches.length > 0 && isFocused;
+
+  const chooseSlashCommand = (cmd: SlashCommand) => {
+    setPrompt((prev) => applySlashCommand(prev, cmd));
+    if (cmd.mode) setMode(cmd.mode);
+    setSlashDismissed(true);
+    setSlashIndex(0);
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        const picked = slashMatches[slashIndex] ?? slashMatches[0];
+        if (picked) chooseSlashCommand(picked);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void triggerSubmit();
@@ -387,10 +433,11 @@ export function HeroPromptComposer({
     <div className={`w-full ${adaptive ? 'max-w-[780px] mx-auto' : 'max-w-[760px] mx-auto'} space-y-4`}>
       {headerSlot && <div className="flex items-center justify-center">{headerSlot}</div>}
 
-      <form
-        onSubmit={handleFormSubmit}
-        className={`relative rounded-[26px] border backdrop-blur-xl transition-all duration-200 ${surfaceClass}`}
-      >
+      <div className="relative z-30">
+        <form
+          onSubmit={handleFormSubmit}
+          className={`relative rounded-[26px] border backdrop-blur-xl transition-all duration-200 ${surfaceClass}`}
+        >
         {/* Hidden real file inputs */}
         <input
           ref={generalInputRef}
@@ -499,10 +546,12 @@ export function HeroPromptComposer({
             value={prompt}
             onChange={(e) => {
               setPrompt(e.target.value);
+              setSlashDismissed(false);
+              setSlashIndex(0);
               if (error) setError(null);
             }}
             onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
+            onBlur={() => window.setTimeout(() => setIsFocused(false), 120)}
             onKeyDown={handleKeyDown}
             disabled={submitting}
             rows={2}
@@ -667,6 +716,17 @@ export function HeroPromptComposer({
               )}
             </div>
 
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setLibraryOpen(true)}
+              aria-label="Open prompt library"
+              className={`h-8 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap ${iconBtnClass}`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Prompts</span>
+            </button>
+
             {(prompt.length > 0 || attachments.length > 0) && (
               <button
                 type="button"
@@ -721,7 +781,51 @@ export function HeroPromptComposer({
             </button>
           </div>
         </div>
-      </form>
+
+        </form>
+
+        {slashOpen && (
+          <div
+            role="listbox"
+            aria-label="Slash commands"
+            className={`absolute left-0 right-0 sm:right-auto sm:w-80 top-full mt-2 z-50 rounded-2xl border p-1.5 max-h-64 overflow-y-auto aigo-pop-in ${menuClass}`}
+          >
+            <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+              Slash commands
+            </p>
+            {slashMatches.map((cmd, idx) => (
+              <button
+                key={cmd.command}
+                type="button"
+                role="option"
+                aria-selected={idx === slashIndex}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  chooseSlashCommand(cmd);
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-xl flex items-start justify-between gap-2 transition-colors ${
+                  idx === slashIndex
+                    ? 'bg-zinc-200/80 dark:bg-white/[0.1]'
+                    : 'hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold">{cmd.command}</span>
+                    <span className="text-[11px] text-zinc-500 truncate">{cmd.label}</span>
+                  </div>
+                  <p className="text-[10px] text-zinc-500 truncate mt-0.5">{cmd.description}</p>
+                </div>
+                {cmd.mode && (
+                  <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-500 shrink-0">
+                    {cmd.mode}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Suggestion Chips + Subtle Keyboard Hint */}
       <div className="space-y-2.5">
@@ -746,9 +850,19 @@ export function HeroPromptComposer({
           ))}
         </div>
         <p className="text-[11px] text-zinc-500 text-center">
-          Enter to launch in {mode === 'plan' ? 'Plan' : 'Build'} mode · Shift + Enter for newline
+          Type <kbd className="font-mono text-[10px] px-1 py-0.5 rounded border border-zinc-300 dark:border-zinc-800">/</kbd> for commands · Enter to launch in {mode === 'plan' ? 'Plan' : 'Build'} mode
         </p>
       </div>
+
+      <PromptLibraryModal
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        onSelectPrompt={({ prompt: nextPrompt, mode: nextMode }) => {
+          setPrompt(nextPrompt);
+          setMode(nextMode);
+          window.requestAnimationFrame(() => textareaRef.current?.focus());
+        }}
+      />
     </div>
   );
 }

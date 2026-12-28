@@ -9,9 +9,11 @@ import { OwnerHealthView } from '../components/owner/OwnerHealthView';
 import { OwnerIntegrationsView } from '../components/owner/OwnerIntegrationsView';
 import { OwnerOverviewView } from '../components/owner/OwnerOverviewView';
 import { OwnerProjectsView } from '../components/owner/OwnerProjectsView';
+import { OwnerRecommendationsView } from '../components/owner/OwnerRecommendationsView';
 import { OwnerSecurityView } from '../components/owner/OwnerSecurityView';
 import { OwnerSettingsView } from '../components/owner/OwnerSettingsView';
 import { OwnerShell } from '../components/owner/OwnerShell';
+import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
 import { OwnerUsersView } from '../components/owner/OwnerUsersView';
 import { OwnerWorkspacesView } from '../components/owner/OwnerWorkspacesView';
 import { useApp } from '../context/AppContext';
@@ -226,6 +228,12 @@ export function OwnerPage() {
           onNavigateSection={setSection}
         />
       )}
+      {section === 'recommendations' && (
+        <OwnerRecommendationsView
+          ownerEmail={user?.email ?? ''}
+          onNavigateSection={setSection}
+        />
+      )}
       {section === 'users' && <OwnerUsersView projects={projects} />}
       {section === 'workspaces' && <OwnerWorkspacesView />}
       {section === 'projects' && (
@@ -236,13 +244,14 @@ export function OwnerPage() {
           onRefresh={() => void loadProjects()}
         />
       )}
+      {section === 'templates' && <OwnerTemplatesView />}
       {section === 'ai-usage' && <OwnerAiUsageView dateRange={dateRange} />}
       {section === 'deployments' && <OwnerDeploymentsView />}
       {section === 'integrations' && <OwnerIntegrationsView />}
       {section === 'billing' && <OwnerBillingView />}
       {section === 'security' && <OwnerSecurityView />}
       {section === 'audit-logs' && <OwnerAuditLogsView />}
-      {section === 'health' && <OwnerHealthView />}
+      {section === 'health' && <OwnerHealthView onNavigateSection={setSection} />}
       {section === 'settings' && (
         <OwnerSettingsView
           onSettingsUpdated={() => {

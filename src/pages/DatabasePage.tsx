@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
+  CheckCircle2,
   Copy,
-  Database,
   KeyRound,
   Link2,
   Plus,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Table2,
   Trash2,
   Pencil,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
+import { ProviderLogo } from '../components/ProviderLogo';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 
@@ -455,8 +457,9 @@ export function DatabasePage() {
           {/* Status bar */}
           <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center shrink-0">
-                <Database className="w-4.5 h-4.5 text-zinc-600 dark:text-zinc-300" />
+              <div className="flex items-center -space-x-2 shrink-0">
+                <ProviderLogo providerId="supabase" size={40} />
+                <ProviderLogo providerId="postgresql" size={40} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -491,29 +494,85 @@ export function DatabasePage() {
           </div>
 
           {notConnected ? (
-            <div className="border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-[#111113] rounded-2xl p-8 sm:p-10 text-center space-y-4">
-              <div className="w-11 h-11 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-center mx-auto">
-                <Database className="w-5 h-5 text-zinc-500" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h2 className="font-display text-base font-semibold">No database connected yet</h2>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  Connect your Supabase project URL and API key in the Integration Directory to inspect live tables, browse and edit rows, create schemas, and generate RLS policies.
+            <div className="space-y-4">
+              <div className="border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-[#111113] rounded-2xl p-8 sm:p-10 text-center space-y-4">
+                <div className="w-11 h-11 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-center mx-auto">
+                  <ProviderLogo providerId="supabase" size={24} bare />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h2 className="font-display text-base font-semibold">No database connected yet</h2>
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    Connect your Supabase project URL and API key in the Integration Directory to inspect live tables, browse and edit rows, create schemas, and generate RLS policies.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-3 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/integrations')}
+                    className="h-10 px-5 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5"
+                  >
+                    Open Integration Directory
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/deployments')}
+                    className="h-10 px-4 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors inline-flex items-center gap-1.5"
+                  >
+                    View Launch Checklist
+                  </button>
+                </div>
+                <p className="text-[11px] text-zinc-500 font-mono pt-2">
+                  Credentials are verified against Supabase before saving and encrypted at rest.
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-3 flex-wrap pt-1">
-                <button
-                  type="button"
-                  onClick={() => navigate('/integrations')}
-                  className="h-10 px-5 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5"
-                >
-                  Open Integration Directory
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+
+              <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="space-y-0.5">
+                    <h3 className="text-sm font-semibold">Supabase launch readiness</h3>
+                    <p className="text-xs text-zinc-500">
+                      Follow these four steps when you are ready to switch from temporary storage to Supabase PostgreSQL.
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 text-zinc-500">
+                    0 / 4 completed
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    {
+                      step: '01',
+                      title: 'Connect URL & key',
+                      desc: 'Add your Supabase Project URL and anon key in Integrations.',
+                    },
+                    {
+                      step: '02',
+                      title: 'Inspect & build schema',
+                      desc: 'Review existing tables or generate RLS-enabled DDL SQL.',
+                    },
+                    {
+                      step: '03',
+                      title: 'Enable Row Level Security',
+                      desc: 'Restrict every public table so users only access their own rows.',
+                    },
+                    {
+                      step: '04',
+                      title: 'Sync Deploy env vars',
+                      desc: 'Match environment keys and region inside Deployments before launch.',
+                    },
+                  ].map((s) => (
+                    <div
+                      key={s.step}
+                      className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#0d0d10] p-4 space-y-1.5"
+                    >
+                      <span className="font-mono text-[10px] text-zinc-500">{s.step}</span>
+                      <p className="text-xs font-semibold">{s.title}</p>
+                      <p className="text-[11px] text-zinc-500 leading-relaxed">{s.desc}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <p className="text-[11px] text-zinc-500 font-mono pt-2">
-                Credentials are verified against Supabase before saving and encrypted at rest.
-              </p>
             </div>
           ) : schemaError ? (
             <div className="border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 rounded-xl p-4 flex items-start gap-3">
@@ -1047,6 +1106,27 @@ export function DatabasePage() {
                     <pre className="p-4 text-xs font-mono overflow-x-auto leading-relaxed">
                       {rlsLoading ? 'Generating safe policy template…' : rlsSql}
                     </pre>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#0d0d10] p-4 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-zinc-500" />
+                      <h4 className="text-xs font-semibold">RLS Launch Checklist</h4>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-zinc-500" />
+                        <span>Confirm Row Level Security is enabled on every table in the <code className="font-mono text-[11px]">public</code> schema.</span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-zinc-500" />
+                        <span>Avoid permissive <code className="font-mono text-[11px]">USING (true)</code> policies for write or private-data operations.</span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-zinc-500" />
+                        <span>Keep <code className="font-mono text-[11px]">service_role</code> keys strictly server-side; never expose them in client bundles.</span>
+                      </li>
+                    </ul>
                   </div>
                 </div>
               )}

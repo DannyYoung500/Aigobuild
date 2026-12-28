@@ -1,16 +1,239 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, Code2, Eye, Layers, Monitor, Smartphone, Sparkles, Tablet, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Code2,
+  Database,
+  Eye,
+  FolderKanban,
+  LayoutGrid,
+  MonitorSmartphone,
+  Rocket,
+  SlidersHorizontal,
+  Sparkles,
+  Stethoscope,
+  X,
+  Menu,
+} from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { HeroPromptComposer } from '../components/HeroPromptComposer';
+import {
+  InteractiveWorkflowSection,
+  LandingFaqSection,
+} from '../components/LandingInteractiveSections';
+import { ScrollReveal } from '../components/ScrollReveal';
 import { SiteFooter } from '../components/SiteFooter';
+import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
 import { useApp } from '../context/AppContext';
-import type { AiMode, PromptAttachment, TemplateItem } from '../types';
-import { encodeFileId } from '../utils/fileParser';
-import { buildPreviewDocument } from '../utils/previewBuilder';
-import { TEMPLATES } from '../utils/templates';
+import { listPublishedTemplates } from '../services/templatesService';
+import type { AiMode, PromptAttachment, RoutePath, TemplateItem } from '../types';
 
-const HERO_IMAGE = '/src/assets/images/hero_studio_monochrome_1798229343318.jpg';
+const HERO_MONOLITH_IMAGE = '/src/assets/images/landing_hero_monolith_1798392391317.jpg';
+const STUDIO_SHOWCASE_IMAGE = '/src/assets/images/hero_studio_monochrome_1798229343318.jpg';
+
+const BUILD_CATEGORIES = [
+  {
+    title: 'Professional websites',
+    description: 'Editorial marketing sites, product launches, portfolios, and company homepages built with clean responsive layouts.',
+    image: '/src/assets/images/build_websites_mono_1798392391236.jpg',
+    alt: 'Layered monochrome architectural plates representing professional websites',
+  },
+  {
+    title: 'Web applications',
+    description: 'Interactive client-side and full-stack interfaces with multi-file structure, real code editing, and live previews.',
+    image: '/src/assets/images/build_webapps_mono_1798392393060.jpg',
+    alt: 'Modular anodized graphite blocks representing web applications',
+  },
+  {
+    title: 'Business management systems',
+    description: 'Internal workflows, operational trackers, client records, and structured administrative consoles tailored to your team.',
+    image: '/src/assets/images/build_business_mono_1798392392048.jpg',
+    alt: 'Stacked matte graphite plates representing business management systems',
+  },
+  {
+    title: 'Analytics dashboards',
+    description: 'Clear reporting views, structured KPI tables, interactive filters, and tabular data displays built for fast decisions.',
+    image: '/src/assets/images/template_analytics_mono_1798229342857.jpg',
+    alt: 'Brushed monochrome architectural fins representing analytics dashboards',
+  },
+  {
+    title: 'Customer portals',
+    description: 'Dedicated self-service spaces for accounts, documentation, project visibility, and authenticated client workflows.',
+    image: '/src/assets/images/build_portals_mono_1798392392623.jpg',
+    alt: 'Concentric brushed silver and smoked glass arches representing customer portals',
+  },
+  {
+    title: 'SaaS platforms',
+    description: 'Multi-page software foundations with workspace navigation, onboarding flows, settings panels, and clean pricing pages.',
+    image: '/src/assets/images/template_saas_mono_1798229344716.jpg',
+    alt: 'Minimalist monochrome software architecture visual representing SaaS platforms',
+  },
+  {
+    title: 'Online stores',
+    description: 'Product catalogues, collection browsing, detailed item views, and responsive storefront layouts designed for clarity.',
+    image: '/src/assets/images/template_commerce_mono_1798229343221.jpg',
+    alt: 'Refined monochrome retail visual representing online stores',
+  },
+  {
+    title: 'Productivity tools',
+    description: 'Focused planners, content workspaces, calculators, note systems, and daily utilities that run cleanly in the browser.',
+    image: '/src/assets/images/build_productivity_mono_1798392393637.jpg',
+    alt: 'Aligned matte black ceramic blocks and titanium sliders representing productivity tools',
+  },
+] as const;
+
+const PLATFORM_FEATURES = [
+  {
+    icon: Sparkles,
+    title: 'AI-powered application generation',
+    body: 'Move from a written brief to a structured, multi-file application with Plan mode for clarifying architecture and Build mode for generating complete files.',
+    availability: 'Available now',
+  },
+  {
+    icon: Code2,
+    title: 'Intelligent code generation and editing',
+    body: 'Inspect generated source files directly, review diffs before applying changes, and edit HTML, CSS, JavaScript, and SQL inside the built-in editor.',
+    availability: 'Available now',
+  },
+  {
+    icon: SlidersHorizontal,
+    title: 'Visual design and editing tools',
+    body: 'Select elements directly inside the live preview to refine copy, colours, typography, and layout, or capture and annotate screenshots for targeted AI updates.',
+    availability: 'Available now',
+  },
+  {
+    icon: Eye,
+    title: 'Live application previews',
+    body: 'Run generated projects immediately inside a sandboxed preview pane with runtime error capture and quick prompts to refine what you see.',
+    availability: 'Available now',
+  },
+  {
+    icon: MonitorSmartphone,
+    title: 'Responsive design capabilities',
+    body: 'Switch seamlessly between desktop, tablet, and mobile viewports to confirm layout integrity and touch ergonomics before launch.',
+    availability: 'Available now',
+  },
+  {
+    icon: FolderKanban,
+    title: 'Project and file management',
+    body: 'Organise project files, save recovery checkpoints, restore earlier versions, rename or duplicate apps, and export runnable ZIP archives.',
+    availability: 'Available now',
+  },
+  {
+    icon: Stethoscope,
+    title: 'Application testing and debugging',
+    body: 'Scan projects with App Doctor and Preview Testing to identify broken references, mobile issues, accessibility gaps, and runtime errors with checkpoint-backed fixes.',
+    availability: 'Available now',
+  },
+  {
+    icon: Database,
+    title: 'Database integration',
+    body: 'Inspect live Supabase PostgreSQL tables, manage rows, generate validated table SQL, and apply Row Level Security guidance once connected.',
+    availability: 'Connect Supabase',
+  },
+  {
+    icon: Rocket,
+    title: 'Deployment management',
+    body: 'Review production readiness checklists, sync repositories to GitHub, deploy previews or production builds via Vercel, and inspect filtered build logs.',
+    availability: 'Connect Vercel or GitHub',
+  },
+] as const;
+
+const AUDIENCE_SEGMENTS = [
+  {
+    label: 'Entrepreneurs',
+    headline: 'Validate products before raising or hiring.',
+    body: 'Turn an idea into a working prototype, landing page, or customer-facing application in a fraction of the usual engineering cycle.',
+  },
+  {
+    label: 'Creators',
+    headline: 'Publish interactive websites without friction.',
+    body: 'Build portfolios, showcases, digital storefronts, and custom tools while retaining full control over typography, layout, and branding.',
+  },
+  {
+    label: 'Businesses',
+    headline: 'Replace scattered spreadsheets with focused software.',
+    body: 'Create internal management systems, reporting dashboards, and client portals shaped around your exact workflows.',
+  },
+  {
+    label: 'Developers',
+    headline: 'Accelerate boilerplate while inspecting every file.',
+    body: 'Work with real, readable source code, diff reviews, checkpoints, GitHub sync, and automated diagnostic checks inside one workspace.',
+  },
+  {
+    label: 'Independent Builders',
+    headline: 'Go from concept to deployment on your own schedule.',
+    body: 'Whether you are building your first web app or refining a production tool, AigoBuild adapts from a clean Simple view to full code controls.',
+  },
+] as const;
+
+const SHOWCASE_PANELS: Array<{
+  eyebrow: string;
+  title: string;
+  description: string;
+  route: RoutePath;
+  actionLabel: string;
+}> = [
+  {
+    eyebrow: 'Workspace',
+    title: 'Plan, build, and preview side by side',
+    description: 'Draft requirements in Plan mode, generate complete source files in Build mode, and switch between Simple and Full workspace layouts.',
+    route: '/workspace',
+    actionLabel: 'Open workspace',
+  },
+  {
+    eyebrow: 'Quality Assurance',
+    title: 'Diagnose and fix issues before launch',
+    description: 'Run static and sandboxed runtime checks across mobile responsiveness, links, accessibility, and code security with one-tap rollback checkpoints.',
+    route: '/doctor',
+    actionLabel: 'Explore App Doctor',
+  },
+  {
+    eyebrow: 'Publishing',
+    title: 'Prepare projects for production',
+    description: 'Review launch readiness across build integrity, security checks, Supabase setup, and Vercel or GitHub deployment connections.',
+    route: '/deployments',
+    actionLabel: 'View deployments',
+  },
+];
+
+function MonochromeMedia({
+  src,
+  alt,
+  fallbackTitle,
+  className = '',
+}: {
+  src: string;
+  alt: string;
+  fallbackTitle: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div
+        className={`w-full h-full bg-gradient-to-br from-zinc-900 via-[#111113] to-black flex flex-col items-center justify-center p-6 text-center ${className}`}
+      >
+        <div className="w-8 h-8 rounded-lg border border-zinc-800 bg-zinc-950/80 mb-3 flex items-center justify-center">
+          <LayoutGrid className="w-4 h-4 text-zinc-500" />
+        </div>
+        <span className="text-xs font-medium text-zinc-400">{fallbackTitle}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={`w-full h-full object-cover ${className}`}
+    />
+  );
+}
 
 function deriveProjectName(prompt: string): string {
   const cleaned = prompt
@@ -24,25 +247,26 @@ function deriveProjectName(prompt: string): string {
 
 export function LandingPage() {
   const { navigate, user, createNewProject, createFromTemplate } = useApp();
-  const [heroFailed, setHeroFailed] = useState(false);
   const [heroSubmitting, setHeroSubmitting] = useState(false);
   const [heroError, setHeroError] = useState<string | null>(null);
+  const [publishedTemplates, setPublishedTemplates] = useState<TemplateItem[]>([]);
   const [previewTpl, setPreviewTpl] = useState<TemplateItem | null>(null);
-  const [previewVp, setPreviewVp] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [forkingId, setForkingId] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const featured = TEMPLATES.slice(0, 3);
-  const previewHtml = useMemo(() => {
-    if (!previewTpl) return '';
-    return buildPreviewDocument(
-      previewTpl.files.map((f) => ({
-        id: encodeFileId(f.path),
-        path: f.path,
-        language: f.path.endsWith('.css') ? 'css' : f.path.endsWith('.js') ? 'javascript' : 'html',
-        content: f.content,
-        updatedAt: Date.now(),
-      }))
-    ).html;
-  }, [previewTpl]);
+  useEffect(() => {
+    let active = true;
+    void listPublishedTemplates()
+      .then((res) => {
+        if (active) setPublishedTemplates(res.templates.slice(0, 3));
+      })
+      .catch(() => {
+        if (active) setPublishedTemplates([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleHeroSubmit = async (payload: {
     prompt: string;
@@ -71,25 +295,39 @@ export function LandingPage() {
     }
   };
 
-  const handleUseTemplate = async (templateId: string) => {
-    const found = TEMPLATES.find((t) => t.id === templateId);
-    if (!found) return;
-    const project = await createFromTemplate(found);
-    navigate('/workspace', { projectId: project.id });
+  const handleUseTemplate = async (tpl: TemplateItem) => {
+    setForkingId(tpl.id);
+    try {
+      const project = await createFromTemplate(tpl);
+      setPreviewTpl(null);
+      navigate('/workspace', { projectId: project.id });
+    } finally {
+      setForkingId(null);
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#fafafa] flex flex-col">
-      {/* Strict 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 h-16 px-6 lg:px-10 border-b border-zinc-800/80 bg-[#09090b]/90 backdrop-blur-md flex items-center justify-between gap-8">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2.5 font-display text-base font-semibold tracking-tight whitespace-nowrap shrink-0"
-        >
-          <BrandMark size={19} />
-          <span>AigoBuild</span>
-        </button>
+      {/* Clean 3-zone Top Bar with Mobile Menu Drawer (no app list) */}
+      <header className="sticky top-0 z-40 h-16 px-4 sm:px-6 lg:px-10 border-b border-zinc-800/80 bg-[#09090b]/90 backdrop-blur-md flex items-center justify-between gap-4 sm:gap-8">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="md:hidden h-9 w-9 -ml-1.5 rounded-lg inline-flex items-center justify-center text-zinc-400 hover:text-[#fafafa] hover:bg-zinc-900 transition-colors"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2.5 font-display text-base font-semibold tracking-tight whitespace-nowrap shrink-0"
+          >
+            <BrandMark size={19} />
+            <span>AigoBuild</span>
+          </button>
+        </div>
 
         <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7 text-sm text-zinc-400">
           <button
@@ -97,7 +335,7 @@ export function LandingPage() {
             onClick={() => navigate('/dashboard')}
             className="hover:text-[#fafafa] transition-colors whitespace-nowrap shrink-0"
           >
-            Dashboard
+            Home
           </button>
           <button
             type="button"
@@ -108,17 +346,10 @@ export function LandingPage() {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/projects')}
-            className="hover:text-[#fafafa] transition-colors whitespace-nowrap shrink-0"
-          >
-            Projects
-          </button>
-          <button
-            type="button"
             onClick={() => navigate('/templates')}
             className="hover:text-[#fafafa] transition-colors whitespace-nowrap shrink-0"
           >
-            Templates
+            Gallery
           </button>
         </nav>
 
@@ -133,23 +364,89 @@ export function LandingPage() {
         </div>
       </header>
 
-      {/* Hero Section — Centered Compact AI Prompt Composer */}
-      <section className="relative px-5 sm:px-8 lg:px-10 pt-16 pb-16 lg:pt-24 lg:pb-24 max-w-[1200px] mx-auto w-full overflow-x-clip">
+      {mobileMenuOpen && (
+        <div
+          data-mobile-drawer
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className="fixed inset-0 z-50 md:hidden flex"
+        >
+          <div
+            className="fixed inset-0 bg-black/75 backdrop-blur-[2px] aigo-fade-in"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 w-[264px] max-w-[82vw] h-full bg-[#0d0d10] border-r border-zinc-800 p-4 flex flex-col gap-5 aigo-drawer-in">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
+              <span className="inline-flex items-center gap-2.5 font-display text-sm font-semibold">
+                <BrandMark size={18} />
+                AigoBuild
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-400 hover:bg-zinc-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <nav aria-label="Mobile menu" className="flex flex-col gap-1 text-sm">
+              {(
+                [
+                  { label: 'Home', path: '/dashboard' },
+                  { label: 'Workspace', path: '/workspace' },
+                  { label: 'Gallery', path: '/templates' },
+                  { label: 'Documentation', path: '/docs' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate(item.path);
+                  }}
+                  className="h-10 px-3 rounded-lg text-left text-zinc-300 hover:text-[#fafafa] hover:bg-zinc-900 transition-colors"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+            <div className="mt-auto pt-3 border-t border-zinc-800/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate(user ? '/dashboard' : '/login');
+                }}
+                className="w-full h-10 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-semibold"
+              >
+                {user ? 'Open studio' : 'Sign in'}
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Hero Section — Oversized Editorial Typography + Protected AI Prompt Composer + 3D Monolith */}
+      <section className="relative px-5 sm:px-8 lg:px-10 pt-16 pb-20 lg:pt-24 lg:pb-28 max-w-[1280px] mx-auto w-full overflow-x-clip">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 -top-8 h-[460px] bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.08),transparent_65%)]"
+          className="pointer-events-none absolute inset-x-0 -top-10 h-[520px] bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.075),transparent_62%)]"
         />
 
-        <div className="relative z-10 flex flex-col items-center text-center max-w-3xl mx-auto space-y-4 mb-9 lg:mb-10">
-          <h1 className="font-display text-[clamp(2.35rem,5.2vw,4.25rem)] font-semibold leading-[1.05] tracking-[-0.04em] text-balance">
-            Your ideas. Built with AI.
+        <div className="relative z-10 flex flex-col items-center text-center max-w-4xl mx-auto space-y-5 mb-10 lg:mb-12">
+          <h1 className="font-display text-[clamp(2.35rem,5.2vw,4.35rem)] font-semibold leading-[1.04] tracking-[-0.04em] text-balance text-[#fafafa]">
+            Turn Your Ideas Into Powerful Digital Products.
           </h1>
-          <p className="text-sm sm:text-base lg:text-[17px] text-zinc-400 leading-relaxed max-w-xl text-balance">
-            Turn your ideas into powerful websites and applications with an intelligent AI development platform.
+          <p className="text-[15px] sm:text-base lg:text-[17px] text-zinc-400 leading-[1.65] max-w-2xl text-balance">
+            AigoBuild transforms your ideas into functional websites and applications through AI. Describe what you want to create, customise your project and bring your vision to life without complicated development processes.
           </p>
         </div>
 
-        <div className="relative z-10">
+        {/* Protected AI Prompt Composer — Exact existing component, dimensions, placement, and behavior */}
+        <div className="relative z-20">
           <HeroPromptComposer
             initialMode="build"
             submitting={heroSubmitting}
@@ -158,415 +455,371 @@ export function LandingPage() {
           />
         </div>
 
-        <div className="relative z-10 mt-14 lg:mt-20 max-w-5xl mx-auto">
-          <div className="rounded-2xl overflow-hidden border border-zinc-800/90 bg-zinc-950 aspect-[16/9]">
-            {!heroFailed ? (
-              <img
-                src={HERO_IMAGE}
-                alt="AigoBuild monochrome workstation architecture"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-black flex items-center justify-center p-10 text-zinc-500 text-sm">
-                AigoBuild Studio Environment
-              </div>
-            )}
+        {/* Flagship Monochrome 3D Sculpture */}
+        <div className="relative z-10 mt-14 lg:mt-20 max-w-6xl mx-auto">
+          <div className="relative rounded-2xl overflow-hidden border border-zinc-800/90 bg-black aspect-[16/9]">
+            <MonochromeMedia
+              src={HERO_MONOLITH_IMAGE}
+              alt="Sculptural black obsidian, brushed graphite aluminum, and smoked glass planes representing structured digital products built with AigoBuild"
+              fallbackTitle="AigoBuild Digital Architecture"
+              className="transition-transform duration-700 hover:scale-[1.015]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/80 via-black/30 to-transparent"
+            />
           </div>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-zinc-500">
-            <span>Gemini, OpenAI &amp; Claude</span>
-            <span aria-hidden="true">·</span>
-            <span>Diff review &amp; plan checklists</span>
-            <span aria-hidden="true">·</span>
-            <span>Live preview &amp; console fixes</span>
-            <span aria-hidden="true">·</span>
-            <span>ZIP export &amp; GitHub sync</span>
-            <span aria-hidden="true">·</span>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-zinc-400">
+            <span>Natural-language planning</span>
+            <span aria-hidden="true" className="text-zinc-700">·</span>
+            <span>Real source code generation</span>
+            <span aria-hidden="true" className="text-zinc-700">·</span>
+            <span>Visual editing &amp; live previews</span>
+            <span aria-hidden="true" className="text-zinc-700">·</span>
+            <span>Testing &amp; deployment tools</span>
+            <span aria-hidden="true" className="text-zinc-700">·</span>
             <button
               type="button"
               onClick={() => navigate('/templates')}
-              className="text-zinc-300 hover:text-[#fafafa] underline underline-offset-4 transition-colors"
+              className="text-zinc-200 hover:text-[#fafafa] underline underline-offset-4 transition-colors"
             >
-              Browse templates
+              Explore Gallery
             </button>
           </div>
         </div>
       </section>
 
-      {/* Capabilities — Asymmetric numbered list */}
-      <section id="features" className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full">
-        <div className="max-w-xl mb-14">
-          <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight text-balance">
-            Designed for developers who want visibility into every file.
-          </h2>
-        </div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-          {[
-            {
-              num: '01.',
-              icon: Sparkles,
-              title: 'Clarify before building',
-              body: 'Plan mode asks focused questions when specs are open-ended and writes a reviewable architecture plan before generating files.',
-            },
-            {
-              num: '02.',
-              icon: Code2,
-              title: 'Real source output',
-              body: 'Build mode streams complete, runnable files into your project tree instead of burying snippets inside chat bubbles.',
-            },
-            {
-              num: '03.',
-              icon: Eye,
-              title: 'Sandboxed live preview',
-              body: 'Test desktop, tablet, and mobile viewports immediately with real syntax checks and runtime error reporting.',
-            },
-            {
-              num: '04.',
-              icon: Layers,
-              title: 'Full project workspace',
-              body: 'Edit code directly, manage folders, switch templates, download source files, and sync workspaces to your account.',
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div key={item.num} className="border-t border-zinc-800 pt-6 space-y-3">
-                <div className="flex items-center justify-between text-zinc-500">
-                  <span className="font-mono text-xs tabular-nums">{item.num}</span>
-                  <Icon className="w-4 h-4" />
-                </div>
-                <h3 className="font-display text-base font-semibold tracking-tight">{item.title}</h3>
-                <p className="text-sm text-zinc-400 leading-relaxed">{item.body}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Featured Templates */}
-      <section className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full">
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
-          <div>
-            <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight">
-              Starter templates
-            </h2>
-            <p className="text-sm text-zinc-400 mt-2">
-              Open a complete monochrome foundation in the workspace and customize it with Gemini, OpenAI, or Claude.
+      {/* What You Can Build — 8 Digital Product Categories with Original Monochrome 3D Visuals */}
+      <ScrollReveal>
+        <section
+          id="what-you-build"
+          className="border-t border-zinc-800/80 px-5 sm:px-8 lg:px-10 py-20 lg:py-28 max-w-[1280px] mx-auto w-full"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-14">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-medium text-zinc-500">What You Can Build</p>
+              <h2 className="font-display text-[clamp(1.85rem,3.4vw,2.75rem)] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
+                From company websites to full-scale digital platforms.
+              </h2>
+            </div>
+            <p className="text-sm text-zinc-400 max-w-md leading-relaxed">
+              Describe the product you need in plain English. AigoBuild generates clean, inspectable interfaces and workflows ready to refine and publish.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/templates')}
-            className="text-sm text-zinc-300 hover:text-[#fafafa] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            View all templates
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
 
-        <div className="grid md:grid-cols-3 gap-6">
-          {featured.map((tpl) => (
-            <article
-              key={tpl.id}
-              className="group border border-zinc-800 rounded-xl overflow-hidden bg-[#111113] flex flex-col hover:border-zinc-700 transition-colors"
-            >
-              <TemplateVisual template={tpl} />
-              <div className="p-5 flex-1 flex flex-col">
-                <div className="flex items-center gap-2 text-xs text-zinc-500 mb-2">
-                  <span>{tpl.category}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{tpl.files.length} files</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6">
+            {BUILD_CATEGORIES.map((category, idx) => (
+              <button
+                key={category.title}
+                type="button"
+                onClick={() => navigate('/workspace')}
+                className="group aigo-surface-hover text-left rounded-2xl border border-zinc-800/90 bg-[#111113] overflow-hidden flex flex-col hover:border-zinc-500 hover:bg-[#141417] focus-visible:outline-zinc-200"
+              >
+                <div className="aspect-[4/3] w-full bg-zinc-950 overflow-hidden border-b border-zinc-800/80">
+                  <MonochromeMedia
+                    src={category.image}
+                    alt={category.alt}
+                    fallbackTitle={category.title}
+                    className="transition-transform duration-500 group-hover:scale-[1.035]"
+                  />
                 </div>
-                <h3 className="font-display text-base font-semibold tracking-tight mb-1.5">
-                  {tpl.name}
-                </h3>
-                <p className="text-sm text-zinc-400 leading-relaxed mb-5 flex-1">
-                  {tpl.description}
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleUseTemplate(tpl.id)}
-                    className="h-9 px-4 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-medium hover:bg-zinc-200 transition-colors whitespace-nowrap"
-                  >
-                    Use template
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewVp('desktop');
-                      setPreviewTpl(tpl);
-                    }}
-                    className="h-9 px-3.5 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    Preview
-                  </button>
+                <div className="p-5 flex-1 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+                    <span className="font-mono tabular-nums">0{idx + 1}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-200 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+                  </div>
+                  <h3 className="font-display text-[15px] font-semibold tracking-tight text-[#fafafa]">
+                    {category.title}
+                  </h3>
+                  <p className="text-[13px] text-zinc-400 leading-relaxed">
+                    {category.description}
+                  </p>
                 </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+              </button>
+            ))}
+          </div>
+        </section>
+      </ScrollReveal>
 
-      {/* How it works */}
-      <section className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full">
-        <div className="max-w-xl mb-12">
-          <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight">
-            From idea to inspectable software in three steps.
-          </h2>
-        </div>
-        <div className="grid md:grid-cols-3 gap-6">
-          {[
-            {
-              step: '01',
-              title: 'Describe & clarify',
-              body: 'Start in Plan mode or use guided step-by-step questions so AigoBuild captures the right layout, data model, and flows before generating code.',
-            },
-            {
-              step: '02',
-              title: 'Build, inspect & annotate',
-              body: 'Generate complete multi-file source code, test it inside the live responsive preview, capture real screenshots, and highlight UI areas to refine visually.',
-            },
-            {
-              step: '03',
-              title: 'Verify, checkpoint & ship',
-              body: 'Run automated build and security checks, keep recoverable checkpoints, export runnable ZIP archives, or sync via connected GitHub and Vercel integrations.',
-            },
-          ].map((item) => (
-            <div
-              key={item.step}
-              className="rounded-xl border border-zinc-800 bg-[#111113] p-6 space-y-3"
-            >
-              <span className="font-mono text-xs text-zinc-500">{item.step}</span>
-              <h3 className="font-display text-base font-semibold">{item.title}</h3>
-              <p className="text-sm text-zinc-400 leading-relaxed">{item.body}</p>
+      {/* How AigoBuild Works — Interactive 4-Stage Studio Walkthrough */}
+      <ScrollReveal>
+        <InteractiveWorkflowSection onNavigate={navigate} />
+      </ScrollReveal>
+
+      {/* Powerful Features — Honest Capability Matrix */}
+      <ScrollReveal>
+        <section
+          id="features"
+          className="border-t border-zinc-800/80 px-5 sm:px-8 lg:px-10 py-20 lg:py-28 max-w-[1280px] mx-auto w-full"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-14">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-medium text-zinc-500">Powerful Features</p>
+              <h2 className="font-display text-[clamp(1.85rem,3.4vw,2.75rem)] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
+                Everything required to design, inspect, and refine real software.
+              </h2>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Pricing (Honest, no fake billing) */}
-      <section id="pricing" className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full">
-        <div className="max-w-xl mb-12">
-          <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight">
-            Transparent pricing
-          </h2>
-          <p className="text-sm text-zinc-400 mt-2">
-            Start building free with no card required. Paid billing activates only after explicit checkout.
-          </p>
-        </div>
-        <div className="grid md:grid-cols-3 gap-6">
-          {[
-            {
-              name: 'Starter',
-              price: '$0',
-              note: 'Free studio access',
-              items: [
-                'AI Workspace (Plan & Build modes)',
-                'Live preview & screenshot capture',
-                'Visual annotation editing',
-                'Templates, Design Systems & ZIP export',
-              ],
-              cta: 'Start free',
-              path: '/signup' as const,
-            },
-            {
-              name: 'Pro Studio',
-              price: 'BYOK',
-              note: 'Connect your own keys',
-              items: [
-                'Gemini, OpenAI & Claude provider switching',
-                'GitHub & Vercel deployment workflows',
-                'Supabase Database Manager & RLS SQL',
-                'Security Inspector & Preview Testing',
-              ],
-              cta: 'Open Integrations',
-              path: '/integrations' as const,
-            },
-            {
-              name: 'Team',
-              price: 'Custom',
-              note: 'Shared workspaces',
-              items: [
-                'Workspace roles & member invitations',
-                'Project access controls & activity log',
-                'Dedicated environment configuration',
-                'Priority engineering support',
-              ],
-              cta: 'Explore Team',
-              path: '/team' as const,
-            },
-          ].map((plan) => (
-            <div
-              key={plan.name}
-              className="rounded-xl border border-zinc-800 bg-[#111113] p-6 flex flex-col justify-between gap-6"
+            <button
+              type="button"
+              onClick={() => navigate('/docs')}
+              className="text-sm text-zinc-300 hover:text-[#fafafa] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap self-start lg:self-auto"
             >
-              <div className="space-y-4">
-                <div>
-                  <h3 className="font-display text-base font-semibold">{plan.name}</h3>
-                  <p className="font-display text-3xl font-semibold tracking-tight mt-2">{plan.price}</p>
-                  <p className="text-xs text-zinc-500 mt-1">{plan.note}</p>
+              Read documentation
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-zinc-800/80">
+            {PLATFORM_FEATURES.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <div
+                  key={feature.title}
+                  className="border-r border-b border-zinc-800/80 p-6 lg:p-8 bg-[#09090b] hover:bg-[#0d0d10] transition-colors flex flex-col gap-4"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <Icon className="w-4 h-4 text-zinc-300 shrink-0" />
+                    <span className="text-xs text-zinc-500">{feature.availability}</span>
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="font-display text-base font-semibold tracking-tight text-[#fafafa]">
+                      {feature.title}
+                    </h3>
+                    <p className="text-sm text-zinc-400 leading-relaxed">{feature.body}</p>
+                  </div>
                 </div>
-                <ul className="space-y-2 text-xs text-zinc-400">
-                  {plan.items.map((line) => (
-                    <li key={line} className="flex items-start gap-2">
-                      <span className="text-zinc-500">·</span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
+              );
+            })}
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Built for Your Ideas — Asymmetric Split Editorial Band */}
+      <ScrollReveal>
+        <section
+          id="built-for"
+          className="border-t border-zinc-800/80 px-5 sm:px-8 lg:px-10 py-20 lg:py-28 max-w-[1280px] mx-auto w-full"
+        >
+          <div className="grid lg:grid-cols-12 gap-12 lg:gap-16 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
+              <p className="text-xs font-medium text-zinc-500">Built for Your Ideas</p>
+              <h2 className="font-display text-[clamp(1.85rem,3.4vw,2.75rem)] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
+                Made for people who turn concepts into working products.
+              </h2>
+              <p className="text-sm sm:text-[15px] text-zinc-400 leading-relaxed">
+                AigoBuild removes repetitive setup while keeping every generated file transparent, editable, and under your control.
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(user ? '/dashboard' : '/signup')}
+                  className="h-10 px-5 rounded-lg bg-[#fafafa] text-[#09090b] text-sm font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  Start Building
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 divide-y divide-zinc-800/90 border-t border-b border-zinc-800/90">
+              {AUDIENCE_SEGMENTS.map((segment) => (
+                <div
+                  key={segment.label}
+                  className="py-6 sm:py-7 grid sm:grid-cols-[160px_1fr] gap-3 sm:gap-8 items-baseline"
+                >
+                  <p className="text-xs font-medium text-zinc-500">{segment.label}</p>
+                  <div className="space-y-1.5">
+                    <h3 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#fafafa]">
+                      {segment.headline}
+                    </h3>
+                    <p className="text-sm text-zinc-400 leading-relaxed">{segment.body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Product Showcase — Real Platform Architecture + Live Published Templates */}
+      <ScrollReveal>
+        <section
+          id="showcase"
+          className="border-t border-zinc-800/80 px-5 sm:px-8 lg:px-10 py-20 lg:py-28 max-w-[1280px] mx-auto w-full"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
+            <div className="max-w-2xl space-y-3">
+              <p className="text-xs font-medium text-zinc-500">Product Showcase</p>
+              <h2 className="font-display text-[clamp(1.85rem,3.4vw,2.75rem)] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
+                Inside the AigoBuild development environment.
+              </h2>
+            </div>
+            <p className="text-sm text-zinc-400 max-w-md leading-relaxed">
+              Genuine studio workflows and live templates published inside AigoBuild. No fabricated demos or invented customer projects.
+            </p>
+          </div>
+
+          <div className="grid lg:grid-cols-12 gap-6 items-stretch mb-16">
+            <div className="lg:col-span-8 rounded-2xl overflow-hidden border border-zinc-800/90 bg-zinc-950 min-h-[280px]">
+              <MonochromeMedia
+                src={STUDIO_SHOWCASE_IMAGE}
+                alt="Monochrome AigoBuild studio workstation environment"
+                fallbackTitle="AigoBuild Studio Environment"
+              />
+            </div>
+            <div className="lg:col-span-4 rounded-2xl border border-zinc-800/90 bg-[#111113] divide-y divide-zinc-800/90 flex flex-col justify-between">
+              {SHOWCASE_PANELS.map((panel) => (
+                <div key={panel.title} className="p-6 flex flex-col gap-2">
+                  <span className="text-xs text-zinc-500">{panel.eyebrow}</span>
+                  <h3 className="font-display text-base font-semibold tracking-tight text-[#fafafa]">
+                    {panel.title}
+                  </h3>
+                  <p className="text-[13px] text-zinc-400 leading-relaxed">{panel.description}</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(panel.route)}
+                    className="mt-1 self-start text-xs font-medium text-zinc-200 hover:text-[#fafafa] inline-flex items-center gap-1 underline underline-offset-4 transition-colors"
+                  >
+                    {panel.actionLabel}
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Published Templates — Zero fake or placeholder templates */}
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-t border-zinc-800/80 pt-10">
+              <div>
+                <h3 className="font-display text-xl lg:text-2xl font-semibold tracking-tight">
+                  Published Template Gallery
+                </h3>
+                <p className="text-sm text-zinc-400 mt-1.5">
+                  Starter foundations published directly inside AigoBuild. Preview live or create your own independent copy.
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => navigate(plan.path)}
-                className="h-9 w-full rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
+                onClick={() => navigate('/templates')}
+                className="text-sm text-zinc-300 hover:text-[#fafafa] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                {plan.cta}
+                Open Gallery
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* FAQ */}
-      <section id="faq" className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full">
-        <div className="max-w-xl mb-10">
-          <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight">
-            Frequently asked questions
-          </h2>
-        </div>
-        <div className="grid md:grid-cols-2 gap-6">
-          {[
-            {
-              q: 'Does AigoBuild generate real runnable code?',
-              a: 'Yes. Build mode writes complete source files (HTML, CSS, JavaScript, SQL) directly into your project tree, renders them in a sandboxed preview, and exports runnable ZIP archives.',
-            },
-            {
-              q: 'Are screenshots and previews genuine?',
-              a: 'Yes. Preview screenshots capture your actual rendered app DOM via html2canvas inside the browser and can be annotated and sent back to the AI for targeted edits.',
-            },
-            {
-              q: 'How are secrets and API keys protected?',
-              a: 'Server-side AI and provider keys remain in environment variables on the server. The Security Inspector reports only boolean configuration checks and scans code for accidental secret leaks.',
-            },
-            {
-              q: 'Can I roll back an AI edit?',
-              a: 'Yes. AigoBuild keeps automatic snapshots before major AI Build modifications, provides a diff review before overwriting existing files, and includes a full Checkpoints page.',
-            },
-          ].map((faq) => (
-            <div key={faq.q} className="border-t border-zinc-800 pt-5 space-y-2">
-              <h3 className="font-display text-sm font-semibold">{faq.q}</h3>
-              <p className="text-sm text-zinc-400 leading-relaxed">{faq.a}</p>
+            {publishedTemplates.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-800 bg-[#111113]/50 px-6 py-12 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-[#0d0d10] mx-auto flex items-center justify-center">
+                  <LayoutGrid className="w-4 h-4 text-zinc-500" />
+                </div>
+                <p className="text-sm font-medium text-zinc-200">No templates published yet</p>
+                <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                  Only templates intentionally published to the AigoBuild Gallery appear here. Start your own project anytime using the prompt composer above.
+                </p>
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-3 gap-6">
+                {publishedTemplates.map((tpl) => (
+                  <article
+                    key={tpl.id}
+                    className="group aigo-surface-hover border border-zinc-800 rounded-2xl overflow-hidden bg-[#111113] flex flex-col hover:border-zinc-500"
+                  >
+                    <TemplateVisual template={tpl} />
+                    <div className="p-5 flex-1 flex flex-col">
+                      <div className="flex items-center gap-2 text-xs text-zinc-500 mb-2">
+                        <span>{tpl.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {tpl.files.length} {tpl.files.length === 1 ? 'file' : 'files'}
+                        </span>
+                      </div>
+                      <h4 className="font-display text-base font-semibold tracking-tight mb-1.5">
+                        {tpl.name}
+                      </h4>
+                      <p className="text-sm text-zinc-400 leading-relaxed mb-5 flex-1">
+                        {tpl.description}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={forkingId === tpl.id}
+                          onClick={() => void handleUseTemplate(tpl)}
+                          className="h-9 px-4 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap disabled:opacity-50"
+                        >
+                          {forkingId === tpl.id ? 'Copying…' : 'Use template'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTpl(tpl)}
+                          className="h-9 px-3.5 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Preview
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Honest FAQ Accordion */}
+      <ScrollReveal>
+        <LandingFaqSection onNavigate={navigate} />
+      </ScrollReveal>
+
+      {/* Final Call to Action */}
+      <ScrollReveal>
+        <section className="relative border-t border-zinc-800/80 px-5 sm:px-8 lg:px-10 py-24 lg:py-32 max-w-[1280px] mx-auto w-full text-center overflow-x-clip">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[320px] bg-[radial-gradient(ellipse_at_bottom,rgba(255,255,255,0.065),transparent_68%)]"
+          />
+          <div className="relative z-10 max-w-2xl mx-auto space-y-5">
+            <h2 className="font-display text-[clamp(2rem,4vw,3.5rem)] font-semibold tracking-[-0.035em] leading-[1.06] text-balance text-[#fafafa]">
+              Your Next Big Idea Starts Here.
+            </h2>
+            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-lg mx-auto text-balance">
+              Start building with AigoBuild and transform your vision into a working digital product.
+            </p>
+            <div className="pt-3 flex items-center justify-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => navigate(user ? '/dashboard' : '/signup')}
+                className="h-12 px-7 rounded-lg bg-[#fafafa] text-[#09090b] text-sm font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                Start Building
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(user ? '/workspace' : '/login')}
+                className="h-12 px-6 rounded-lg border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-900 transition-colors whitespace-nowrap"
+              >
+                {user ? 'Open Workspace' : 'Sign in'}
+              </button>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Conversion band */}
-      <section className="border-t border-zinc-800/80 px-6 lg:px-10 py-20 max-w-[1280px] mx-auto w-full text-center">
-        <h2 className="font-display text-2xl lg:text-3xl font-semibold tracking-tight mb-4 text-balance">
-          Ready to build your next project?
-        </h2>
-        <p className="text-sm text-zinc-400 mb-8 max-w-md mx-auto">
-          Launch directly into the dashboard or create an account to keep your projects synced.
-        </p>
-        <div className="flex items-center justify-center gap-3 flex-wrap">
-          <button
-            type="button"
-            onClick={() => navigate('/signup')}
-            className="h-11 px-6 rounded-lg bg-[#fafafa] text-[#09090b] text-sm font-semibold hover:bg-zinc-200 transition-colors whitespace-nowrap"
-          >
-            Create account
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/dashboard')}
-            className="h-11 px-6 rounded-lg border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-900 transition-colors whitespace-nowrap"
-          >
-            Open dashboard
-          </button>
-        </div>
-      </section>
+          </div>
+        </section>
+      </ScrollReveal>
 
       <SiteFooter />
 
       {previewTpl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Preview ${previewTpl.name}`}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
-        >
-          <div className="w-full max-w-6xl h-[86vh] rounded-2xl border border-zinc-800 bg-[#0d0d10] overflow-hidden flex flex-col shadow-2xl">
-            <div className="h-14 px-4 sm:px-5 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <h3 className="font-display text-sm font-semibold truncate">{previewTpl.name}</h3>
-                <p className="text-[11px] text-zinc-500">
-                  {previewTpl.category} · {previewTpl.files.length} files
-                </p>
-              </div>
-              <div className="hidden sm:flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-900 border border-zinc-800">
-                {([
-                  { id: 'desktop', icon: Monitor, label: 'Desktop preview' },
-                  { id: 'tablet', icon: Tablet, label: 'Tablet preview' },
-                  { id: 'mobile', icon: Smartphone, label: 'Mobile preview' },
-                ] as const).map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setPreviewVp(item.id)}
-                      aria-label={item.label}
-                      aria-pressed={previewVp === item.id}
-                      className={`h-7 w-8 rounded-md inline-flex items-center justify-center transition-colors ${
-                        previewVp === item.id
-                          ? 'bg-[#fafafa] text-[#09090b]'
-                          : 'text-zinc-500 hover:text-[#fafafa]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleUseTemplate(previewTpl.id)}
-                  className="h-9 px-4 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-medium whitespace-nowrap"
-                >
-                  Use template
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewTpl(null)}
-                  aria-label="Close preview"
-                  className="h-9 w-9 rounded-lg border border-zinc-700 inline-flex items-center justify-center hover:bg-zinc-800"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 flex justify-center overflow-auto bg-[#09090b]">
-              <iframe
-                title={`Template preview for ${previewTpl.name}`}
-                sandbox="allow-scripts allow-forms"
-                srcDoc={previewHtml}
-                className={`h-full bg-white transition-all duration-200 ${
-                  previewVp === 'mobile'
-                    ? 'w-[390px] max-w-full border-x border-zinc-800'
-                    : previewVp === 'tablet'
-                    ? 'w-[768px] max-w-full border-x border-zinc-800'
-                    : 'w-full'
-                }`}
-              />
-            </div>
-          </div>
-        </div>
+        <TemplatePreviewModal
+          template={previewTpl}
+          forking={forkingId === previewTpl.id}
+          onUse={() => void handleUseTemplate(previewTpl)}
+          onClose={() => setPreviewTpl(null)}
+        />
       )}
     </div>
   );
 }
+

@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildRecommendations,
+  computeAiReliabilityMetrics,
   computePlatformReadiness,
+  computeQuotaSummary,
+  computeUserHealthScores,
   detectAnomalies,
   escapeCsvCell,
   toCsv,
@@ -91,18 +94,104 @@ test('detectAnomalies returns empty when baseline is clean and detects spikes', 
   assert.equal(alerts[0].severity, 'critical');
 });
 
-test('buildRecommendations prioritizes critical items before warning and info', () => {
+test('computeAiReliabilityMetrics computes percentiles, ratios, and clustered top errors', () => {
+  const now = Date.UTC(2026, 11, 26, 12, 0, 0);
+  const empty = computeAiReliabilityMetrics([], now);
+  assert.equal(empty.totalRequests, 0);
+  assert.equal(empty.successRatePct, null);
+  assert.equal(empty.p95LatencyMs, null);
+
+  const metrics = computeAiReliabilityMetrics(
+    [
+      { id: '1', ownerUid: 'u1', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 200, outputTokens: 100, status: 'success', durationMs: 100, createdAt: now - 1000 },
+      { id: '2', ownerUid: 'u1', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 200, outputTokens: 100, status: 'success', durationMs: 200, createdAt: now - 2000 },
+      { id: '3', ownerUid: 'u1', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'build', inputTokens: 200, outputTokens: 100, status: 'success', durationMs: 300, createdAt: now - 3000 },
+      { id: '4', ownerUid: 'u1', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'build', inputTokens: 200, outputTokens: 100, status: 'error', durationMs: 900, errorMessage: 'Rate limit exceeded', createdAt: now - 4000 },
+      { id: '5', ownerUid: 'u1', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 200, outputTokens: 100, status: 'error', durationMs: 1000, errorMessage: 'Rate   limit exceeded', createdAt: now - 5000 },
+    ],
+    now
+  );
+
+  assert.equal(metrics.totalRequests, 5);
+  assert.equal(metrics.successRatePct, 60);
+  assert.equal(metrics.p50LatencyMs, 300);
+  assert.equal(metrics.p95LatencyMs, 1000);
+  assert.equal(metrics.maxLatencyMs, 1000);
+  assert.equal(metrics.avgTokensPerReq, 300);
+  assert.equal(metrics.inputOutputRatio, 2);
+  assert.equal(metrics.topErrors.length, 1);
+  assert.equal(metrics.topErrors[0].count, 2);
+  assert.equal(metrics.topErrors[0].pct, 100);
+});
+
+test('computeQuotaSummary and computeUserHealthScores flag pressure and risk accurately', () => {
+  const now = Date.UTC(2026, 11, 26, 12, 0, 0);
+  const input = baseInput({
+    nowMs: now,
+    knownUsers: [
+      { uid: 'u1', email: 'healthy@example.com', displayName: 'Healthy', emailVerified: true, firstSeenAt: now - 5000, lastSeenAt: now - 1000 },
+      { uid: 'u2', email: 'near@example.com', displayName: 'Near', emailVerified: false, firstSeenAt: now - 5000, lastSeenAt: now - 1000 },
+      { uid: 'u3', email: 'atlimit@example.com', displayName: 'AtLimit', emailVerified: true, firstSeenAt: now - 5000, lastSeenAt: now - 1000 },
+    ],
+    userControls: [
+      { uid: 'u2', email: 'near@example.com', status: 'active', reason: '', riskFlag: 'watch', dailyAiLimit: 5, updatedBy: 'owner', updatedAt: now },
+      { uid: 'u3', email: 'atlimit@example.com', status: 'suspended', reason: 'Abuse', riskFlag: 'restricted', dailyAiLimit: 2, updatedBy: 'owner', updatedAt: now },
+    ],
+    usageEvents: [
+      { id: '1', ownerUid: 'u2', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 10, outputTokens: 10, status: 'success', durationMs: 100, createdAt: now - 1000 },
+      { id: '2', ownerUid: 'u2', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 10, outputTokens: 10, status: 'success', durationMs: 100, createdAt: now - 2000 },
+      { id: '3', ownerUid: 'u2', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 10, outputTokens: 10, status: 'success', durationMs: 100, createdAt: now - 3000 },
+      { id: '4', ownerUid: 'u2', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'ai_request', inputTokens: 10, outputTokens: 10, status: 'success', durationMs: 100, createdAt: now - 4000 },
+      { id: '5', ownerUid: 'u3', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'build', inputTokens: 10, outputTokens: 10, status: 'error', durationMs: 100, createdAt: now - 1000 },
+      { id: '6', ownerUid: 'u3', workspaceId: 'w1', projectId: 'p1', projectName: 'A', kind: 'build', inputTokens: 10, outputTokens: 10, status: 'error', durationMs: 100, createdAt: now - 2000 },
+    ],
+  });
+
+  const quota = computeQuotaSummary(input);
+  assert.equal(quota.limitedUsers, 2);
+  assert.equal(quota.nearLimitUsers, 1);
+  assert.equal(quota.atLimitUsers, 1);
+  assert.equal(quota.totalDailyRequests, 6);
+
+  const health = computeUserHealthScores(input);
+  assert.equal(health.rows[0].uid, 'u3');
+  assert.equal(health.rows[0].band, 'at_risk');
+  assert.equal(health.summary.healthy, 1);
+  assert.equal(health.summary.watch, 1);
+  assert.equal(health.summary.atRisk, 1);
+});
+
+test('buildRecommendations prioritizes critical items and surfaces new real-data advisories', () => {
+  const now = Date.UTC(2026, 11, 26, 12, 0, 0);
   const recs = buildRecommendations(
     baseInput({
+      nowMs: now,
       persistentEncryption: false,
       geminiConfigured: false,
       stripeConnected: false,
-      platformSettings: { ...defaultPlatformSettings(), maintenanceMode: true },
+      storeBytes: 6 * 1024 * 1024,
+      auditLogCount: 150,
+      workspaces: [{ id: 'w1', name: 'Empty Sandbox', usageCount: 0, deploymentCount: 0 }],
+      platformSettings: {
+        ...defaultPlatformSettings(),
+        maintenanceMode: true,
+        features: { ...defaultPlatformSettings().features, aiBuild: false },
+      },
     })
   );
 
   assert.equal(recs[0].id, 'set-encryption-key');
   assert.equal(recs[0].priority, 'critical');
-  assert.ok(recs.some((r) => r.id === 'maintenance-active' && r.priority === 'warning'));
-  assert.ok(recs.some((r) => r.id === 'connect-stripe' && r.priority === 'info'));
+  assert.equal(recs[0].dismissible, false);
+  assert.equal(recs[0].category, 'security');
+
+  const ids = recs.map((r) => r.id);
+  assert.ok(ids.includes('maintenance-active'));
+  assert.ok(ids.includes('ai-build-disabled'));
+  assert.ok(ids.includes('store-size-growth'));
+  assert.ok(ids.includes('inactive-workspaces'));
+  assert.ok(ids.includes('audit-log-archive'));
+  assert.ok(ids.includes('connect-stripe'));
+  assert.ok(recs.find((r) => r.id === 'connect-stripe')?.dismissible === true);
 });
+

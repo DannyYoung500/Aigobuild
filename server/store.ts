@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  defaultBillingSettings,
+  defaultProviderSettings,
+  emptyBillingState,
+  type BillingStoreState,
+} from './billingEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -175,7 +181,16 @@ export interface OwnerAuditLog {
   actorUid: string;
   actorEmail: string;
   action: string;
-  resourceType: 'user' | 'workspace' | 'project' | 'setting' | 'security' | 'owner_access' | 'billing' | 'integration';
+  resourceType:
+    | 'user'
+    | 'workspace'
+    | 'project'
+    | 'setting'
+    | 'security'
+    | 'owner_access'
+    | 'billing'
+    | 'integration'
+    | 'platform_template';
   resourceId: string;
   details: string;
   outcome: 'success' | 'denied' | 'error';
@@ -258,6 +273,34 @@ export function defaultPlatformSettings(): PlatformSettings {
   };
 }
 
+export interface PlatformTemplateRecord {
+  id: string;
+  slug: string;
+  name: string;
+  category:
+    | 'Business Websites'
+    | 'SaaS'
+    | 'Dashboards'
+    | 'Commerce'
+    | 'Marketing'
+    | 'Blogs'
+    | 'Admin Panels'
+    | 'Telegram Mini Apps'
+    | 'Social Platforms'
+    | 'Developer Tools'
+    | 'Portfolios';
+  stack: string;
+  description: string;
+  promptHint: string;
+  imageUrl?: string;
+  schematic: 'grid' | 'split' | 'columns' | 'editorial' | 'console' | 'catalog';
+  files: Array<{ path: string; content: string }>;
+  published: boolean;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ServerStoreData {
   workspaces: WorkspaceRecord[];
   members: WorkspaceMember[];
@@ -272,7 +315,9 @@ export interface ServerStoreData {
   userControls: UserAccountControl[];
   ownerAuditLogs: OwnerAuditLog[];
   securityEvents: SecurityEvent[];
+  platformTemplates: PlatformTemplateRecord[];
   platformSettings: PlatformSettings;
+  billing: BillingStoreState;
 }
 
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -293,7 +338,9 @@ function emptyStore(): ServerStoreData {
     userControls: [],
     ownerAuditLogs: [],
     securityEvents: [],
+    platformTemplates: [],
     platformSettings: defaultPlatformSettings(),
+    billing: emptyBillingState(),
   };
 }
 
@@ -312,6 +359,7 @@ function ensureLoaded(): ServerStoreData {
         userControls: Array.isArray(raw.userControls) ? raw.userControls : [],
         ownerAuditLogs: Array.isArray(raw.ownerAuditLogs) ? raw.ownerAuditLogs : [],
         securityEvents: Array.isArray(raw.securityEvents) ? raw.securityEvents : [],
+        platformTemplates: Array.isArray(raw.platformTemplates) ? raw.platformTemplates : [],
         platformSettings: raw.platformSettings
           ? {
               ...defaults,
@@ -326,6 +374,26 @@ function ensureLoaded(): ServerStoreData {
               },
             }
           : defaults,
+        billing: raw.billing
+          ? {
+              ...emptyBillingState(),
+              ...raw.billing,
+              providerSettings:
+                Array.isArray(raw.billing.providerSettings) && raw.billing.providerSettings.length > 0
+                  ? raw.billing.providerSettings
+                  : defaultProviderSettings(),
+              settings: raw.billing.settings
+                ? {
+                    ...defaultBillingSettings(),
+                    ...raw.billing.settings,
+                    notifications: {
+                      ...defaultBillingSettings().notifications,
+                      ...(raw.billing.settings.notifications ?? {}),
+                    },
+                  }
+                : defaultBillingSettings(),
+            }
+          : emptyBillingState(),
       };
       return memoryStore;
     }
