@@ -109,7 +109,7 @@ export async function updateUserProfileRemote(uid: string, patch: Partial<UserPr
 export async function listProjects(uid: string | null): Promise<Project[]> {
   if (!uid) return [];
   const { data, error } = await requireSupabase()
-    .from('projects').select('*').eq('owner_id', uid).order('updated_at', { ascending: false }).limit(50);
+    .from('projects').select('*').eq('owner_id', ownerId).order('updated_at', { ascending: false }).limit(50);
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => mapProject(row as Record<string, unknown>));
 }
@@ -139,8 +139,6 @@ export async function createProject(
     mode, entryFile: 'index.html', fileCount: normalizedFiles.length, status,
     createdAt: now, updatedAt: now,
   };
-
-  const client = requireSupabase();
 
   const client = requireSupabase();
   const { error: projectError } = await client.from('projects').insert({
