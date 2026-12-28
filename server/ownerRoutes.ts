@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { verifyFirebaseIdToken } from './auth.ts';
+import { verifySupabaseAccessToken } from './auth.ts';
 import { isPersistentEncryptionConfigured } from './crypto.ts';
 import {
   OWNER_ALLOWLIST,
@@ -214,7 +214,7 @@ ownerRouter.get('/session', async (req: Request, res: Response) => {
     return;
   }
   try {
-    const user = await verifyFirebaseIdToken(token);
+    const user = await verifySupabaseAccessToken(token);
     upsertKnownUser({
       uid: user.uid,
       email: user.email,
