@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, BookOpen, LayoutTemplate } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { useApp } from '../context/AppContext';
-import { mapAuthError } from '../utils/validation';
+import { getAuthErrorMessage } from '../utils/validation';
 
 export function StudioAuthGate({
   sectionTitle,
@@ -22,9 +22,7 @@ export function StudioAuthGate({
     try {
       await loginWithGoogle();
     } catch (err) {
-      const code =
-        typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-      setError(mapAuthError(code));
+      setError(getAuthErrorMessage(err));
     } finally {
       setBusy(false);
     }

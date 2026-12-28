@@ -1,4 +1,4 @@
-import { auth } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
 
 export async function apiRequest<T>(
   path: string,
@@ -13,12 +13,14 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const currentUser = auth.currentUser;
-  if (currentUser) {
-    const token = await currentUser.getIdToken();
-    headers.Authorization = `Bearer ${token}`;
+  if (supabase) {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw new Error(error.message);
+    const accessToken = data.session?.access_token;
+    if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
+    else if (options.requireAuth !== false) throw new Error('Please sign in to access this feature.');
   } else if (options.requireAuth !== false) {
-    throw new Error('Please sign in to access this feature.');
+    throw new Error('Supabase is not configured. Sign-in is unavailable.');
   }
 
   const res = await fetch(path, {

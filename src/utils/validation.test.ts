@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mapAuthError,
+  getAuthErrorMessage,
   validateEmail,
   validateLoginForm,
   validatePassword,
@@ -38,8 +39,11 @@ test('validateLoginForm and validatePrompt catch empty inputs', () => {
   assert.equal(validatePrompt('Build an invoice tracker'), null);
 });
 
-test('mapAuthError returns helpful message for disabled email/password provider', () => {
-  assert.ok(mapAuthError('auth/operation-not-allowed').includes('Firebase'));
+test('Supabase auth errors are explained without Firebase-specific guidance', () => {
+  assert.ok(mapAuthError('email_provider_disabled').includes('Supabase Auth'));
+  assert.ok(mapAuthError('signup_disabled').includes('sign-up is disabled'));
+  assert.ok(mapAuthError('email_not_confirmed').includes('confirm your email'));
+  assert.match(getAuthErrorMessage({ message: 'Invalid login credentials' }), /Invalid login credentials/i);
 });
 
 test('filterTemplates filters by category and search query', () => {

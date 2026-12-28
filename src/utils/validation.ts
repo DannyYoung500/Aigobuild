@@ -77,24 +77,41 @@ export function validateLoginForm(input: { email: string; password: string }): R
 export function mapAuthError(code: string): string {
   switch (code) {
     case 'auth/invalid-email':
-      return 'That email address is not formatted correctly.';
-    case 'auth/user-disabled':
-      return 'This account has been disabled.';
+    case 'invalid_email': return 'That email address is not formatted correctly.';
+    case 'auth/user-disabled': return 'This account has been disabled.';
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'Incorrect email or password.';
+    case 'invalid_credentials': return 'Incorrect email or password.';
     case 'auth/email-already-in-use':
-      return 'An account already exists with this email.';
+    case 'user_already_exists': return 'An account already exists with this email.';
     case 'auth/weak-password':
-      return 'Choose a stronger password (at least 6 characters).';
-    case 'auth/popup-closed-by-user':
-      return 'Google sign-in was cancelled before completion.';
-    case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled yet in Firebase Authentication. Use Google Sign-In or enable Email/Password in your Firebase Console.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a minute and try again.';
-    default:
-      return 'Sign-in failed. Please try again.';
+    case 'weak_password': return 'Choose a stronger password (at least 6 characters).';
+    case 'auth/popup-closed-by-user': return 'Google sign-in was cancelled before completion.';
+    case 'provider_disabled':
+    case 'email_provider_disabled': return 'Email/password sign-in is disabled in Supabase Auth. Enable the Email provider in Supabase Authentication settings.';
+    case 'signup_disabled': return 'New account sign-up is disabled in Supabase Auth. Enable Allow new users to sign up in Authentication settings.';
+    case 'email_not_confirmed': return 'Please confirm your email address before signing in.';
+    case 'auth/too-many-requests': return 'Too many attempts. Please wait a minute and try again.';
+    default: return 'Sign-in failed. Please try again.';
   }
+}
+
+export function getAuthErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as { code?: unknown; message?: unknown };
+    if (typeof candidate.code === 'string') {
+      const mapped = mapAuthError(candidate.code);
+      if (mapped !== 'Sign-in failed. Please try again.') return mapped;
+    }
+    if (typeof candidate.message === 'string' && candidate.message.trim()) {
+      const message = candidate.message.trim();
+      const normalized = message.toLowerCase();
+      if (normalized.includes('email provider') && normalized.includes('disabled')) return mapAuthError('email_provider_disabled');
+      if (normalized.includes('signups') && normalized.includes('disabled')) return mapAuthError('signup_disabled');
+      if (normalized.includes('email not confirmed')) return mapAuthError('email_not_confirmed');
+      return message;
+    }
+  }
+  return 'Sign-in failed. Please try again.';
 }
