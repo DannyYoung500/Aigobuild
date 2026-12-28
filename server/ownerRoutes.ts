@@ -1,11 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { verifySupabaseAccessToken } from './auth.ts';
-import { isPersistentEncryptionConfigured } from './crypto.ts';
+import { verifyFirebaseIdToken } from './auth.ts';
+import { encryptJsonObject, isPersistentEncryptionConfigured } from './crypto.ts';
 import {
   OWNER_ALLOWLIST,
   canPerformDestructiveUserAction,
@@ -33,16 +34,22 @@ import {
 } from './ownerMetrics.ts';
 import { CONNECTOR_CATALOG } from './providers.ts';
 import {
+  STAFF_PERMISSION_KEYS,
+  defaultRolePermissions,
   getUserControl,
   getUserDailyAiUsage,
   mutateStore,
+  newId,
   readStore,
   recordOwnerAuditLog,
   recordSecurityEvent,
   toPublicConnector,
   toPublicCustomConnector,
   upsertKnownUser,
+  type PlatformStaffRoleId,
+  type StaffPermissionKey,
 } from './store.ts';
+import { validatePublicHttpsUrl } from './validators.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -214,7 +221,7 @@ ownerRouter.get('/session', async (req: Request, res: Response) => {
     return;
   }
   try {
-    const user = await verifySupabaseAccessToken(token);
+    const user = await verifyFirebaseIdToken(token);
     upsertKnownUser({
       uid: user.uid,
       email: user.email,
@@ -895,9 +902,28 @@ ownerRouter.get('/integrations', (_req: Request, res: Response) => {
     workspaceName: wsLookup.get(c.workspaceId) ?? c.workspaceId,
   }));
 
+  const disabledSet = new Set(store.disabledIntegrationProviders ?? []);
+  const catalog = CONNECTOR_CATALOG.map((item) => {
+    const matching = connectors.filter((c) => c.provider === item.id);
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      description: item.description,
+      authMethod: item.authMethod,
+      docsUrl: item.docsUrl,
+      scopes: item.scopes,
+      supportsMultipleAccounts: Boolean(item.supportsMultipleAccounts),
+      enabled: !disabledSet.has(item.id),
+      connectedCount: matching.filter((c) => c.status === 'connected').length,
+      errorCount: matching.filter((c) => c.status === 'error' || c.status === 'expired').length,
+    };
+  });
+
   res.json({
     connectors,
     customConnectors,
+    catalog,
     catalogCount: CONNECTOR_CATALOG.length,
     summary: {
       total: connectors.length + customConnectors.length,
@@ -907,8 +933,45 @@ ownerRouter.get('/integrations', (_req: Request, res: Response) => {
       errored:
         connectors.filter((c) => c.status === 'error' || c.status === 'expired').length +
         customConnectors.filter((c) => c.status === 'error' || c.status === 'expired').length,
+      disabledProviders: disabledSet.size,
     },
   });
+});
+
+const ProviderToggleSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.string().trim().max(240).optional(),
+});
+
+ownerRouter.patch('/integrations/providers/:providerId', (req: Request, res: Response) => {
+  const providerId = String(req.params.providerId || '').trim().toLowerCase();
+  const provider = CONNECTOR_CATALOG.find((c) => c.id === providerId);
+  if (!provider) {
+    res.status(404).json({ error: 'Unknown integration provider.' });
+    return;
+  }
+  const parsed = ProviderToggleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid provider toggle payload.' });
+    return;
+  }
+  const { enabled, reason } = parsed.data;
+  mutateStore((s) => {
+    const set = new Set(s.disabledIntegrationProviders ?? []);
+    if (enabled) set.delete(providerId);
+    else set.add(providerId);
+    s.disabledIntegrationProviders = [...set];
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: enabled ? 'integration_provider_enabled' : 'integration_provider_disabled',
+    resourceType: 'integration',
+    resourceId: providerId,
+    details: `${provider.name} ${enabled ? 'enabled' : 'disabled'}${reason ? ` · Reason: ${reason}` : ''}`,
+    outcome: 'success',
+  });
+  res.json({ ok: true, providerId, enabled });
 });
 
 // =========================================================================
@@ -1556,4 +1619,586 @@ ownerRouter.get('/export/readiness', (req: Request, res: Response) => {
   res.setHeader('Content-Disposition', `attachment; filename="aigobuild-readiness-report-${stamp}.json"`);
   res.send(JSON.stringify(report, null, 2));
 });
+
+// =========================================================================
+// 12. STAFF ROLES & PERMISSIONS
+// =========================================================================
+const StaffRoleSchema = z.enum(['admin', 'support', 'finance', 'analyst']);
+const AssignRoleSchema = z.object({
+  email: z.string().trim().email().max(180),
+  displayName: z.string().trim().max(120).optional(),
+  role: StaffRoleSchema,
+  note: z.string().trim().max(240).optional(),
+});
+const UpdateRolePermissionsSchema = z.object({
+  permissions: z.array(z.enum(STAFF_PERMISSION_KEYS)).max(32),
+});
+
+ownerRouter.get('/roles', (_req: Request, res: Response) => {
+  const store = readStore();
+  res.json({
+    ownerAllowlist: [...OWNER_ALLOWLIST],
+    permissionKeys: [...STAFF_PERMISSION_KEYS],
+    permissions: store.rolePermissions ?? defaultRolePermissions(),
+    assignments: [...(store.roleAssignments ?? [])].sort((a, b) => b.assignedAt - a.assignedAt),
+  });
+});
+
+ownerRouter.post('/roles/assignments', (req: Request, res: Response) => {
+  const parsed = AssignRoleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid email and staff role are required.' });
+    return;
+  }
+  const email = normalizeEmail(parsed.data.email);
+  if (isEmailInOwnerAllowlist(email)) {
+    res.status(400).json({ error: 'Primary platform owners already hold full immutable owner access.' });
+    return;
+  }
+  const now = Date.now();
+  const record = mutateStore((s) => {
+    const existing = (s.roleAssignments ?? []).find((r) => r.email === email);
+    if (existing) {
+      existing.role = parsed.data.role;
+      existing.displayName = parsed.data.displayName || existing.displayName;
+      existing.note = parsed.data.note ?? existing.note;
+      existing.assignedBy = req.authUser?.email ?? 'owner';
+      existing.assignedAt = now;
+      return existing;
+    }
+    const created = {
+      id: newId('role'),
+      email,
+      displayName: parsed.data.displayName || email.split('@')[0] || 'Staff Member',
+      role: parsed.data.role,
+      note: parsed.data.note ?? '',
+      assignedBy: req.authUser?.email ?? 'owner',
+      assignedAt: now,
+    };
+    s.roleAssignments.push(created);
+    return created;
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'staff_role_assigned',
+    resourceType: 'role',
+    resourceId: record.id,
+    details: `${email} assigned role "${record.role}"${record.note ? ` · ${record.note}` : ''}`,
+    outcome: 'success',
+  });
+  res.status(201).json({ ok: true, assignment: record });
+});
+
+ownerRouter.delete('/roles/assignments/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  let removedEmail: string | null = null;
+  mutateStore((s) => {
+    const idx = (s.roleAssignments ?? []).findIndex((r) => r.id === id);
+    if (idx !== -1) {
+      removedEmail = s.roleAssignments[idx].email;
+      s.roleAssignments.splice(idx, 1);
+    }
+  });
+  if (!removedEmail) {
+    res.status(404).json({ error: 'Role assignment not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'staff_role_revoked',
+    resourceType: 'role',
+    resourceId: id,
+    details: `Revoked delegated staff role for ${removedEmail}`,
+    outcome: 'success',
+  });
+  res.json({ ok: true });
+});
+
+ownerRouter.patch('/roles/permissions/:role', (req: Request, res: Response) => {
+  const roleParam = String(req.params.role || '').trim() as PlatformStaffRoleId;
+  if (roleParam === 'owner') {
+    res.status(400).json({ error: 'Owner permissions are immutable and always include all capabilities.' });
+    return;
+  }
+  if (!['admin', 'support', 'finance', 'analyst'].includes(roleParam)) {
+    res.status(404).json({ error: 'Unknown staff role.' });
+    return;
+  }
+  const parsed = UpdateRolePermissionsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid permissions payload.' });
+    return;
+  }
+  const uniquePerms = [...new Set(parsed.data.permissions)] as StaffPermissionKey[];
+  mutateStore((s) => {
+    if (!s.rolePermissions) s.rolePermissions = defaultRolePermissions();
+    s.rolePermissions[roleParam] = uniquePerms;
+    s.rolePermissions.owner = [...STAFF_PERMISSION_KEYS];
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'role_permissions_updated',
+    resourceType: 'role',
+    resourceId: roleParam,
+    details: `Updated ${roleParam} permissions (${uniquePerms.length} enabled)`,
+    outcome: 'success',
+  });
+  res.json({ ok: true, role: roleParam, permissions: uniquePerms });
+});
+
+// =========================================================================
+// 13. PLATFORM API KEYS (SHA-256 hashed at rest, plaintext returned ONCE)
+// =========================================================================
+const ALLOWED_API_SCOPES = [
+  'projects:read',
+  'projects:write',
+  'deployments:read',
+  'usage:read',
+  'billing:read',
+  'webhooks:manage',
+] as const;
+
+const CreateApiKeySchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  scopes: z.array(z.enum(ALLOWED_API_SCOPES)).min(1).max(10),
+  expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
+});
+
+ownerRouter.get('/api-keys', (_req: Request, res: Response) => {
+  const store = readStore();
+  const keys = [...(store.platformApiKeys ?? [])]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((k) => ({
+      id: k.id,
+      name: k.name,
+      prefix: k.prefix,
+      scopes: k.scopes,
+      createdBy: k.createdBy,
+      createdAt: k.createdAt,
+      expiresAt: k.expiresAt,
+      lastUsedAt: k.lastUsedAt,
+      revokedAt: k.revokedAt,
+      revokedBy: k.revokedBy,
+    }));
+  res.json({ keys, allowedScopes: [...ALLOWED_API_SCOPES] });
+});
+
+ownerRouter.post('/api-keys', (req: Request, res: Response) => {
+  const parsed = CreateApiKeySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a key name and at least one scope.' });
+    return;
+  }
+  const rawSecret = `aigo_live_${crypto.randomBytes(24).toString('base64url')}`;
+  const keyHash = crypto.createHash('sha256').update(rawSecret).digest('hex');
+  const prefix = `${rawSecret.slice(0, 14)}…${rawSecret.slice(-4)}`;
+  const now = Date.now();
+  const expiresAt =
+    typeof parsed.data.expiresInDays === 'number'
+      ? now + parsed.data.expiresInDays * 24 * 60 * 60 * 1000
+      : null;
+
+  const created = mutateStore((s) => {
+    const rec = {
+      id: newId('key'),
+      name: parsed.data.name,
+      prefix,
+      keyHash,
+      scopes: [...new Set(parsed.data.scopes)],
+      createdBy: req.authUser?.email ?? 'owner',
+      createdAt: now,
+      expiresAt,
+      lastUsedAt: null,
+      revokedAt: null,
+      revokedBy: null,
+    };
+    s.platformApiKeys.push(rec);
+    return rec;
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'api_key_created',
+    resourceType: 'api_key',
+    resourceId: created.id,
+    details: `Created API key "${created.name}" (${created.prefix}) scopes: ${created.scopes.join(', ')}`,
+    outcome: 'success',
+  });
+  res.status(201).json({
+    ok: true,
+    plainTextKey: rawSecret,
+    key: {
+      id: created.id,
+      name: created.name,
+      prefix: created.prefix,
+      scopes: created.scopes,
+      createdBy: created.createdBy,
+      createdAt: created.createdAt,
+      expiresAt: created.expiresAt,
+      lastUsedAt: null,
+      revokedAt: null,
+      revokedBy: null,
+    },
+  });
+});
+
+ownerRouter.post('/api-keys/:id/revoke', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 200) : '';
+  let foundName: string | null = null;
+  mutateStore((s) => {
+    const k = (s.platformApiKeys ?? []).find((x) => x.id === id);
+    if (k && !k.revokedAt) {
+      k.revokedAt = Date.now();
+      k.revokedBy = req.authUser?.email ?? 'owner';
+      foundName = k.name;
+    }
+  });
+  if (!foundName) {
+    res.status(404).json({ error: 'Active API key not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'api_key_revoked',
+    resourceType: 'api_key',
+    resourceId: id,
+    details: `Revoked API key "${foundName}"${reason ? ` · ${reason}` : ''}`,
+    outcome: 'success',
+  });
+  res.json({ ok: true });
+});
+
+// =========================================================================
+// 14. OUTGOING WEBHOOKS (SSRF-validated HTTPS endpoints + encrypted secret)
+// =========================================================================
+const WEBHOOK_EVENT_TYPES = [
+  'build.completed',
+  'build.failed',
+  'deployment.succeeded',
+  'deployment.failed',
+  'subscription.updated',
+  'payment.succeeded',
+  'payment.failed',
+  'user.created',
+  'security.alert',
+] as const;
+
+const CreateWebhookSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  url: z.string().trim().url().max(400),
+  events: z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1).max(16),
+});
+
+ownerRouter.get('/webhooks', (_req: Request, res: Response) => {
+  const store = readStore();
+  const endpoints = [...(store.webhookEndpoints ?? [])]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      url: e.url,
+      events: e.events,
+      signingSecretHint: e.signingSecretHint,
+      enabled: e.enabled,
+      createdBy: e.createdBy,
+      createdAt: e.createdAt,
+      lastDeliveryAt: e.lastDeliveryAt,
+      lastStatus: e.lastStatus,
+    }));
+  const deliveries = [...(store.webhookDeliveries ?? [])]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 50);
+  res.json({ endpoints, deliveries, availableEvents: [...WEBHOOK_EVENT_TYPES] });
+});
+
+ownerRouter.post('/webhooks', (req: Request, res: Response) => {
+  const parsed = CreateWebhookSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a name, valid HTTPS URL, and at least one event.' });
+    return;
+  }
+  const safeUrl = validatePublicHttpsUrl(parsed.data.url);
+  if (!safeUrl) {
+    res.status(400).json({ error: 'Webhook URL must be a public https:// endpoint (localhost and private IPs are blocked).' });
+    return;
+  }
+  const rawSigningSecret = `whsec_${crypto.randomBytes(24).toString('base64url')}`;
+  const signingSecretHint = `${rawSigningSecret.slice(0, 10)}…${rawSigningSecret.slice(-4)}`;
+  const encryptedSigningSecret = encryptJsonObject({ secret: rawSigningSecret });
+  const now = Date.now();
+
+  const created = mutateStore((s) => {
+    const rec = {
+      id: newId('wh'),
+      name: parsed.data.name,
+      url: safeUrl,
+      events: [...new Set(parsed.data.events)],
+      signingSecretHint,
+      encryptedSigningSecret,
+      enabled: true,
+      createdBy: req.authUser?.email ?? 'owner',
+      createdAt: now,
+      lastDeliveryAt: null,
+      lastStatus: null,
+    };
+    s.webhookEndpoints.push(rec);
+    return rec;
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'webhook_created',
+    resourceType: 'webhook',
+    resourceId: created.id,
+    details: `Registered webhook "${created.name}" (${created.url})`,
+    outcome: 'success',
+  });
+  res.status(201).json({
+    ok: true,
+    signingSecret: rawSigningSecret,
+    endpoint: {
+      id: created.id,
+      name: created.name,
+      url: created.url,
+      events: created.events,
+      signingSecretHint: created.signingSecretHint,
+      enabled: created.enabled,
+      createdBy: created.createdBy,
+      createdAt: created.createdAt,
+      lastDeliveryAt: null,
+      lastStatus: null,
+    },
+  });
+});
+
+ownerRouter.patch('/webhooks/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : null;
+  if (enabled === null) {
+    res.status(400).json({ error: 'enabled boolean is required.' });
+    return;
+  }
+  let updatedName: string | null = null;
+  mutateStore((s) => {
+    const ep = (s.webhookEndpoints ?? []).find((w) => w.id === id);
+    if (ep) {
+      ep.enabled = enabled;
+      updatedName = ep.name;
+    }
+  });
+  if (!updatedName) {
+    res.status(404).json({ error: 'Webhook endpoint not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: enabled ? 'webhook_enabled' : 'webhook_disabled',
+    resourceType: 'webhook',
+    resourceId: id,
+    details: `Webhook "${updatedName}" ${enabled ? 'enabled' : 'disabled'}`,
+    outcome: 'success',
+  });
+  res.json({ ok: true });
+});
+
+ownerRouter.delete('/webhooks/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  let deletedName: string | null = null;
+  mutateStore((s) => {
+    const idx = (s.webhookEndpoints ?? []).findIndex((w) => w.id === id);
+    if (idx !== -1) {
+      deletedName = s.webhookEndpoints[idx].name;
+      s.webhookEndpoints.splice(idx, 1);
+    }
+  });
+  if (!deletedName) {
+    res.status(404).json({ error: 'Webhook endpoint not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'webhook_deleted',
+    resourceType: 'webhook',
+    resourceId: id,
+    details: `Deleted webhook "${deletedName}"`,
+    outcome: 'success',
+  });
+  res.json({ ok: true });
+});
+
+// =========================================================================
+// 15. SUPPORT CASES & SYSTEM INCIDENTS
+// =========================================================================
+const CreateCaseSchema = z.object({
+  userEmail: z.string().trim().email().max(180),
+  subject: z.string().trim().min(3).max(160),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']).default('normal'),
+  internalNote: z.string().trim().max(1000).optional(),
+  assignee: z.string().trim().max(120).optional(),
+});
+const UpdateCaseSchema = z.object({
+  status: z.enum(['open', 'investigating', 'waiting', 'resolved']).optional(),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
+  assignee: z.string().trim().max(120).optional(),
+  internalNote: z.string().trim().max(1000).optional(),
+});
+const CreateIncidentSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  severity: z.enum(['minor', 'major', 'critical']).default('minor'),
+  affectedService: z.string().trim().min(2).max(80),
+  summary: z.string().trim().max(1000).optional(),
+});
+const UpdateIncidentSchema = z.object({
+  status: z.enum(['investigating', 'identified', 'monitoring', 'resolved']),
+  summary: z.string().trim().max(1000).optional(),
+});
+
+ownerRouter.get('/support', (_req: Request, res: Response) => {
+  const store = readStore();
+  res.json({
+    cases: [...(store.supportCases ?? [])].sort((a, b) => b.updatedAt - a.updatedAt),
+    incidents: [...(store.systemIncidents ?? [])].sort((a, b) => b.createdAt - a.createdAt),
+  });
+});
+
+ownerRouter.post('/support/cases', (req: Request, res: Response) => {
+  const parsed = CreateCaseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid customer email and subject are required.' });
+    return;
+  }
+  const now = Date.now();
+  const created = mutateStore((s) => {
+    const rec = {
+      id: newId('case'),
+      userEmail: normalizeEmail(parsed.data.userEmail),
+      subject: parsed.data.subject,
+      priority: parsed.data.priority,
+      status: 'open' as const,
+      assignee: parsed.data.assignee ?? '',
+      internalNote: parsed.data.internalNote ?? '',
+      createdBy: req.authUser?.email ?? 'owner',
+      createdAt: now,
+      updatedAt: now,
+    };
+    s.supportCases.push(rec);
+    return rec;
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'support_case_created',
+    resourceType: 'support',
+    resourceId: created.id,
+    details: `Opened case for ${created.userEmail}: "${created.subject}" (${created.priority})`,
+    outcome: 'success',
+  });
+  res.status(201).json({ ok: true, caseRecord: created });
+});
+
+ownerRouter.patch('/support/cases/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  const parsed = UpdateCaseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid case update payload.' });
+    return;
+  }
+  const updated = mutateStore((s) => {
+    const rec = (s.supportCases ?? []).find((c) => c.id === id);
+    if (!rec) return null;
+    if (parsed.data.status) rec.status = parsed.data.status;
+    if (parsed.data.priority) rec.priority = parsed.data.priority;
+    if (parsed.data.assignee !== undefined) rec.assignee = parsed.data.assignee;
+    if (parsed.data.internalNote !== undefined) rec.internalNote = parsed.data.internalNote;
+    rec.updatedAt = Date.now();
+    return rec;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Support case not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'support_case_updated',
+    resourceType: 'support',
+    resourceId: id,
+    details: `Case "${updated.subject}" updated to status "${updated.status}"`,
+    outcome: 'success',
+  });
+  res.json({ ok: true, caseRecord: updated });
+});
+
+ownerRouter.post('/support/incidents', (req: Request, res: Response) => {
+  const parsed = CreateIncidentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Incident title and affected service are required.' });
+    return;
+  }
+  const now = Date.now();
+  const created = mutateStore((s) => {
+    const rec = {
+      id: newId('inc'),
+      title: parsed.data.title,
+      severity: parsed.data.severity,
+      status: 'investigating' as const,
+      affectedService: parsed.data.affectedService,
+      summary: parsed.data.summary ?? '',
+      createdBy: req.authUser?.email ?? 'owner',
+      createdAt: now,
+      resolvedAt: null,
+    };
+    s.systemIncidents.push(rec);
+    return rec;
+  });
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: 'incident_declared',
+    resourceType: 'support',
+    resourceId: created.id,
+    details: `Declared ${created.severity} incident "${created.title}" (${created.affectedService})`,
+    outcome: 'success',
+  });
+  res.status(201).json({ ok: true, incident: created });
+});
+
+ownerRouter.patch('/support/incidents/:id', (req: Request, res: Response) => {
+  const id = String(req.params.id || '').trim();
+  const parsed = UpdateIncidentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid incident update payload.' });
+    return;
+  }
+  const updated = mutateStore((s) => {
+    const rec = (s.systemIncidents ?? []).find((i) => i.id === id);
+    if (!rec) return null;
+    rec.status = parsed.data.status;
+    if (parsed.data.summary !== undefined) rec.summary = parsed.data.summary;
+    rec.resolvedAt = parsed.data.status === 'resolved' ? Date.now() : null;
+    return rec;
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Incident not found.' });
+    return;
+  }
+  recordOwnerAuditLog({
+    actorUid: req.authUser?.uid ?? 'owner',
+    actorEmail: req.authUser?.email ?? 'owner',
+    action: updated.status === 'resolved' ? 'incident_resolved' : 'incident_updated',
+    resourceType: 'support',
+    resourceId: id,
+    details: `Incident "${updated.title}" set to "${updated.status}"`,
+    outcome: 'success',
+  });
+  res.json({ ok: true, incident: updated });
+});
+
 

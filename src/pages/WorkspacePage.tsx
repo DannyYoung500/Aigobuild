@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   Code2,
+  Coins,
   Columns2,
   Copy,
   Download,
@@ -57,6 +58,9 @@ import {
   type AiProviderStatus,
   type ToolContextItem,
 } from '../services/aiClient';
+import { ProviderLogo } from '../components/ProviderLogo';
+import type { CustomerBillingResponse } from '../billingTypes';
+import { apiRequest } from '../services/apiClient';
 import { persistProjectScreenshot, triggerScreenshotDownload } from '../services/screenshotService';
 import {
   deleteProjectFile,
@@ -160,6 +164,7 @@ export function WorkspacePage() {
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
   const [aiProvider, setAiProvider] = useState<AiProvider>('gemini');
   const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
+  const [billingInfo, setBillingInfo] = useState<CustomerBillingResponse | null>(null);
   const [autoCaptureToken, setAutoCaptureToken] = useState(0);
   const [viewerState, setViewerState] = useState<{
     screenshot: ScreenshotAttachment;
@@ -273,6 +278,20 @@ export function WorkspacePage() {
       .then((list) => setAiProviders(list))
       .catch(() => setAiProviders([]));
   }, [activeWorkspaceId]);
+
+  const refreshBillingInfo = useCallback(() => {
+    if (!user) {
+      setBillingInfo(null);
+      return;
+    }
+    void apiRequest<CustomerBillingResponse>('/api/billing/me')
+      .then((res) => setBillingInfo(res))
+      .catch(() => setBillingInfo(null));
+  }, [user]);
+
+  useEffect(() => {
+    refreshBillingInfo();
+  }, [refreshBillingInfo]);
 
   // Sync activeProjectId from URL route
   useEffect(() => {
@@ -718,6 +737,7 @@ export function WorkspacePage() {
         setStreaming(false);
         setStreamingText('');
         abortRef.current = null;
+        refreshBillingInfo();
       }
     },
     [
@@ -1166,6 +1186,59 @@ export function WorkspacePage() {
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
           }`}
         >
+          {/* Persistent AI Provider & Server-Backed Credit Bar */}
+          {(() => {
+            const bal = billingInfo?.usageBalance ?? null;
+            const activePlan = billingInfo?.currentPlan ?? null;
+            const hasLimit = Boolean(bal && bal.monthlyAllowance !== null);
+            const remaining =
+              hasLimit && bal
+                ? Math.max(0, (bal.monthlyAllowance ?? 0) + bal.bonusCredits - bal.creditsUsedPeriod)
+                : null;
+            const estCost = activePlan
+              ? mode === 'build'
+                ? activePlan.entitlements.creditsPerBuild
+                : activePlan.entitlements.creditsPerChat
+              : null;
+            const lowBalance = remaining !== null && remaining <= 10;
+            return (
+              <div className="px-3.5 sm:px-4 h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="inline-flex items-center gap-2 min-w-0 text-zinc-600 dark:text-zinc-400">
+                  <ProviderLogo providerId={aiProvider} size={13} bare />
+                  <span className="capitalize font-medium text-[#09090b] dark:text-[#fafafa] shrink-0">
+                    {aiProvider === 'anthropic' ? 'Claude' : aiProvider === 'openai' ? 'OpenAI' : 'Gemini'}
+                  </span>
+                  <span className="text-zinc-400">·</span>
+                  <span className="capitalize truncate">{mode} mode</span>
+                  {estCost !== null && (
+                    <span className="hidden sm:inline text-zinc-500 font-mono">
+                      (est. {estCost} cr)
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/billing')}
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                    lowBalance
+                      ? 'border-zinc-400 dark:border-zinc-500 text-[#09090b] dark:text-[#fafafa] bg-zinc-200/70 dark:bg-zinc-800'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                  }`}
+                  title="View plan, credits, and usage history"
+                >
+                  <Coins className="w-3 h-3 text-zinc-500 shrink-0" />
+                  {remaining !== null
+                    ? `${remaining.toLocaleString()} credits${lowBalance ? ' · Low' : ''}`
+                    : bal && bal.bonusCredits > 0
+                    ? `${bal.bonusCredits.toLocaleString()} credits`
+                    : user
+                    ? 'Billing & credits'
+                    : 'Sign in for credits'}
+                </button>
+              </div>
+            );
+          })()}
+
           {aiConfigured === false && (
             <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300 flex items-start gap-2">
               <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />

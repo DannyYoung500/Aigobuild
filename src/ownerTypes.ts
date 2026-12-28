@@ -8,7 +8,10 @@ export type OwnerSection =
   | 'ai-usage'
   | 'deployments'
   | 'integrations'
+  | 'api-keys'
   | 'billing'
+  | 'roles'
+  | 'support'
   | 'security'
   | 'audit-logs'
   | 'health'
@@ -493,3 +496,98 @@ export interface OwnerSettingsResponse {
     anthropicConfigured: boolean;
   };
 }
+
+export interface OwnerCatalogProviderRow {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  authMethod: string;
+  docsUrl: string;
+  scopes: string[];
+  supportsMultipleAccounts: boolean;
+  enabled: boolean;
+  connectedCount: number;
+  errorCount: number;
+}
+
+export type PlatformStaffRoleId = 'owner' | 'admin' | 'support' | 'finance' | 'analyst';
+
+export interface OwnerRoleAssignmentRow {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Exclude<PlatformStaffRoleId, 'owner'>;
+  note: string;
+  assignedBy: string;
+  assignedAt: number;
+}
+
+export interface OwnerRolesResponse {
+  ownerAllowlist: string[];
+  permissionKeys: string[];
+  permissions: Record<PlatformStaffRoleId, string[]>;
+  assignments: OwnerRoleAssignmentRow[];
+}
+
+export interface OwnerApiKeyRow {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  revokedBy: string | null;
+}
+
+export interface OwnerWebhookEndpointRow {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  signingSecretHint: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: number;
+  lastDeliveryAt: number | null;
+  lastStatus: string | null;
+}
+
+export interface OwnerWebhookDeliveryRow {
+  id: string;
+  endpointId: string;
+  event: string;
+  statusCode: number | null;
+  outcome: 'delivered' | 'failed';
+  detail: string;
+  createdAt: number;
+}
+
+export interface OwnerSupportCaseRow {
+  id: string;
+  userEmail: string;
+  subject: string;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  status: 'open' | 'investigating' | 'waiting' | 'resolved';
+  assignee: string;
+  internalNote: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface OwnerIncidentRow {
+  id: string;
+  title: string;
+  severity: 'minor' | 'major' | 'critical';
+  status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+  affectedService: string;
+  summary: string;
+  createdBy: string;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+

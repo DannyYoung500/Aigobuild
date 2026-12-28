@@ -3,6 +3,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import type { OwnerAiUsageResponse, OwnerDateRange } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
+import { ProviderLogo, displayBrandLabel } from '../ProviderLogo';
 import { MonochromeAreaChart } from './OwnerCharts';
 
 function fmtLatency(ms: number | null): string {
@@ -171,7 +172,12 @@ export function OwnerAiUsageView({ dateRange }: { dateRange: OwnerDateRange }) {
                   <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                     {data.byModel.map((m) => (
                       <tr key={m.model}>
-                        <td className="px-4 py-2.5 font-mono text-[11px]">{m.model}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="inline-flex items-center gap-2 min-w-0">
+                            <ProviderLogo providerId={m.model} size={15} bare />
+                            <span className="font-mono text-[11px] truncate" title={displayBrandLabel(m.model)}>{m.model}</span>
+                          </div>
+                        </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums">{m.requests}</td>
                         <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-500">{m.errors}</td>
                       </tr>
@@ -273,7 +279,12 @@ export function OwnerAiUsageView({ dateRange }: { dateRange: OwnerDateRange }) {
                     {data.errors.map((e) => (
                       <tr key={e.id}>
                         <td className="px-4 py-2.5 font-medium">{e.projectName}</td>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-zinc-500">{e.model}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="inline-flex items-center gap-1.5">
+                            <ProviderLogo providerId={e.model} size={14} bare />
+                            <span className="font-mono text-[11px] text-zinc-500">{e.model}</span>
+                          </div>
+                        </td>
                         <td className="px-4 py-2.5 text-zinc-600 dark:text-zinc-300 max-w-md">{e.errorMessage}</td>
                         <td className="px-4 py-2.5 text-right font-mono text-[11px] text-zinc-500 whitespace-nowrap">
                           {new Date(e.createdAt).toLocaleString()}

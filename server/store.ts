@@ -190,7 +190,11 @@ export interface OwnerAuditLog {
     | 'owner_access'
     | 'billing'
     | 'integration'
-    | 'platform_template';
+    | 'platform_template'
+    | 'role'
+    | 'api_key'
+    | 'webhook'
+    | 'support';
   resourceId: string;
   details: string;
   outcome: 'success' | 'denied' | 'error';
@@ -301,6 +305,120 @@ export interface PlatformTemplateRecord {
   updatedAt: number;
 }
 
+export type PlatformStaffRoleId = 'owner' | 'admin' | 'support' | 'finance' | 'analyst';
+
+export const STAFF_PERMISSION_KEYS = [
+  'overview.read',
+  'users.read',
+  'users.manage',
+  'billing.read',
+  'billing.manage',
+  'credits.adjust',
+  'integrations.manage',
+  'ai.manage',
+  'api_keys.manage',
+  'security.read',
+  'audit.read',
+  'support.manage',
+  'settings.manage',
+] as const;
+
+export type StaffPermissionKey = (typeof STAFF_PERMISSION_KEYS)[number];
+
+export interface PlatformRoleAssignment {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Exclude<PlatformStaffRoleId, 'owner'>;
+  note: string;
+  assignedBy: string;
+  assignedAt: number;
+}
+
+export interface PlatformApiKeyRecord {
+  id: string;
+  name: string;
+  prefix: string;
+  keyHash: string;
+  scopes: string[];
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+  revokedBy: string | null;
+}
+
+export interface PlatformWebhookEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  signingSecretHint: string;
+  encryptedSigningSecret: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: number;
+  lastDeliveryAt: number | null;
+  lastStatus: string | null;
+}
+
+export interface PlatformWebhookDelivery {
+  id: string;
+  endpointId: string;
+  event: string;
+  statusCode: number | null;
+  outcome: 'delivered' | 'failed';
+  detail: string;
+  createdAt: number;
+}
+
+export interface SupportCaseRecord {
+  id: string;
+  userEmail: string;
+  subject: string;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  status: 'open' | 'investigating' | 'waiting' | 'resolved';
+  assignee: string;
+  internalNote: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SystemIncidentRecord {
+  id: string;
+  title: string;
+  severity: 'minor' | 'major' | 'critical';
+  status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+  affectedService: string;
+  summary: string;
+  createdBy: string;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export function defaultRolePermissions(): Record<PlatformStaffRoleId, StaffPermissionKey[]> {
+  return {
+    owner: [...STAFF_PERMISSION_KEYS],
+    admin: [
+      'overview.read',
+      'users.read',
+      'users.manage',
+      'billing.read',
+      'integrations.manage',
+      'ai.manage',
+      'security.read',
+      'audit.read',
+      'support.manage',
+      'settings.manage',
+    ],
+    support: ['overview.read', 'users.read', 'support.manage', 'audit.read'],
+    finance: ['overview.read', 'users.read', 'billing.read', 'billing.manage', 'credits.adjust', 'audit.read'],
+    analyst: ['overview.read', 'users.read', 'billing.read', 'security.read', 'audit.read'],
+  };
+}
+
 export interface ServerStoreData {
   workspaces: WorkspaceRecord[];
   members: WorkspaceMember[];
@@ -318,6 +436,14 @@ export interface ServerStoreData {
   platformTemplates: PlatformTemplateRecord[];
   platformSettings: PlatformSettings;
   billing: BillingStoreState;
+  disabledIntegrationProviders: string[];
+  roleAssignments: PlatformRoleAssignment[];
+  rolePermissions: Record<PlatformStaffRoleId, StaffPermissionKey[]>;
+  platformApiKeys: PlatformApiKeyRecord[];
+  webhookEndpoints: PlatformWebhookEndpoint[];
+  webhookDeliveries: PlatformWebhookDelivery[];
+  supportCases: SupportCaseRecord[];
+  systemIncidents: SystemIncidentRecord[];
 }
 
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -341,6 +467,14 @@ function emptyStore(): ServerStoreData {
     platformTemplates: [],
     platformSettings: defaultPlatformSettings(),
     billing: emptyBillingState(),
+    disabledIntegrationProviders: [],
+    roleAssignments: [],
+    rolePermissions: defaultRolePermissions(),
+    platformApiKeys: [],
+    webhookEndpoints: [],
+    webhookDeliveries: [],
+    supportCases: [],
+    systemIncidents: [],
   };
 }
 
@@ -394,6 +528,22 @@ function ensureLoaded(): ServerStoreData {
                 : defaultBillingSettings(),
             }
           : emptyBillingState(),
+        disabledIntegrationProviders: Array.isArray(raw.disabledIntegrationProviders)
+          ? raw.disabledIntegrationProviders
+          : [],
+        roleAssignments: Array.isArray(raw.roleAssignments) ? raw.roleAssignments : [],
+        rolePermissions: raw.rolePermissions
+          ? {
+              ...defaultRolePermissions(),
+              ...raw.rolePermissions,
+              owner: [...STAFF_PERMISSION_KEYS],
+            }
+          : defaultRolePermissions(),
+        platformApiKeys: Array.isArray(raw.platformApiKeys) ? raw.platformApiKeys : [],
+        webhookEndpoints: Array.isArray(raw.webhookEndpoints) ? raw.webhookEndpoints : [],
+        webhookDeliveries: Array.isArray(raw.webhookDeliveries) ? raw.webhookDeliveries : [],
+        supportCases: Array.isArray(raw.supportCases) ? raw.supportCases : [],
+        systemIncidents: Array.isArray(raw.systemIncidents) ? raw.systemIncidents : [],
       };
       return memoryStore;
     }

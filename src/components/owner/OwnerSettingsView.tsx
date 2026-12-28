@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RefreshCw, Save } from 'lucide-react';
 import type { OwnerPlatformSettings, OwnerSettingsResponse } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
+import { ProviderLogo } from '../ProviderLogo';
 import { ConfirmActionModal } from './ConfirmActionModal';
 
 const FEATURE_LABELS: Array<{
@@ -411,16 +412,25 @@ export function OwnerSettingsView({ onSettingsUpdated }: { onSettingsUpdated: ()
             <h3 className="text-sm font-semibold">Platform Configuration</h3>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               {[
-                { k: 'Authentication provider', v: data.configSummary.authProvider },
-                { k: 'Active primary database', v: data.configSummary.primaryDatabase },
-                { k: 'Supabase Admin sync', v: data.configSummary.supabaseAdminConfigured ? 'Configured' : 'Not configured' },
-                { k: 'Stripe Billing API', v: data.configSummary.stripeConfigured ? 'Configured' : 'Not configured' },
-                { k: 'Persistent AES-256 key', v: data.configSummary.persistentEncryption ? 'Configured' : 'Ephemeral fallback' },
-                { k: 'Gemini / OpenAI / Claude keys', v: `${data.configSummary.geminiConfigured ? 'Yes' : 'No'} / ${data.configSummary.openaiConfigured ? 'Yes' : 'No'} / ${data.configSummary.anthropicConfigured ? 'Yes' : 'No'}` },
+                { k: 'Authentication provider', v: data.configSummary.authProvider, logos: ['firebase'] },
+                { k: 'Active primary database', v: data.configSummary.primaryDatabase, logos: ['firebase'] },
+                { k: 'Supabase Admin sync', v: data.configSummary.supabaseAdminConfigured ? 'Configured' : 'Not configured', logos: ['supabase'] },
+                { k: 'Stripe Billing API', v: data.configSummary.stripeConfigured ? 'Configured' : 'Not configured', logos: ['stripe'] },
+                { k: 'Persistent AES-256 key', v: data.configSummary.persistentEncryption ? 'Configured' : 'Ephemeral fallback', logos: [] },
+                { k: 'Gemini / OpenAI / Claude keys', v: `${data.configSummary.geminiConfigured ? 'Yes' : 'No'} / ${data.configSummary.openaiConfigured ? 'Yes' : 'No'} / ${data.configSummary.anthropicConfigured ? 'Yes' : 'No'}`, logos: ['gemini', 'openai', 'anthropic'] },
               ].map((item) => (
-                <div key={item.k} className="flex justify-between gap-2 py-1.5 border-b border-zinc-100 dark:border-zinc-800/70">
-                  <dt className="text-zinc-500">{item.k}</dt>
-                  <dd className="font-mono text-[11px]">{item.v}</dd>
+                <div key={item.k} className="flex justify-between items-center gap-2 py-1.5 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <dt className="inline-flex items-center gap-2 text-zinc-500 min-w-0">
+                    {item.logos.length > 0 && (
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        {item.logos.map((lid) => (
+                          <ProviderLogo key={lid} providerId={lid} size={13} bare />
+                        ))}
+                      </span>
+                    )}
+                    <span className="truncate">{item.k}</span>
+                  </dt>
+                  <dd className="font-mono text-[11px] shrink-0">{item.v}</dd>
                 </div>
               ))}
             </dl>

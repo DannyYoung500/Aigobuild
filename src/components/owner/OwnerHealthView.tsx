@@ -3,6 +3,7 @@ import { ArrowRight, Download, RefreshCw } from 'lucide-react';
 import type { OwnerHealthResponse, OwnerSection } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
+import { ProviderLogo } from '../ProviderLogo';
 
 function formatBytes(bytes: number | null): string {
   if (bytes === null || bytes === undefined) return 'Unavailable';
@@ -111,9 +112,14 @@ export function OwnerHealthView({
               <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70 text-xs">
                 {data.services.map((s) => (
                   <li key={s.id} className="px-4 py-3 flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-medium text-[#09090b] dark:text-[#fafafa]">{s.name}</p>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">{s.detail}</p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="mt-0.5 shrink-0">
+                        <ProviderLogo providerId={s.name} size={18} bare />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#09090b] dark:text-[#fafafa]">{s.name}</p>
+                        <p className="text-[11px] text-zinc-500 mt-0.5">{s.detail}</p>
+                      </div>
                     </div>
                     <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 shrink-0 capitalize">
                       {s.status.replace('_', ' ')}
@@ -130,7 +136,10 @@ export function OwnerHealthView({
               <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70 text-xs">
                 {data.aiProviders.map((p) => (
                   <li key={p.id} className="px-4 py-3 flex items-center justify-between">
-                    <span className="font-medium">{p.name}</span>
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <ProviderLogo providerId={p.id} size={16} bare />
+                      {p.name}
+                    </span>
                     <span className="font-mono text-[11px] text-zinc-500">
                       {p.configured ? 'Server key set' : 'Not configured'}
                     </span>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import type { OwnerDeploymentRow } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
+import { ProviderLogo } from '../ProviderLogo';
 
 export function OwnerDeploymentsView() {
   const [deployments, setDeployments] = useState<OwnerDeploymentRow[]>([]);
@@ -94,7 +95,12 @@ export function OwnerDeploymentsView() {
                     <tr key={d.id}>
                       <td className="px-4 py-3 font-medium">{d.projectName}</td>
                       <td className="px-4 py-3 text-zinc-500">{d.workspaceName}</td>
-                      <td className="px-4 py-3 capitalize">{d.provider}</td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-2 capitalize">
+                          <ProviderLogo providerId={d.provider} size={15} bare />
+                          {d.provider}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 font-mono text-[11px]">{d.status}</td>
                       <td className="px-4 py-3 max-w-xs truncate">
                         {safeHref ? (

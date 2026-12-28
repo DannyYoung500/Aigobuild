@@ -3,12 +3,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   Code2,
-  Database,
   Eye,
   FolderKanban,
   LayoutGrid,
   MonitorSmartphone,
-  Rocket,
   SlidersHorizontal,
   Sparkles,
   Stethoscope,
@@ -17,6 +15,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { HeroPromptComposer } from '../components/HeroPromptComposer';
+import { ProviderLogo } from '../components/ProviderLogo';
 import {
   InteractiveWorkflowSection,
   LandingFaqSection,
@@ -127,18 +126,20 @@ const PLATFORM_FEATURES = [
     availability: 'Available now',
   },
   {
-    icon: Database,
+    icon: FolderKanban,
     title: 'Database integration',
     body: 'Inspect live Supabase PostgreSQL tables, manage rows, generate validated table SQL, and apply Row Level Security guidance once connected.',
     availability: 'Connect Supabase',
+    brandLogos: ['supabase', 'postgresql'] as const,
   },
   {
-    icon: Rocket,
+    icon: FolderKanban,
     title: 'Deployment management',
     body: 'Review production readiness checklists, sync repositories to GitHub, deploy previews or production builds via Vercel, and inspect filtered build logs.',
     availability: 'Connect Vercel or GitHub',
+    brandLogos: ['vercel', 'github'] as const,
   },
-] as const;
+];
 
 const AUDIENCE_SEGMENTS = [
   {
@@ -573,13 +574,22 @@ export function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-zinc-800/80">
             {PLATFORM_FEATURES.map((feature) => {
               const Icon = feature.icon;
+              const brandLogos = 'brandLogos' in feature ? feature.brandLogos : undefined;
               return (
                 <div
                   key={feature.title}
                   className="border-r border-b border-zinc-800/80 p-6 lg:p-8 bg-[#09090b] hover:bg-[#0d0d10] transition-colors flex flex-col gap-4"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <Icon className="w-4 h-4 text-zinc-300 shrink-0" />
+                    {brandLogos ? (
+                      <span className="inline-flex items-center gap-2 shrink-0">
+                        {brandLogos.map((logoId) => (
+                          <ProviderLogo key={logoId} providerId={logoId} size={16} bare />
+                        ))}
+                      </span>
+                    ) : (
+                      <Icon className="w-4 h-4 text-zinc-300 shrink-0" />
+                    )}
                     <span className="text-xs text-zinc-500">{feature.availability}</span>
                   </div>
                   <div className="space-y-2">
@@ -713,7 +723,7 @@ export function LandingPage() {
             {publishedTemplates.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-800 bg-[#111113]/50 px-6 py-12 text-center space-y-2.5">
                 <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-[#0d0d10] mx-auto flex items-center justify-center">
-                  <LayoutGrid className="w-4 h-4 text-zinc-500" />
+                  <BrandMark size={18} />
                 </div>
                 <p className="text-sm font-medium text-zinc-200">No templates published yet</p>
                 <p className="text-xs text-zinc-500 max-w-md mx-auto">

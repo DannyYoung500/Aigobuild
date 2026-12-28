@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { LoadingScreen } from '../components/LoadingScreen';
 import { OwnerAiUsageView } from '../components/owner/OwnerAiUsageView';
+import { OwnerApiKeysView } from '../components/owner/OwnerApiKeysView';
 import { OwnerAuditLogsView } from '../components/owner/OwnerAuditLogsView';
 import { OwnerBillingView } from '../components/owner/OwnerBillingView';
 import { OwnerDeploymentsView } from '../components/owner/OwnerDeploymentsView';
@@ -10,9 +11,11 @@ import { OwnerIntegrationsView } from '../components/owner/OwnerIntegrationsView
 import { OwnerOverviewView } from '../components/owner/OwnerOverviewView';
 import { OwnerProjectsView } from '../components/owner/OwnerProjectsView';
 import { OwnerRecommendationsView } from '../components/owner/OwnerRecommendationsView';
+import { OwnerRolesView } from '../components/owner/OwnerRolesView';
 import { OwnerSecurityView } from '../components/owner/OwnerSecurityView';
 import { OwnerSettingsView } from '../components/owner/OwnerSettingsView';
 import { OwnerShell } from '../components/owner/OwnerShell';
+import { OwnerSupportView } from '../components/owner/OwnerSupportView';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
 import { OwnerUsersView } from '../components/owner/OwnerUsersView';
 import { OwnerWorkspacesView } from '../components/owner/OwnerWorkspacesView';
@@ -248,7 +251,10 @@ export function OwnerPage() {
       {section === 'ai-usage' && <OwnerAiUsageView dateRange={dateRange} />}
       {section === 'deployments' && <OwnerDeploymentsView />}
       {section === 'integrations' && <OwnerIntegrationsView />}
+      {section === 'api-keys' && <OwnerApiKeysView />}
       {section === 'billing' && <OwnerBillingView />}
+      {section === 'roles' && <OwnerRolesView />}
+      {section === 'support' && <OwnerSupportView />}
       {section === 'security' && <OwnerSecurityView />}
       {section === 'audit-logs' && <OwnerAuditLogsView />}
       {section === 'health' && <OwnerHealthView onNavigateSection={setSection} />}

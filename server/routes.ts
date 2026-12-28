@@ -63,7 +63,8 @@ apiRouter.get('/platform/status', (_req: Request, res: Response) => {
 });
 
 apiRouter.get('/connectors/catalog', (_req: Request, res: Response) => {
-  res.json({ catalog: CONNECTOR_CATALOG });
+  const disabled = new Set(readStore().disabledIntegrationProviders ?? []);
+  res.json({ catalog: CONNECTOR_CATALOG.filter((c) => !disabled.has(c.id)) });
 });
 
 // Helper: assert workspace membership + minimum role

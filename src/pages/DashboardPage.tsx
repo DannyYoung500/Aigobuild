@@ -1,32 +1,95 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  ChevronDown,
+  Coins,
   Copy,
+  Crosshair,
+  ExternalLink,
   Eye,
-  FolderOpen,
-  LayoutGrid,
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
   Settings2,
   Trash2,
   X,
 } from 'lucide-react';
+import type { CustomerBillingResponse } from '../billingTypes';
 import { AppShell } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { HeroPromptComposer } from '../components/HeroPromptComposer';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
+import { ProviderLogo } from '../components/ProviderLogo';
 import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
 import { useApp } from '../context/AppContext';
+import { fetchAiProviders, type AiProviderStatus } from '../services/aiClient';
+import { apiRequest } from '../services/apiClient';
 import { listPublishedTemplates } from '../services/templatesService';
-import type { AiMode, Project, PromptAttachment, TemplateItem } from '../types';
+import type {
+  AiMode,
+  Project,
+  PromptAttachment,
+  PublicConnector,
+  RoutePath,
+  TemplateItem,
+} from '../types';
 import {
   DASHBOARD_QUICK_SUGGESTIONS,
   DASHBOARD_ROTATING_PROMPTS,
   deriveProjectName,
 } from '../utils/heroPrompts';
 import { formatRelativeDate, isValidProjectIconUrl } from '../utils/projectIdentity';
+
+interface EcosystemItem {
+  id: string;
+  label: string;
+  route: RoutePath;
+  providerKey?: string;
+}
+
+const STUDIO_ECOSYSTEM: { group: string; items: EcosystemItem[] }[] = [
+  {
+    group: 'AI',
+    items: [
+      { id: 'gemini', label: 'Gemini', route: '/workspace' },
+      { id: 'openai', label: 'OpenAI', route: '/workspace' },
+      { id: 'anthropic', label: 'Claude', route: '/workspace' },
+    ],
+  },
+  {
+    group: 'Data',
+    items: [
+      { id: 'supabase', label: 'Supabase', route: '/database', providerKey: 'supabase' },
+      { id: 'postgresql', label: 'PostgreSQL', route: '/database', providerKey: 'postgres' },
+      { id: 'firebase', label: 'Firebase', route: '/integrations', providerKey: 'firebase' },
+    ],
+  },
+  {
+    group: 'Ship',
+    items: [
+      { id: 'vercel', label: 'Vercel', route: '/deployments', providerKey: 'vercel' },
+      { id: 'github', label: 'GitHub', route: '/deployments', providerKey: 'github' },
+      { id: 'netlify', label: 'Netlify', route: '/integrations', providerKey: 'netlify' },
+    ],
+  },
+  {
+    group: 'Extend',
+    items: [
+      { id: 'figma', label: 'Figma', route: '/integrations', providerKey: 'figma' },
+      { id: 'stripe', label: 'Stripe', route: '/billing', providerKey: 'stripe' },
+      { id: 'paystack', label: 'Paystack', route: '/billing', providerKey: 'paystack' },
+    ],
+  },
+];
+
+const BUILT_WITH_STACK = [
+  { id: 'react', label: 'React' },
+  { id: 'typescript', label: 'TypeScript' },
+  { id: 'tailwind', label: 'Tailwind CSS' },
+  { id: 'vite', label: 'Vite' },
+];
 
 type HomeTab = 'my-apps' | 'gallery';
 
@@ -87,8 +150,44 @@ function AppCardThumbnail({ project }: { project: Project }) {
   );
 }
 
+function TargetBadgeIcon({ project }: { project: Project | null }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [project?.id, project?.iconUrl]);
+
+  if (!project) {
+    return (
+      <span className="w-5 h-5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0d0d10] inline-flex items-center justify-center shrink-0 text-[#09090b] dark:text-[#fafafa]">
+        <BrandMark size={12} />
+      </span>
+    );
+  }
+
+  const safeIcon = !failed && isValidProjectIconUrl(project.iconUrl) ? project.iconUrl! : null;
+  if (safeIcon) {
+    return (
+      <img
+        src={safeIcon}
+        alt=""
+        onError={() => setFailed(true)}
+        className="w-5 h-5 rounded-md object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+      />
+    );
+  }
+
+  return (
+    <span className="w-5 h-5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 inline-flex items-center justify-center shrink-0 text-[9px] font-semibold tracking-tight text-zinc-700 dark:text-zinc-200 select-none">
+      {getMonogram(project.name)}
+    </span>
+  );
+}
+
 export function DashboardPage() {
   const {
+    user,
+    activeWorkspaceId,
     preferences,
     projects,
     projectsLoading,
@@ -105,6 +204,12 @@ export function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [targetProjectId, setTargetProjectId] = useState<string>('');
+  const [appQuery, setAppQuery] = useState('');
+
+  // Live server-backed AI providers, credits, and workspace connections
+  const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
+  const [billingInfo, setBillingInfo] = useState<CustomerBillingResponse | null>(null);
+  const [connectors, setConnectors] = useState<PublicConnector[]>([]);
 
   // Published Gallery templates (strictly owner-published; zero fake seeds)
   const [galleryTemplates, setGalleryTemplates] = useState<TemplateItem[]>([]);
@@ -122,6 +227,58 @@ export function DashboardPage() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAiProviders(activeWorkspaceId)
+      .then((list) => {
+        if (active) setAiProviders(list);
+      })
+      .catch(() => {
+        if (active) setAiProviders([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (!user) {
+      setBillingInfo(null);
+      return;
+    }
+    let active = true;
+    void apiRequest<CustomerBillingResponse>('/api/billing/me')
+      .then((res) => {
+        if (active) setBillingInfo(res);
+      })
+      .catch(() => {
+        if (active) setBillingInfo(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !activeWorkspaceId) {
+      setConnectors([]);
+      return;
+    }
+    let active = true;
+    void apiRequest<{ connectors: PublicConnector[] }>(
+      `/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/connectors`
+    )
+      .then((res) => {
+        if (active) setConnectors(res.connectors ?? []);
+      })
+      .catch(() => {
+        if (active) setConnectors([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, activeWorkspaceId]);
 
   const loadGallery = useCallback(async () => {
     setGalleryLoading(true);
@@ -167,9 +324,48 @@ export function DashboardPage() {
     [projects]
   );
 
+  const filteredApps = useMemo(() => {
+    const q = appQuery.trim().toLowerCase();
+    if (!q) return myApps;
+    return myApps.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  }, [myApps, appQuery]);
+
   const selectedTargetProject = targetProjectId
     ? myApps.find((p) => p.id === targetProjectId) ?? null
     : null;
+
+  const connectedProviders = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of connectors) {
+      if (c.status === 'connected') {
+        set.add(c.provider.toLowerCase());
+      }
+    }
+    for (const p of aiProviders) {
+      if (p.configured) {
+        set.add(p.id.toLowerCase());
+      }
+    }
+    return set;
+  }, [connectors, aiProviders]);
+
+  const billingBal = billingInfo?.usageBalance ?? null;
+  const activePlanName = billingInfo?.currentPlan?.name ?? null;
+  const remainingCredits =
+    billingBal && billingBal.monthlyAllowance !== null
+      ? Math.max(0, (billingBal.monthlyAllowance ?? 0) + billingBal.bonusCredits - billingBal.creditsUsedPeriod)
+      : billingBal && billingBal.bonusCredits > 0
+      ? billingBal.bonusCredits
+      : null;
+  const lowBalance =
+    billingBal !== null &&
+    billingBal.monthlyAllowance !== null &&
+    remainingCredits !== null &&
+    remainingCredits <= 10;
 
   const handleComposerSubmit = async (payload: {
     prompt: string;
@@ -307,29 +503,144 @@ export function DashboardPage() {
               submitting={submitting}
               externalError={submitError}
               headerSlot={
-                myApps.length > 0 ? (
-                  <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-[#141417]/80 px-3 py-1 text-[11px]">
-                    <span className="text-zinc-500">Target</span>
-                    <select
-                      aria-label="Target project"
-                      value={targetProjectId}
-                      onChange={(e) => setTargetProjectId(e.target.value)}
-                      className="bg-transparent font-medium text-[#09090b] dark:text-[#fafafa] outline-none max-w-[190px] truncate"
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {myApps.length > 0 && (
+                    <div
+                      className={`inline-flex items-center gap-2 rounded-full border pl-1.5 pr-2 py-1 text-[11px] transition-colors ${
+                        selectedTargetProject
+                          ? 'border-zinc-400 dark:border-zinc-500 bg-white dark:bg-[#16161a]'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-[#141417]/90 hover:border-zinc-300 dark:hover:border-zinc-700'
+                      }`}
                     >
-                      <option value="" className="bg-white dark:bg-zinc-900">
-                        + Create new app
-                      </option>
-                      {myApps.slice(0, 15).map((p) => (
-                        <option key={p.id} value={p.id} className="bg-white dark:bg-zinc-900">
-                          Continue: {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : undefined
+                      <TargetBadgeIcon project={selectedTargetProject} />
+                      <span className="text-zinc-500 font-medium">Target</span>
+                      <div className="relative inline-flex items-center">
+                        <select
+                          aria-label="Target project"
+                          value={targetProjectId}
+                          onChange={(e) => setTargetProjectId(e.target.value)}
+                          className="appearance-none bg-transparent pr-4 font-medium text-[#09090b] dark:text-[#fafafa] outline-none max-w-[180px] sm:max-w-[220px] truncate cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900">
+                            Create new app
+                          </option>
+                          {myApps.slice(0, 20).map((p) => (
+                            <option key={p.id} value={p.id} className="bg-white dark:bg-zinc-900">
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3 h-3 text-zinc-400 pointer-events-none absolute right-0" />
+                      </div>
+                      {selectedTargetProject && (
+                        <button
+                          type="button"
+                          onClick={() => setTargetProjectId('')}
+                          aria-label="Clear target project"
+                          title="Switch back to new app"
+                          className="w-4 h-4 rounded-full inline-flex items-center justify-center text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/billing')}
+                      title={activePlanName ? `${activePlanName} plan · Open Billing` : 'Open Billing & Credits'}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-mono tabular-nums transition-colors whitespace-nowrap ${
+                        lowBalance
+                          ? 'border-zinc-400 dark:border-zinc-500 bg-zinc-200/70 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa]'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-[#141417]/90 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <Coins className="w-3 h-3 text-zinc-500 shrink-0" />
+                      {remainingCredits !== null
+                        ? `${remainingCredits.toLocaleString()} credits${lowBalance ? ' · Low' : ''}`
+                        : activePlanName
+                        ? activePlanName
+                        : 'Credits & Billing'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/workspace')}
+                    title="Open AI App Builder"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-[#141417]/90 px-2.5 py-1 text-[11px] text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors whitespace-nowrap"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {(['gemini', 'openai', 'anthropic'] as const).map((pid) => {
+                        const isReady = connectedProviders.has(pid);
+                        return (
+                          <span
+                            key={pid}
+                            className={`inline-flex items-center ${isReady || aiProviders.length === 0 ? 'opacity-100' : 'opacity-40'}`}
+                          >
+                            <ProviderLogo providerId={pid} size={12} bare />
+                          </span>
+                        );
+                      })}
+                    </span>
+                    <span className="hidden sm:inline font-medium text-zinc-700 dark:text-zinc-300">
+                      AI Models
+                    </span>
+                  </button>
+                </div>
               }
               onSubmit={handleComposerSubmit}
             />
+          </div>
+
+          {/* Connected Studio Ecosystem Bar — Real Brand Logos Only */}
+          <div className="relative z-10 max-w-[780px] mx-auto rounded-2xl border border-zinc-200 dark:border-zinc-800/90 bg-white/75 dark:bg-[#0d0d10]/85 px-3.5 py-2.5 sm:px-4">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+              {STUDIO_ECOSYSTEM.map((group, gIdx) => (
+                <div key={group.group} className="inline-flex items-center gap-1.5">
+                  {gIdx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:inline-block h-3.5 w-px bg-zinc-200 dark:bg-zinc-800 mr-2.5"
+                    />
+                  )}
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mr-0.5">
+                    {group.group}
+                  </span>
+                  {group.items.map((item) => {
+                    const isConnected =
+                      connectedProviders.has(item.id) ||
+                      (item.providerKey ? connectedProviders.has(item.providerKey) : false);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => navigate(item.route)}
+                        title={
+                          isConnected
+                            ? `${item.label} · Connected`
+                            : `Open ${item.label}`
+                        }
+                        className="group inline-flex items-center gap-1.5 rounded-lg border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 hover:bg-zinc-100/80 dark:hover:bg-zinc-900 px-2 py-1 text-[11px] text-zinc-600 dark:text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors whitespace-nowrap"
+                      >
+                        <span className="relative inline-flex items-center justify-center">
+                          <ProviderLogo providerId={item.id} size={14} bare />
+                          {isConnected && (
+                            <span
+                              aria-label="Connected"
+                              className="w-1.5 h-1.5 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#0d0d10] absolute -top-0.5 -right-0.5"
+                            />
+                          )}
+                        </span>
+                        <span className="hidden sm:inline">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -383,6 +694,20 @@ export function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-1.5 pb-1">
+              {activeTab === 'my-apps' && myApps.length > 4 && (
+                <div className="relative hidden sm:flex items-center">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute left-2.5" />
+                  <input
+                    type="search"
+                    value={appQuery}
+                    onChange={(e) => setAppQuery(e.target.value)}
+                    placeholder="Filter apps..."
+                    aria-label="Filter apps"
+                    className="h-8 w-44 pl-8 pr-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs outline-none focus:border-zinc-400 dark:focus:border-zinc-600 placeholder:text-zinc-400"
+                  />
+                </div>
+              )}
+
               {activeTab === 'gallery' && isPlatformOwner && (
                 <button
                   type="button"
@@ -437,9 +762,9 @@ export function DashboardPage() {
                   ))}
                 </div>
               ) : myApps.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-6 py-12 text-center space-y-3">
-                  <div className="w-10 h-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] mx-auto flex items-center justify-center">
-                    <FolderOpen className="w-4 h-4 text-zinc-500" />
+                <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-6 py-12 text-center space-y-4">
+                  <div className="w-11 h-11 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] mx-auto flex items-center justify-center">
+                    <BrandMark size={20} />
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">No apps yet</p>
@@ -461,16 +786,49 @@ export function DashboardPage() {
                     <Plus className="w-3.5 h-3.5" />
                     Create your first app
                   </button>
+                  <div className="pt-2 flex items-center justify-center gap-3 text-[10px] font-mono text-zinc-400">
+                    <span>Built with</span>
+                    <div className="inline-flex items-center gap-2.5">
+                      {BUILT_WITH_STACK.map((s) => (
+                        <span key={s.id} title={s.label} className="inline-flex items-center gap-1">
+                          <ProviderLogo providerId={s.id} size={13} bare />
+                          <span className="hidden sm:inline text-zinc-500">{s.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : filteredApps.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-6 py-10 text-center space-y-2">
+                  <p className="text-sm font-medium">No apps match “{appQuery}”</p>
+                  <button
+                    type="button"
+                    onClick={() => setAppQuery('')}
+                    className="text-xs text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] underline underline-offset-4"
+                  >
+                    Clear filter
+                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-                  {myApps.slice(0, 12).map((project) => {
+                  {filteredApps.slice(0, 12).map((project) => {
                     const menuOpen = menuProjectId === project.id;
+                    const isTargeted = targetProjectId === project.id;
                     return (
                       <article
                         key={project.id}
-                        className="group relative rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden flex flex-col hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                        className={`group relative rounded-2xl border bg-white dark:bg-[#111113] overflow-hidden flex flex-col transition-colors ${
+                          isTargeted
+                            ? 'border-[#09090b] dark:border-[#fafafa] ring-1 ring-[#09090b]/15 dark:ring-[#fafafa]/20'
+                            : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
+                        }`}
                       >
+                        {isTargeted && (
+                          <div className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 rounded-md bg-[#09090b]/90 dark:bg-[#fafafa]/95 text-[#fafafa] dark:text-[#09090b] px-1.5 py-0.5 text-[10px] font-medium shadow-sm">
+                            <Crosshair className="w-2.5 h-2.5" />
+                            Target
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => navigate('/workspace', { projectId: project.id })}
@@ -479,10 +837,13 @@ export function DashboardPage() {
                           <div className="w-full aspect-[4/3] border-b border-zinc-200 dark:border-zinc-800/80 overflow-hidden bg-zinc-100 dark:bg-[#141417]">
                             <AppCardThumbnail project={project} />
                           </div>
-                          <div className="p-3 pr-9 space-y-0.5 min-w-0">
-                            <h3 className="font-display text-xs sm:text-sm font-semibold truncate text-[#09090b] dark:text-[#fafafa]">
-                              {project.name}
-                            </h3>
+                          <div className="p-3 pr-9 space-y-1 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <TargetBadgeIcon project={project} />
+                              <h3 className="font-display text-xs sm:text-sm font-semibold truncate text-[#09090b] dark:text-[#fafafa]">
+                                {project.name}
+                              </h3>
+                            </div>
                             <p className="text-[11px] text-zinc-500 truncate tabular-nums">
                               {project.fileCount} {project.fileCount === 1 ? 'file' : 'files'} ·{' '}
                               {formatRelativeDate(project.updatedAt)}
@@ -511,8 +872,39 @@ export function DashboardPage() {
                           {menuOpen && (
                             <div
                               role="menu"
-                              className="absolute right-0 bottom-8 z-30 w-40 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] shadow-xl p-1"
+                              className="absolute right-0 bottom-8 z-30 w-44 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] shadow-xl p-1"
                             >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuProjectId(null);
+                                  setTargetProjectId(isTargeted ? '' : project.id);
+                                  const el = document.querySelector<HTMLTextAreaElement>(
+                                    '#dashboard-prompt-composer textarea'
+                                  );
+                                  if (!isTargeted) {
+                                    el?.focus();
+                                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                  }
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg text-xs flex items-center gap-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              >
+                                <Crosshair className="w-3.5 h-3.5 text-zinc-500" />
+                                {isTargeted ? 'Clear target' : 'Target in composer'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuProjectId(null);
+                                  navigate('/workspace', { projectId: project.id });
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg text-xs flex items-center gap-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-zinc-500" />
+                                Open in Builder
+                              </button>
                               <button
                                 type="button"
                                 role="menuitem"
@@ -583,7 +975,7 @@ export function DashboardPage() {
               ) : galleryTemplates.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-6 py-12 text-center space-y-3">
                   <div className="w-10 h-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] mx-auto flex items-center justify-center">
-                    <LayoutGrid className="w-4 h-4 text-zinc-500" />
+                    <BrandMark size={18} />
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">No templates published yet</p>

@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { DailySeriesPoint, OwnerOverviewResponse, OwnerSection } from '../../ownerTypes';
 import type { Project } from '../../types';
+import { ProviderLogo } from '../ProviderLogo';
 import { MonochromeAreaChart, MonochromeBarChart } from './OwnerCharts';
 
 function formatBytes(bytes: number | null): string {
@@ -392,12 +393,25 @@ export function OwnerOverviewView({
             </button>
           </div>
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-            {healthRows.map((row) => (
-              <li key={row.label} className="px-5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="text-zinc-600 dark:text-zinc-400">{row.label}</span>
-                <span className="font-mono text-[11px] text-[#09090b] dark:text-[#fafafa]">{row.state}</span>
-              </li>
-            ))}
+            {healthRows.map((row) => {
+              const logoId =
+                row.label === 'Supabase Admin'
+                  ? 'supabase'
+                  : row.label === 'Stripe Billing'
+                  ? 'stripe'
+                  : row.label === 'AI Gateway'
+                  ? 'gemini'
+                  : null;
+              return (
+                <li key={row.label} className="px-5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+                    {logoId && <ProviderLogo providerId={logoId} size={14} bare />}
+                    {row.label}
+                  </span>
+                  <span className="font-mono text-[11px] text-[#09090b] dark:text-[#fafafa]">{row.state}</span>
+                </li>
+              );
+            })}
           </ul>
         </section>
 
@@ -506,7 +520,12 @@ export function OwnerOverviewView({
                   {data.recentDeployments.map((d) => (
                     <tr key={d.id}>
                       <td className="px-5 py-2.5 font-medium truncate max-w-[180px]">{d.projectName}</td>
-                      <td className="px-4 py-2.5 capitalize text-zinc-500">{d.provider}</td>
+                      <td className="px-4 py-2.5 capitalize text-zinc-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <ProviderLogo providerId={d.provider} size={14} bare />
+                          {d.provider}
+                        </span>
+                      </td>
                       <td className="px-5 py-2.5 text-right font-mono text-[11px]">{d.status}</td>
                     </tr>
                   ))}
