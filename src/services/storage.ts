@@ -13,10 +13,6 @@ import type {
 } from '../types';
 import { detectLanguage, encodeFileId, sanitizeFilePath } from '../utils/fileParser';
 
-const LOCAL_PROJECTS_KEY = 'aigobuild.projects.v1';
-const LOCAL_FILES_PREFIX = 'aigobuild.files.v1.';
-const LOCAL_MESSAGES_PREFIX = 'aigobuild.messages.v1.';
-const LOCAL_PREFS_KEY = 'aigobuild.prefs.v1';
 
 export const DEFAULT_PREFS: UserPreferences = {
   theme: 'dark',
@@ -43,46 +39,20 @@ function requireSupabase() {
   return supabase;
 }
 
-export function loadLocalPreferences(): UserPreferences {
-  try {
-    const raw = localStorage.getItem(LOCAL_PREFS_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw);
-    return {
-      theme: parsed.theme === 'light' ? 'light' : 'dark',
-      defaultMode: parsed.defaultMode === 'build' ? 'build' : 'plan',
-      defaultReasoning:
-        parsed.defaultReasoning === 'low' || parsed.defaultReasoning === 'high'
-          ? parsed.defaultReasoning
-          : 'medium',
-      autoPreview: typeof parsed.autoPreview === 'boolean' ? parsed.autoPreview : true,
-    };
-  } catch {
-    return DEFAULT_PREFS;
-  }
-}
+export function loadLocalPreferences(): UserPreferences { return DEFAULT_PREFS; }
 
-export function saveLocalPreferences(prefs: UserPreferences): void {
-  try { localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage is optional */ }
-}
+export function saveLocalPreferences(_prefs: UserPreferences): void { /* Authenticated preferences are persisted in Supabase profiles. */ }
 
-function readLocalProjects(): Project[] {
-  try { return JSON.parse(localStorage.getItem(LOCAL_PROJECTS_KEY) || '[]') as Project[]; } catch { return []; }
-}
-function writeLocalProjects(projects: Project[]): void {
-  localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(projects));
-}
-function readLocalFiles(projectId: string): ProjectFile[] {
-  try { return JSON.parse(localStorage.getItem(LOCAL_FILES_PREFIX + projectId) || '[]') as ProjectFile[]; } catch { return []; }
-}
-function writeLocalFiles(projectId: string, files: ProjectFile[]): void {
-  localStorage.setItem(LOCAL_FILES_PREFIX + projectId, JSON.stringify(files));
-}
-function readLocalMessages(projectId: string): ProjectMessage[] {
-  try { return JSON.parse(localStorage.getItem(LOCAL_MESSAGES_PREFIX + projectId) || '[]') as ProjectMessage[]; } catch { return []; }
-}
-function writeLocalMessages(projectId: string, messages: ProjectMessage[]): void {
-  localStorage.setItem(LOCAL_MESSAGES_PREFIX + projectId, JSON.stringify(messages));
+
+
+
+
+
+
+
+export function requireUserId(uid: string | null): string {
+  if (!uid) throw new Error('Sign in to AigoBuild before saving or accessing private project data.');
+  return uid;
 }
 
 function mapProject(row: Record<string, unknown>): Project {
@@ -137,7 +107,7 @@ export async function updateUserProfileRemote(uid: string, patch: Partial<UserPr
 }
 
 export async function listProjects(uid: string | null): Promise<Project[]> {
-  if (!uid) return readLocalProjects().sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!uid) return [];
   const { data, error } = await requireSupabase()
     .from('projects').select('*').eq('owner_id', uid).order('updated_at', { ascending: false }).limit(50);
   if (error) throw new Error(error.message);
@@ -151,6 +121,7 @@ export async function createProject(
     projectType?: ProjectType; mode?: AiMode; files?: Array<{ path: string; content: string }>;
   }
 ): Promise<{ project: Project; files: ProjectFile[] }> {
+  const ownerId = requireUserId(uid);
   const id = makeId('proj');
   const now = Date.now();
   const safeName = input.name.trim().slice(0, 100) || 'Untitled Project';
@@ -163,22 +134,17 @@ export async function createProject(
   }).filter((file): file is ProjectFile => file !== null);
   const status: ProjectStatus = normalizedFiles.some((file) => file.path === 'index.html') ? 'ready' : 'draft';
   const project: Project = {
-    id, ownerId: uid ?? 'local', name: safeName, description: safeDesc,
+    id, ownerId, name: safeName, description: safeDesc,
     templateId: input.templateId, iconUrl: input.iconUrl, projectType: input.projectType,
     mode, entryFile: 'index.html', fileCount: normalizedFiles.length, status,
     createdAt: now, updatedAt: now,
   };
 
-  if (!uid) {
-    writeLocalProjects([project, ...readLocalProjects()]);
-    writeLocalFiles(id, normalizedFiles);
-    writeLocalMessages(id, []);
-    return { project, files: normalizedFiles };
-  }
+  const client = requireSupabase();
 
   const client = requireSupabase();
   const { error: projectError } = await client.from('projects').insert({
-    id, owner_id: uid, name: safeName, description: safeDesc,
+    id, owner_id: ownerId, name: safeName, description: safeDesc,
     template_id: input.templateId ?? null, icon_url: input.iconUrl ?? null,
     project_type: input.projectType ?? null, mode, entry_file: 'index.html',
     file_count: normalizedFiles.length, status,
@@ -187,12 +153,12 @@ export async function createProject(
 
   if (normalizedFiles.length) {
     const rows = normalizedFiles.map((file) => ({
-      id: file.id, project_id: id, owner_id: uid, path: file.path,
+      id: file.id, project_id: id, owner_id: ownerId, path: file.path,
       language: file.language, content: file.content,
     }));
     const { error } = await client.from('project_files').insert(rows);
     if (error) {
-      await client.from('projects').delete().eq('id', id).eq('owner_id', uid);
+      await client.from('projects').delete().eq('id', id).eq('owner_id', ownerId);
       throw new Error(error.message);
     }
   }
@@ -204,10 +170,7 @@ export async function updateProjectMeta(
   projectId: string,
   updates: Partial<Pick<Project, 'name' | 'description' | 'mode' | 'entryFile' | 'fileCount' | 'status' | 'iconUrl' | 'projectType'>>
 ): Promise<void> {
-  if (!uid) {
-    writeLocalProjects(readLocalProjects().map((project) => project.id === projectId ? { ...project, ...updates, updatedAt: Date.now() } : project));
-    return;
-  }
+  const ownerId = requireUserId(uid);
   const payload: Record<string, unknown> = {};
   if (updates.name !== undefined) payload.name = updates.name.trim().slice(0, 100);
   if (updates.description !== undefined) payload.description = updates.description.slice(0, 400);
@@ -218,19 +181,14 @@ export async function updateProjectMeta(
   if (updates.iconUrl !== undefined) payload.icon_url = updates.iconUrl.slice(0, 280000);
   if (updates.projectType !== undefined) payload.project_type = updates.projectType;
   payload.updated_at = new Date().toISOString();
-  const { error } = await requireSupabase().from('projects').update(payload).eq('id', projectId).eq('owner_id', uid);
+  const { error } = await requireSupabase().from('projects').update(payload).eq('id', projectId).eq('owner_id', ownerId);
   if (error) throw new Error(error.message);
 }
 
 export async function deleteProject(uid: string | null, projectId: string): Promise<void> {
-  if (!uid) {
-    writeLocalProjects(readLocalProjects().filter((project) => project.id !== projectId));
-    localStorage.removeItem(LOCAL_FILES_PREFIX + projectId);
-    localStorage.removeItem(LOCAL_MESSAGES_PREFIX + projectId);
-    return;
-  }
+  const ownerId = requireUserId(uid);
   const client = requireSupabase();
-  const files = await client.from('project_files').delete().eq('project_id', projectId).eq('owner_id', uid);
+  const files = await client.from('project_files').delete().eq('project_id', projectId).eq('owner_id', ownerId);
   if (files.error) throw new Error(files.error.message);
   const messages = await client.from('project_messages').delete().eq('project_id', projectId).eq('owner_id', uid);
   if (messages.error) throw new Error(messages.error.message);
@@ -239,7 +197,7 @@ export async function deleteProject(uid: string | null, projectId: string): Prom
 }
 
 export async function listProjectFiles(uid: string | null, projectId: string): Promise<ProjectFile[]> {
-  if (!uid) return readLocalFiles(projectId).sort((a, b) => a.path.localeCompare(b.path));
+  if (!uid) return [];
   const { data, error } = await requireSupabase()
     .from('project_files').select('*').eq('project_id', projectId).eq('owner_id', uid).order('path');
   if (error) throw new Error(error.message);
@@ -250,14 +208,10 @@ export async function listProjectFiles(uid: string | null, projectId: string): P
 }
 
 export async function saveProjectFiles(uid: string | null, projectId: string, files: ProjectFile[]): Promise<void> {
-  if (!uid) {
-    writeLocalFiles(projectId, files);
-    writeLocalProjects(readLocalProjects().map((project) => project.id === projectId ? { ...project, fileCount: files.length, updatedAt: Date.now() } : project));
-    return;
-  }
+  const ownerId = requireUserId(uid);
   const client = requireSupabase();
   const rows = files.slice(0, 100).map((file) => ({
-    id: file.id, project_id: projectId, owner_id: uid, path: file.path.slice(0, 200),
+    id: file.id, project_id: projectId, owner_id: ownerId, path: file.path.slice(0, 200),
     language: file.language.slice(0, 40), content: file.content.slice(0, 200000),
   }));
   if (rows.length) {
@@ -271,17 +225,14 @@ export async function saveProjectFiles(uid: string | null, projectId: string, fi
 }
 
 export async function deleteProjectFile(uid: string | null, projectId: string, fileId: string): Promise<void> {
-  if (!uid) {
-    writeLocalFiles(projectId, readLocalFiles(projectId).filter((file) => file.id !== fileId));
-    return;
-  }
+  const ownerId = requireUserId(uid);
   const { error } = await requireSupabase().from('project_files').delete()
     .eq('project_id', projectId).eq('id', fileId).eq('owner_id', uid);
   if (error) throw new Error(error.message);
 }
 
 export async function listProjectMessages(uid: string | null, projectId: string): Promise<ProjectMessage[]> {
-  if (!uid) return readLocalMessages(projectId).sort((a, b) => a.createdAt - b.createdAt);
+  if (!uid) return [];
   const { data, error } = await requireSupabase().from('project_messages').select('*')
     .eq('project_id', projectId).eq('owner_id', uid).order('created_at', { ascending: true }).limit(100);
   if (error) throw new Error(error.message);
@@ -301,13 +252,10 @@ export async function saveProjectMessage(
   projectId: string,
   message: Omit<ProjectMessage, 'id' | 'createdAt'>
 ): Promise<ProjectMessage> {
+  const ownerId = requireUserId(uid);
   const full: ProjectMessage = { ...message, id: makeId('msg'), createdAt: Date.now() };
-  if (!uid) {
-    writeLocalMessages(projectId, [...readLocalMessages(projectId), full]);
-    return full;
-  }
   const { error } = await requireSupabase().from('project_messages').insert({
-    id: full.id, project_id: projectId, owner_id: uid, role: full.role,
+    id: full.id, project_id: projectId, owner_id: ownerId, role: full.role,
     mode: full.mode, content: full.content.slice(0, 60000),
     file_paths: full.filePaths.slice(0, 40),
     error_message: full.errorMessage?.slice(0, 1000) ?? null,
