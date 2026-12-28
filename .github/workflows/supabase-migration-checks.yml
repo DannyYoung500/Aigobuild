@@ -5,6 +5,7 @@ on:
     branches:
       - feat/complete-supabase-migration
       - feat/visual-builder-workspace
+      - feat/supabase-user-data-only
     paths:
       - "src/**"
       - "server/**"
