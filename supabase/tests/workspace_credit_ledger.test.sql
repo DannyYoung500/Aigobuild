@@ -138,6 +138,6 @@ begin
   end;
   if not v_caught then raise exception 'workspace with credit history must be retained for ledger integrity'; end if;
 end;
-$;
+$$;
 
 rollback;
