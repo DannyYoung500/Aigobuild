@@ -1,5 +1,5 @@
--- Return the current workspace balance on idempotent replay.
--- The ledger's balance_after remains the historical post-transaction balance.
+-- Return the current workspace balance on retry.
+-- The original ledger row retains its historical balance_after.
 
 create or replace function public.apply_workspace_credit_transaction(
   p_workspace_id text,
@@ -18,18 +18,11 @@ declare
   v_ledger_id uuid;
   v_new_balance bigint;
 begin
-  if p_workspace_id is null or btrim(p_workspace_id) = '' then
-    raise exception 'Workspace is required' using errcode = '22023';
-  end if;
-  if p_amount is null or p_amount = 0 then
-    raise exception 'Credit transaction amount must be non-zero' using errcode = '22023';
-  end if;
+  if p_workspace_id is null or btrim(p_workspace_id) = '' then raise exception 'Workspace is required' using errcode = '22023'; end if;
+  if p_amount is null or p_amount = 0 then raise exception 'Credit transaction amount must be non-zero' using errcode = '22023'; end if;
   if p_entry_type is null or p_entry_type not in (
-    'subscription_grant','credit_purchase','promotional_grant',
-    'usage_charge','refund','expiry','manual_adjustment'
-  ) then
-    raise exception 'Unsupported credit transaction type' using errcode = '22023';
-  end if;
+    'subscription_grant','credit_purchase','promotional_grant','usage_charge','refund','expiry','manual_adjustment'
+  ) then raise exception 'Unsupported credit transaction type' using errcode = '22023'; end if;
   if p_entry_type in ('subscription_grant','credit_purchase','promotional_grant','refund') and p_amount < 0 then
     raise exception 'This credit transaction type must add credits' using errcode = '22023';
   end if;
@@ -58,7 +51,9 @@ begin
   if found then
     if v_existing.amount <> p_amount
        or v_existing.entry_type <> p_entry_type
-       or v_existing.actor_user_id is distinct from p_actor_user_id then
+       or v_existing.actor_user_id is distinct from p_actor_user_id
+       or v_existing.description <> coalesce(p_description,'')
+       or v_existing.metadata <> p_metadata then
       raise exception 'Idempotency key was already used for a different credit transaction' using errcode = '23505';
     end if;
     return jsonb_build_object(
@@ -69,9 +64,7 @@ begin
   end if;
 
   v_new_balance := v_balance + p_amount;
-  if v_new_balance < 0 then
-    raise exception 'Insufficient workspace credits' using errcode = 'P0001';
-  end if;
+  if v_new_balance < 0 then raise exception 'Insufficient workspace credits' using errcode = 'P0001'; end if;
 
   insert into public.workspace_credit_ledger (
     workspace_id,actor_user_id,entry_type,amount,balance_after,idempotency_key,description,metadata
