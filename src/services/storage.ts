@@ -105,7 +105,7 @@ export async function updateUserProfileRemote(uid: string, patch: Partial<UserPr
 export async function listProjects(uid: string | null): Promise<Project[]> {
   if (!uid) return [];
   const { data, error } = await requireSupabase()
-    .from('projects').select('*').eq('owner_id', ownerId).order('updated_at', { ascending: false }).limit(50);
+    .from('projects').select('*').eq('owner_id', uid).order('updated_at', { ascending: false }).limit(50);
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => mapProject(row as Record<string, unknown>));
 }
@@ -184,9 +184,9 @@ export async function deleteProject(uid: string | null, projectId: string): Prom
   const client = requireSupabase();
   const files = await client.from('project_files').delete().eq('project_id', projectId).eq('owner_id', ownerId);
   if (files.error) throw new Error(files.error.message);
-  const messages = await client.from('project_messages').delete().eq('project_id', projectId).eq('owner_id', uid);
+  const messages = await client.from('project_messages').delete().eq('project_id', projectId).eq('owner_id', ownerId);
   if (messages.error) throw new Error(messages.error.message);
-  const project = await client.from('projects').delete().eq('id', projectId).eq('owner_id', uid);
+  const project = await client.from('projects').delete().eq('id', projectId).eq('owner_id', ownerId);
   if (project.error) throw new Error(project.error.message);
 }
 
@@ -214,14 +214,14 @@ export async function saveProjectFiles(uid: string | null, projectId: string, fi
   }
   const { error } = await client.from('projects').update({
     file_count: rows.length, updated_at: new Date().toISOString(),
-  }).eq('id', projectId).eq('owner_id', uid);
+  }).eq('id', projectId).eq('owner_id', ownerId);
   if (error) throw new Error(error.message);
 }
 
 export async function deleteProjectFile(uid: string | null, projectId: string, fileId: string): Promise<void> {
   const ownerId = requireUserId(uid);
   const { error } = await requireSupabase().from('project_files').delete()
-    .eq('project_id', projectId).eq('id', fileId).eq('owner_id', uid);
+    .eq('project_id', projectId).eq('id', fileId).eq('owner_id', ownerId);
   if (error) throw new Error(error.message);
 }
 
