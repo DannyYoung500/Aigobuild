@@ -163,7 +163,7 @@ begin
     raise exception 'Credit transaction amount must be non-zero' using errcode = '22023';
   end if;
 
-  if p_entry_type not in (
+  if p_entry_type is null or p_entry_type not in (
     'subscription_grant','credit_purchase','promotional_grant',
     'usage_charge','refund','expiry','manual_adjustment'
   ) then
