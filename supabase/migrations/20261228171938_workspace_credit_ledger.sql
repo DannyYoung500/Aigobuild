@@ -4,7 +4,7 @@
 
 create table if not exists public.workspace_credit_accounts (
   workspace_id text primary key
-    references public.workspaces(id) on delete restrict,
+    references public.workspaces(id) on delete cascade,
   balance bigint not null default 0
     check (balance >= 0),
   created_at timestamptz not null default now(),
