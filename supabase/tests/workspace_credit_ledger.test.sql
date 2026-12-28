@@ -8,6 +8,7 @@ do $$
 declare
   v_user_id uuid := gen_random_uuid();
   v_workspace_id text := 'credit-ledger-test-' || gen_random_uuid()::text;
+  v_empty_workspace_id text := 'empty-credit-ledger-test-' || gen_random_uuid()::text;
   v_result jsonb;
   v_balance bigint;
   v_ledger_count bigint;
@@ -50,6 +51,14 @@ begin
 
   insert into public.workspaces (id,name,owner_id)
   values (v_workspace_id,'Temporary credit ledger test',v_user_id);
+
+  -- An unused workspace can still be deleted; its empty account cascades away.
+  insert into public.workspaces (id,name,owner_id)
+  values (v_empty_workspace_id,'Temporary empty workspace',v_user_id);
+  delete from public.workspaces where id=v_empty_workspace_id;
+  if exists (select 1 from public.workspace_credit_accounts where workspace_id=v_empty_workspace_id) then
+    raise exception 'empty workspace deletion must remove its empty credit account';
+  end if;
 
   select balance into v_balance
   from public.workspace_credit_accounts
@@ -120,7 +129,15 @@ begin
     v_caught := true;
   end;
   if not v_caught then raise exception 'ledger rows must be immutable'; end if;
+
+  v_caught := false;
+  begin
+    delete from public.workspaces where id=v_workspace_id;
+  exception when foreign_key_violation then
+    v_caught := true;
+  end;
+  if not v_caught then raise exception 'workspace with credit history must be retained for ledger integrity'; end if;
 end;
-$$;
+$;
 
 rollback;
