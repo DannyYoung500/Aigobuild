@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js';
 import { resolveSupabasePublicConfig } from './supabaseConfig';
 
 const config = resolveSupabasePublicConfig(
@@ -6,6 +7,8 @@ const config = resolveSupabasePublicConfig(
 );
 
 export const isSupabaseConfigured = config !== null;
+
+export const supabase = config ? createClient(config.url, config.publishableKey, { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true, flowType: 'pkce' } }) : null;
 
 export type SupabaseConnectionStatus =
   | { status: 'connected'; message: string }
@@ -18,7 +21,7 @@ export type SupabaseConnectionStatus =
  * be protected by Row Level Security policies.
  */
 export async function checkSupabaseConnection(): Promise<SupabaseConnectionStatus> {
-  if (!config) {
+  if (!config || !supabase) {
     return {
       status: 'not_configured',
       message: 'Supabase public environment variables are not configured.',
