@@ -298,30 +298,66 @@ async function startServer() {
       return;
     }
 
-    const ai = createGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
-      });
+    const groqKey = process.env.GROQ_API_KEY?.trim() || '';
+    const geminiKeyConfigured = Boolean(
+      process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
+    );
+    const candidates = getAutoModelCandidates({
+      mode: 'plan',
+      hasGroqKey: Boolean(groqKey),
+      hasGeminiKey: geminiKeyConfigured,
+    });
+    if (candidates.length === 0) {
+      res.status(503).json({ error: 'No free AI model is currently available.' });
       return;
     }
 
-    try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        input: `Write a concise 2 to 4 word project title for this app idea. Return only the title with no quotes or punctuation.\n\nIdea: ${parsed.data.prompt}`,
-        store: false,
-      });
-      const title = (interaction.output_text ?? '').trim().replace(/^["']|["']$/g, '').slice(0, 60);
-      if (!title) {
-        res.status(502).json({ error: 'Model returned an empty title.' });
-        return;
+    let titleText = '';
+    for (const candidate of candidates) {
+      try {
+        if (candidate.provider === 'groq') {
+          const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${groqKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: candidate.model,
+              stream: false,
+              messages: [{
+                role: 'user',
+                content: `Write a concise 2 to 4 word project title for this app idea. Return only the title with no quotes or punctuation.\\n\\nIdea: ${parsed.data.prompt}`,
+              }],
+            }),
+          });
+          if (!upstream.ok) continue;
+          const payload = await upstream.json() as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          titleText = payload.choices?.[0]?.message?.content?.trim() ?? '';
+        } else {
+          const ai = createGeminiClient();
+          if (!ai) continue;
+          const interaction = await ai.interactions.create({
+            model: candidate.model,
+            input: `Write a concise 2 to 4 word project title for this app idea. Return only the title with no quotes or punctuation.\\n\\nIdea: ${parsed.data.prompt}`,
+            store: false,
+          });
+          titleText = (interaction.output_text ?? '').trim();
+        }
+        if (titleText) break;
+      } catch {
+        // Try the next approved free candidate; never fall back to a paid model.
       }
-      res.json({ title });
-    } catch (error) {
-      const mapped = formatGeminiError(error);
-      res.status(mapped.status).json({ error: mapped.message });
     }
+
+    const title = titleText.trim().replace(/^["']|["']$/g, '').slice(0, 60);
+    if (!title) {
+      res.status(502).json({ error: 'Free AI title generation is temporarily unavailable.' });
+      return;
+    }
+    res.json({ title });
   });
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
@@ -335,7 +371,6 @@ async function startServer() {
 
     const {
       mode,
-      provider,
       reasoning,
       messages,
       files,
