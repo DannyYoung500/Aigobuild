@@ -494,7 +494,12 @@ async function startServer() {
     const geminiClient = provider === 'gemini' ? createGeminiClient(workspaceGeminiKey) : null;
     const groqKey = process.env.GROQ_API_KEY?.trim() || '';
 
-    if (provider === 'groq' && !groqKey) {\n      if (reservationId) failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Free Groq model is not configured' });\n      res.status(503).json({ error: 'No free AI model is currently available. Please try again later.' });\n      return;\n    }\n    if (provider === 'openai' && !openAiKey) {
+    if (provider === 'groq' && !groqKey) {
+      if (reservationId) failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Free Groq model is not configured' });
+      res.status(503).json({ error: 'No free AI model is currently available. Please try again later.' });
+      return;
+    }
+    if (provider === 'openai' && !openAiKey) {
       if (reservationId) {
         failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
       }
@@ -558,7 +563,9 @@ async function startServer() {
           .join('\n\n');
         const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
 
-        const upstream = await fetch(\n          provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',\n          {
+        const upstream = await fetch(
+          provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',
+          {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${provider === 'groq' ? groqKey : openAiKey}`,
