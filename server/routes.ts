@@ -53,7 +53,7 @@ apiRouter.get('/platform/status', (_req: Request, res: Response) => {
   res.json({
     ok: true,
     aiConfigured,
-    model: 'gemini-helium',
+    model: 'auto',
     persistentEncryption: isPersistentEncryptionConfigured(),
     authProvider: 'supabase',
     maintenanceMode: settings.maintenanceMode,
