@@ -91,7 +91,7 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
     signal: params.signal,
     body: JSON.stringify({
       mode: params.mode,
-      provider: params.provider ?? 'gemini',
+      provider: 'auto',
       reasoning: params.reasoning,
       projectName: params.projectName,
       projectId: params.projectId,
