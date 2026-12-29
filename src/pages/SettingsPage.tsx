@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ReasoningDepthSelector } from '../components/RichSelect';
 import settingsPhoto from '../assets/images/landing_hero_monolith_1798392391317.jpg';
 import { useApp } from '../context/AppContext';
 import type { AiMode, ReasoningLevel } from '../types';
@@ -522,16 +523,15 @@ export function SettingsPage() {
                         </label>
                         <p className="text-xs text-zinc-500">Controls AI thinking depth on chat and code generation.</p>
                       </div>
-                      <select
+                      <ReasoningDepthSelector
                         id="pref-reasoning"
                         value={preferences.defaultReasoning}
-                        onChange={(e) => void updatePreferences({ defaultReasoning: e.target.value as ReasoningLevel })}
-                        className="h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181f] text-xs font-medium focus:outline-none focus:border-violet-500 shrink-0"
-                      >
-                        <option value="low">Fast</option>
-                        <option value="medium">Balanced</option>
-                        <option value="high">Deep</option>
-                      </select>
+                        onChange={(level: ReasoningLevel) => void updatePreferences({ defaultReasoning: level })}
+                        size="sm"
+                        direction="down"
+                        align="right"
+                        ariaLabel="Reasoning depth"
+                      />
                     </div>
 
                     <div className="p-4 flex items-center justify-between gap-4">

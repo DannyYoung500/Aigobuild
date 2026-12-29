@@ -45,6 +45,7 @@ import { GuidedQuestionsCard } from '../components/GuidedQuestionsCard';
 import { PlanChecklistCard } from '../components/PlanChecklistCard';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
+import { RichSelect } from '../components/RichSelect';
 import { ScreenshotViewerModal } from '../components/ScreenshotViewerModal';
 import { VisualEditModal, type SelectedElementInfo } from '../components/VisualEditModal';
 import { WorkspaceChatComposer } from '../components/WorkspaceChatComposer';
@@ -171,7 +172,23 @@ export function WorkspacePage() {
   const [queuedAttachments, setQueuedAttachments] = useState<PromptAttachment[]>([]);
   const [selectedConnectorIds, setSelectedConnectorIds] = useState<string[]>([]);
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
-  const [aiProvider, setAiProvider] = useState<AiProvider>('gemini');
+  const [aiProvider, setAiProviderState] = useState<AiProvider>(() => {
+    try {
+      const saved = window.localStorage.getItem('aigobuild.preferred.provider');
+      if (saved === 'gemini' || saved === 'openai' || saved === 'anthropic') return saved;
+    } catch {
+      // ignore storage failures
+    }
+    return 'gemini';
+  });
+  const setAiProvider = useCallback((next: AiProvider) => {
+    setAiProviderState(next);
+    try {
+      window.localStorage.setItem('aigobuild.preferred.provider', next);
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
   const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
   const [billingInfo, setBillingInfo] = useState<CustomerBillingResponse | null>(null);
   const [buildComplexity, setBuildComplexity] = useState<string>('standard');
@@ -2267,33 +2284,35 @@ export function WorkspacePage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <div className="flex items-center gap-2 min-w-0">
                       <Coins className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                      <select
-                        aria-label={mode === 'build' ? 'Build complexity tier' : 'Chat complexity tier'}
+                      <RichSelect
+                        ariaLabel={mode === 'build' ? 'Build complexity tier' : 'Chat complexity tier'}
                         value={activeComplexity}
-                        onChange={(e) => {
-                          if (mode === 'build') setBuildComplexity(e.target.value);
-                          else setChatComplexity(e.target.value);
+                        onChange={(val) => {
+                          if (mode === 'build') setBuildComplexity(val);
+                          else setChatComplexity(val);
                         }}
-                        className="rounded-md border border-zinc-800 bg-[#141418] px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500"
-                      >
-                        {mode === 'build' ? (
-                          <>
-                            <option value="simple">Simple build</option>
-                            <option value="standard">Standard build</option>
-                            <option value="complex">Complex build</option>
-                            <option value="major_rebuild">Major rebuild</option>
-                          </>
-                        ) : (
-                          <>
-                            <option value="simple">Simple chat</option>
-                            <option value="technical">Technical</option>
-                            <option value="code_explanation">Code explanation</option>
-                            <option value="complex_code">Complex code</option>
-                            <option value="large_analysis">Large analysis</option>
-                            <option value="agent_task">Agent task (approval)</option>
-                          </>
-                        )}
-                      </select>
+                        direction="up"
+                        size="xs"
+                        triggerClassName="border-zinc-800 bg-[#141418] text-zinc-200"
+                        menuClassName="min-w-[230px]"
+                        options={
+                          mode === 'build'
+                            ? [
+                                { value: 'simple', label: 'Simple build', description: 'Single-page update or landing view' },
+                                { value: 'standard', label: 'Standard build', description: 'Typical app or business site' },
+                                { value: 'complex', label: 'Complex build', description: 'Multi-workflow app or backend' },
+                                { value: 'major_rebuild', label: 'Major rebuild', description: 'Full redesign or restructure' },
+                              ]
+                            : [
+                                { value: 'simple', label: 'Simple chat', description: 'Quick answer per response' },
+                                { value: 'technical', label: 'Technical', description: 'Architecture & debugging help' },
+                                { value: 'code_explanation', label: 'Code explanation', description: 'Line-by-line walkthrough' },
+                                { value: 'complex_code', label: 'Complex code', description: 'Deeper code generation' },
+                                { value: 'large_analysis', label: 'Large analysis', description: 'Multi-file project review' },
+                                { value: 'agent_task', label: 'Agent task', description: 'Estimated & approved first', badge: 'Approval' },
+                              ]
+                        }
+                      />
                       <span className="font-mono tabular-nums text-zinc-200">
                         {creditEstimate.requiresApproval
                           ? 'Approval req.'

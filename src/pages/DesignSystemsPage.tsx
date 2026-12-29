@@ -12,6 +12,7 @@ import {
   type DesignSystemRecord,
 } from '../utils/designSystem';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import designPhoto from '../assets/images/docs_visual_design_1798542809395.jpg';
 
 export function DesignSystemsPage() {
@@ -256,22 +257,22 @@ export function DesignSystemsPage() {
               />
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              <select
-                aria-label="Select target project"
-                value={chosenProjectId}
-                onChange={(e) => setTargetProjectId(e.target.value)}
-                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs"
-              >
-                {activeProjects.length === 0 ? (
-                  <option value="">No projects yet</option>
-                ) : (
-                  activeProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))
-                )}
-              </select>
+              <div className="w-52 min-w-0">
+                <RichSelect
+                  ariaLabel="Select target project"
+                  value={chosenProjectId}
+                  onChange={setTargetProjectId}
+                  disabled={activeProjects.length === 0}
+                  searchable={activeProjects.length > 5}
+                  placeholder="No projects yet"
+                  options={activeProjects.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                    icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+                  }))}
+                />
+              </div>
               <button
                 type="button"
                 disabled={!chosenProjectId}

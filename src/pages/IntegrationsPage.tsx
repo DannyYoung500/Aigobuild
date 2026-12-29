@@ -15,7 +15,9 @@ import {
 import { AppShell } from '../components/AppShell';
 import { CustomConnectorsPanel } from '../components/CustomConnectorsPanel';
 import { GoogleWorkspacePanel, type GoogleServiceKind } from '../components/GoogleWorkspacePanel';
+import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
+import integrationsPhoto from '../assets/images/build_portals_mono_1798392392623.jpg';
 import { UserAvatar } from '../components/UserAvatar';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
@@ -764,6 +766,15 @@ export function IntegrationsPage() {
       }
     >
       <div className="max-w-4xl mx-auto space-y-7 pb-24">
+        <PageMediaBanner
+          compact
+          eyebrow="Connected Ecosystem"
+          title="Plug in your live stack"
+          description="Authorize Google Workspace, GitHub, Vercel, Supabase, Figma, Slack, Stripe, and Paystack with encrypted server-side credential storage."
+          imageSrc={integrationsPhoto}
+          imageAlt="Minimal monochrome architectural portals representing connected integrations"
+          logos={['google', 'github', 'vercel', 'supabase', 'figma', 'slack', 'stripe', 'paystack']}
+        />
         {user && !persistentEncryption && (
           <div className="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 px-4 py-3 flex items-start gap-2.5 text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

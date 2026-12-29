@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { GitCompare, History, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import checkpointsPhoto from '../assets/images/docs_database_schema_1798542810952.jpg';
 import { useApp } from '../context/AppContext';
 import { listProjectFiles, saveProjectFiles, updateProjectMeta } from '../services/storage';
@@ -122,22 +123,22 @@ export function CheckpointsPage() {
 
       {/* Controls */}
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row gap-3">
-        <select
-          aria-label="Select project"
-          value={projectId}
-          onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs sm:w-56"
-        >
-          {activeProjects.length === 0 ? (
-            <option value="">No projects yet</option>
-          ) : (
-            activeProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))
-          )}
-        </select>
+        <div className="sm:w-56 min-w-0">
+          <RichSelect
+            ariaLabel="Select project"
+            value={projectId}
+            onChange={setSelectedProjectId}
+            disabled={activeProjects.length === 0}
+            searchable={activeProjects.length > 5}
+            placeholder="No projects yet"
+            options={activeProjects.map((p) => ({
+              value: p.id,
+              label: p.name,
+              description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+              icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+            }))}
+          />
+        </div>
         <input
           type="text"
           value={label}

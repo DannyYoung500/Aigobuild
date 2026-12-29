@@ -14,6 +14,7 @@ import { listProjectFiles } from '../services/storage';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import { scanProjectSecurity, type SecurityScanReport } from '../utils/securityScanner';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import securityPhoto from '../assets/images/docs_security_vault_1798542810929.jpg';
 
 interface EnvCheckResponse {
@@ -118,22 +119,22 @@ export function SecurityPage() {
         logos={['supabase', 'firebase', 'sentry', 'cloudflare', 'auth']}
       />
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <select
-          aria-label="Select project to scan"
-          value={projectId}
-          onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs flex-1 sm:max-w-xs"
-        >
-          {activeProjects.length === 0 ? (
-            <option value="">No projects yet</option>
-          ) : (
-            activeProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))
-          )}
-        </select>
+        <div className="flex-1 sm:max-w-xs min-w-0">
+          <RichSelect
+            ariaLabel="Select project to scan"
+            value={projectId}
+            onChange={(val) => setSelectedProjectId(val)}
+            disabled={activeProjects.length === 0}
+            searchable={activeProjects.length > 5}
+            placeholder="No projects yet"
+            options={activeProjects.map((p) => ({
+              value: p.id,
+              label: p.name,
+              description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+              icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+            }))}
+          />
+        </div>
 
         <div className="flex items-center gap-2 sm:ml-auto">
           {report && report.findings.length > 0 && (

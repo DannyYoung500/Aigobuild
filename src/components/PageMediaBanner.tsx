@@ -11,6 +11,7 @@ interface PageMediaBannerProps {
   logos?: readonly string[];
   actions?: ReactNode;
   compact?: boolean;
+  tone?: 'auto' | 'dark';
 }
 
 /**
@@ -26,11 +27,19 @@ export function PageMediaBanner({
   logos = [],
   actions,
   compact = false,
+  tone = 'auto',
 }: PageMediaBannerProps) {
   const [failed, setFailed] = useState(false);
+  const isDark = tone === 'dark';
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f0f12] grid md:grid-cols-12 items-stretch">
+    <section
+      className={`relative overflow-hidden rounded-2xl border grid md:grid-cols-12 items-stretch ${
+        isDark
+          ? 'border-zinc-800 bg-[#0f0f12]'
+          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f0f12]'
+      }`}
+    >
       <div
         className={`md:col-span-7 lg:col-span-8 flex flex-col justify-between gap-4 ${
           compact ? 'p-5 sm:p-6' : 'p-6 sm:p-8'
@@ -42,13 +51,13 @@ export function PageMediaBanner({
             <span>{eyebrow}</span>
           </div>
           <h2
-            className={`font-display font-semibold tracking-[-0.03em] leading-[1.12] text-[#09090b] dark:text-[#fafafa] text-balance ${
-              compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
-            }`}
+            className={`font-display font-semibold tracking-[-0.03em] leading-[1.12] text-balance ${
+              isDark ? 'text-[#fafafa]' : 'text-[#09090b] dark:text-[#fafafa]'
+            } ${compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'}`}
           >
             {title}
           </h2>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+          <p className={`text-sm leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600 dark:text-zinc-400'}`}>
             {description}
           </p>
         </div>
@@ -60,7 +69,9 @@ export function PageMediaBanner({
                 <span
                   key={logoId}
                   title={displayBrandLabel(logoId)}
-                  className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400"
+                  className={`inline-flex items-center gap-1.5 text-[11px] ${
+                    isDark ? 'text-zinc-400' : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
                 >
                   <ProviderLogo providerId={logoId} size={14} bare />
                   <span className="hidden sm:inline">{displayBrandLabel(logoId)}</span>
@@ -73,9 +84,11 @@ export function PageMediaBanner({
       </div>
 
       <div
-        className={`md:col-span-5 lg:col-span-4 relative overflow-hidden border-t md:border-t-0 md:border-l border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-[#141418] ${
-          compact ? 'min-h-[140px] md:min-h-[160px]' : 'min-h-[180px] md:min-h-[220px]'
-        }`}
+        className={`md:col-span-5 lg:col-span-4 relative overflow-hidden border-t md:border-t-0 md:border-l ${
+          isDark
+            ? 'border-zinc-800 bg-[#141418]'
+            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-[#141418]'
+        } ${compact ? 'min-h-[140px] md:min-h-[160px]' : 'min-h-[180px] md:min-h-[220px]'}`}
       >
         {!failed ? (
           <>
@@ -89,11 +102,21 @@ export function PageMediaBanner({
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-white/55 via-transparent to-transparent dark:from-[#0f0f12]/70 dark:via-[#0f0f12]/15 dark:to-transparent"
+              className={`absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r ${
+                isDark
+                  ? 'from-[#0f0f12]/70 via-[#0f0f12]/15 to-transparent'
+                  : 'from-white/55 via-transparent to-transparent dark:from-[#0f0f12]/70 dark:via-[#0f0f12]/15 dark:to-transparent'
+              }`}
             />
           </>
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-200 to-zinc-100 dark:from-[#1b1b22] dark:to-[#0f0f12] text-zinc-400">
+          <div
+            className={`absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br text-zinc-400 ${
+              isDark
+                ? 'from-[#1b1b22] to-[#0f0f12]'
+                : 'from-zinc-200 to-zinc-100 dark:from-[#1b1b22] dark:to-[#0f0f12]'
+            }`}
+          >
             <BrandMark size={26} />
             <span className="text-[11px] font-medium">{eyebrow}</span>
           </div>

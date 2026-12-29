@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
+import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
+import databasePhoto from '../assets/images/docs_database_schema_1798542810952.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 
@@ -447,6 +449,17 @@ export function DatabasePage() {
         )
       }
     >
+      <div className="mb-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Data Layer"
+          title="Live databases, schemas & RLS"
+          description="Connect Supabase or PostgreSQL to inspect tables, edit rows safely, create validated schemas, and enforce Row Level Security."
+          imageSrc={databasePhoto}
+          imageAlt="Stacked smoked glass slabs representing structured database schemas"
+          logos={['supabase', 'postgresql', 'firebase', 'nodejs']}
+        />
+      </div>
       {!user ? (
         <AuthGatePanel
           title="Sign in to manage workspace databases"

@@ -16,7 +16,9 @@ import {
 } from '../billingTypes';
 import { AppShell } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
+import { PageMediaBanner } from '../components/PageMediaBanner';
 import { BrandChip, displayBrandLabel, ProviderLogo } from '../components/ProviderLogo';
+import pricingPhoto from '../assets/images/landing_hero_monolith_1798392391317.jpg';
 import { SiteFooter } from '../components/SiteFooter';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
@@ -184,7 +186,17 @@ export function PricingPage() {
   return (
     <AppShell title="Pricing" subtitle="Subscription plans and AI credit allowances" footer={<SiteFooter />}>
       <div className="min-h-screen bg-[#09090b] text-[#fafafa]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-12 pb-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-12 pb-20 space-y-8">
+          <PageMediaBanner
+            compact
+            tone="dark"
+            eyebrow="Pricing & Entitlements"
+            title="Transparent plans for every builder"
+            description="Live allowances, hybrid AI credit controls, and verified global payments across Stripe and Paystack."
+            imageSrc={pricingPhoto}
+            imageAlt="Monochrome architectural studio monolith artwork"
+            logos={['stripe', 'paystack', 'visa', 'mastercard', 'gemini', 'openai', 'anthropic']}
+          />
           {/* Header */}
           <div className="max-w-3xl mx-auto text-center space-y-5">
             <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-400">

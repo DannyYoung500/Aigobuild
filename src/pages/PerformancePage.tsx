@@ -9,6 +9,7 @@ import {
   type PerformanceReport,
 } from '../utils/performanceMonitor';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import perfPhoto from '../assets/images/template_analytics_mono_1798229342857.jpg';
 
 function formatBytes(bytes: number): string {
@@ -105,25 +106,25 @@ export function PerformancePage() {
             <label htmlFor="perf-project" className="text-[11px] font-medium text-zinc-500">
               Target project
             </label>
-            <select
+            <RichSelect
               id="perf-project"
+              ariaLabel="Target project"
+              size="md"
               value={selectedProjectId}
-              onChange={(e) => {
-                setSelectedProjectId(e.target.value);
+              onChange={(val) => {
+                setSelectedProjectId(val);
                 setReport(null);
               }}
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-            >
-              {projects.length === 0 ? (
-                <option value="">No projects yet</option>
-              ) : (
-                projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.fileCount} files)
-                  </option>
-                ))
-              )}
-            </select>
+              disabled={projects.length === 0}
+              searchable={projects.length > 5}
+              placeholder="No projects yet"
+              options={projects.map((p) => ({
+                value: p.id,
+                label: p.name,
+                description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+              }))}
+            />
           </div>
           {report && optimizePrompt && activeProject && (
             <button

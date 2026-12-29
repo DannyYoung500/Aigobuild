@@ -24,7 +24,9 @@ import {
 } from '../billingTypes';
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
+import { PageMediaBanner } from '../components/PageMediaBanner';
 import { displayBrandLabel, ProviderLogo } from '../components/ProviderLogo';
+import billingPhoto from '../assets/images/template_commerce_mono_1798229343221.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 
@@ -351,6 +353,15 @@ export function BillingPage() {
     <AppShell title="Billing" subtitle="Manage your plan, AI credits, invoices, and payment history">
       <div className="min-h-screen bg-[#09090b] text-[#fafafa]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+          <PageMediaBanner
+            compact
+            eyebrow="Billing & Credits"
+            title="Plans, usage & verified invoices"
+            description="Track monthly allowances, purchased credit packs, renewal schedules, and verified Stripe or Paystack receipts."
+            imageSrc={billingPhoto}
+            imageAlt="Minimal monochrome commerce artwork"
+            logos={['stripe', 'paystack', 'visa', 'mastercard', 'gemini', 'openai', 'anthropic']}
+          />
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-800 pb-6">
             <div>

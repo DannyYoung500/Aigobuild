@@ -13,6 +13,7 @@ import { buildPreviewDocument } from '../utils/previewBuilder';
 import { saveProjectSnapshot } from '../utils/snapshots';
 import { downloadProjectZip } from '../utils/zipExporter';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import mobilePhoto from '../assets/images/build_productivity_mono_1798392393637.jpg';
 
 export function MobileBuilderPage() {
@@ -113,22 +114,24 @@ export function MobileBuilderPage() {
         <div className="space-y-5">
           <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1 block">
-                <span className="text-[11px] font-medium text-zinc-500">Project</span>
-                <select
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium text-zinc-500 block">Project</span>
+                <RichSelect
+                  ariaLabel="Project"
+                  size="md"
                   value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-                >
-                  {projects.length === 0 ? (
-                    <option value="">No projects yet</option>
-                  ) : (
-                    projects.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))
-                  )}
-                </select>
-              </label>
+                  onChange={setSelectedProjectId}
+                  disabled={projects.length === 0}
+                  searchable={projects.length > 5}
+                  placeholder="No projects yet"
+                  options={projects.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                    icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+                  }))}
+                />
+              </div>
               <label className="space-y-1 block">
                 <span className="text-[11px] font-medium text-zinc-500">Home screen short name</span>
                 <input
@@ -138,18 +141,20 @@ export function MobileBuilderPage() {
                   className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="text-[11px] font-medium text-zinc-500">Display mode</span>
-                <select
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium text-zinc-500 block">Display mode</span>
+                <RichSelect
+                  ariaLabel="Display mode"
+                  size="md"
                   value={displayMode}
-                  onChange={(e) => setDisplayMode(e.target.value as 'standalone' | 'minimal-ui' | 'fullscreen')}
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-                >
-                  <option value="standalone">Standalone (app-like)</option>
-                  <option value="minimal-ui">Minimal UI</option>
-                  <option value="fullscreen">Fullscreen</option>
-                </select>
-              </label>
+                  onChange={(val) => setDisplayMode(val)}
+                  options={[
+                    { value: 'standalone', label: 'Standalone', description: 'Native app-like frame' },
+                    { value: 'minimal-ui', label: 'Minimal UI', description: 'Compact browser chrome' },
+                    { value: 'fullscreen', label: 'Fullscreen', description: 'Edge-to-edge canvas' },
+                  ]}
+                />
+              </div>
               <label className="space-y-1 block">
                 <span className="text-[11px] font-medium text-zinc-500">Theme color</span>
                 <div className="flex items-center gap-2">

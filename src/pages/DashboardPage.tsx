@@ -1,48 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
-  Check,
-  ChevronsUpDown,
-  Clapperboard,
   Coins,
   Copy,
   Crosshair,
   ExternalLink,
   Eye,
-  Home,
-  LayoutGrid,
-  MessageSquare,
   MoreHorizontal,
   Pencil,
   Plus,
   Search,
   Settings2,
-  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
 import type { CustomerBillingResponse } from '../billingTypes';
 import { AppShell } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
-import { DashboardHomeComposer } from '../components/DashboardHomeComposer';
+import { HeroPromptComposer } from '../components/HeroPromptComposer';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
 import { ProviderLogo } from '../components/ProviderLogo';
+import {
+  ProjectBrandIcon,
+  ProviderModelSelector,
+  RichSelect,
+  type RichSelectOption,
+} from '../components/RichSelect';
 import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
-import { UserAvatar } from '../components/UserAvatar';
 import { useApp } from '../context/AppContext';
 import { fetchAiProviders, type AiProviderStatus } from '../services/aiClient';
 import { apiRequest } from '../services/apiClient';
 import { listPublishedTemplates } from '../services/templatesService';
 import type {
   AiMode,
+  AiProvider,
   Project,
   PromptAttachment,
   PublicConnector,
   RoutePath,
   TemplateItem,
 } from '../types';
-import { deriveProjectName } from '../utils/heroPrompts';
+import { DASHBOARD_ROTATING_PROMPTS, deriveProjectName } from '../utils/heroPrompts';
 import { formatRelativeDate, isValidProjectIconUrl } from '../utils/projectIdentity';
 
 interface EcosystemItem {
@@ -207,7 +206,23 @@ export function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [targetProjectId, setTargetProjectId] = useState<string>('');
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<AiProvider>(() => {
+    try {
+      const saved = window.localStorage.getItem('aigobuild.preferred.provider');
+      if (saved === 'gemini' || saved === 'openai' || saved === 'anthropic') return saved;
+    } catch {
+      // ignore storage failures
+    }
+    return 'gemini';
+  });
+  const handleSelectProvider = (next: AiProvider) => {
+    setSelectedProvider(next);
+    try {
+      window.localStorage.setItem('aigobuild.preferred.provider', next);
+    } catch {
+      // ignore storage failures
+    }
+  };
   const [appQuery, setAppQuery] = useState('');
 
   // Live server-backed AI providers, credits, and workspace connections
@@ -231,7 +246,6 @@ export function DashboardPage() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
-  const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -304,19 +318,15 @@ export function DashboardPage() {
   }, [loadGallery]);
 
   useEffect(() => {
-    if (!menuProjectId && !workspaceMenuOpen) return;
+    if (!menuProjectId) return;
     const onDown = (e: MouseEvent) => {
-      if (menuProjectId && menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
         setMenuProjectId(null);
-      }
-      if (workspaceMenuOpen && workspaceMenuRef.current && !workspaceMenuRef.current.contains(e.target as Node)) {
-        setWorkspaceMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuProjectId(null);
-        setWorkspaceMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -325,7 +335,7 @@ export function DashboardPage() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [menuProjectId, workspaceMenuOpen]);
+  }, [menuProjectId]);
 
   const myApps = useMemo(
     () =>
@@ -489,227 +499,109 @@ export function DashboardPage() {
     return '';
   }, [user?.displayName, user?.email]);
 
-  const workspaceLabel = selectedTargetProject
-    ? selectedTargetProject.name
-    : firstName
-    ? `${firstName}'s AigoBuild`
-    : 'AigoBuild Studio';
+  const targetOptions = useMemo<RichSelectOption<string>[]>(
+    () => [
+      {
+        value: '',
+        label: 'New app',
+        description: 'Start a fresh workspace project',
+        icon: <BrandMark size={14} />,
+      },
+      ...myApps.slice(0, 20).map((p) => ({
+        value: p.id,
+        label: p.name,
+        description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'} · ${formatRelativeDate(p.updatedAt)}`,
+        icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+      })),
+    ],
+    [myApps]
+  );
 
   return (
     <AppShell title="Home">
-      <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-4 pb-28 md:pb-16 lg:pt-8 space-y-10">
-        {/* Lovable-Reference Hero Area with ambient glow, workspace pill, banner, composer & quick pills */}
-        <section className="relative rounded-[28px] overflow-visible px-2 pt-3 pb-7 sm:px-6 sm:pt-5 sm:pb-9 space-y-7">
-          {/* Atmospheric Aurora Glow (dark mode) clipped inside its own backdrop layer so popovers never clip */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none hidden dark:block absolute inset-0 overflow-hidden rounded-[28px]"
-          >
-            <div className="absolute inset-x-[-20%] bottom-[-10%] h-[78%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(168,85,247,0.28)_0%,rgba(59,130,246,0.20)_42%,rgba(236,72,153,0.16)_68%,transparent_100%)] blur-3xl opacity-85" />
-          </div>
-
-          {/* Top Bar: Workspace / Project Switcher Pill + Profile Avatar */}
-          <div className="relative z-30 flex items-center justify-between gap-3">
-            <div ref={workspaceMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setWorkspaceMenuOpen((v) => !v)}
-                aria-expanded={workspaceMenuOpen}
-                aria-label="Switch workspace or project"
-                className="inline-flex items-center gap-2.5 rounded-full border border-zinc-200 dark:border-white/[0.12] bg-white/90 dark:bg-[#1a1a22]/85 backdrop-blur-md pl-1.5 pr-3 py-1.5 shadow-sm hover:border-zinc-300 dark:hover:border-white/25 transition-colors max-w-[260px] sm:max-w-[320px]"
-              >
-                {selectedTargetProject ? (
-                  <TargetBadgeIcon project={selectedTargetProject} />
-                ) : (
-                  <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-semibold inline-flex items-center justify-center shrink-0">
-                    {(firstName || 'A').charAt(0).toUpperCase()}
-                  </span>
-                )}
-                <span className="text-xs sm:text-sm font-medium text-[#09090b] dark:text-[#fafafa] truncate">
-                  {workspaceLabel}
-                </span>
-                <ChevronsUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              </button>
-
-              {workspaceMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Workspace and project picker"
-                  className="absolute left-0 top-12 z-50 w-72 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141419] shadow-2xl p-2 space-y-1.5"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setTargetProjectId('');
-                      setWorkspaceMenuOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
-                      !selectedTargetProject
-                        ? 'bg-zinc-100 dark:bg-white/[0.08] font-medium text-[#09090b] dark:text-[#fafafa]'
-                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Plus className="w-3.5 h-3.5 text-blue-400" />
-                      Create new app
-                    </span>
-                    {!selectedTargetProject && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                  </button>
-
-                  {myApps.length > 0 && (
-                    <>
-                      <div className="px-2.5 pt-1 text-[10px] font-mono uppercase tracking-[0.12em] text-zinc-500">
-                        Continue existing app
-                      </div>
-                      <div className="max-h-48 overflow-y-auto space-y-0.5">
-                        {myApps.slice(0, 12).map((p) => {
-                          const active = targetProjectId === p.id;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setTargetProjectId(p.id);
-                                setWorkspaceMenuOpen(false);
-                              }}
-                              className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
-                                active
-                                  ? 'bg-violet-500/15 text-[#09090b] dark:text-[#fafafa] font-medium'
-                                  : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-2 min-w-0">
-                                <TargetBadgeIcon project={p} />
-                                <span className="truncate">{p.name}</span>
-                              </span>
-                              {active && <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-
-                  <div className="pt-1.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 px-2 py-1 text-[11px]">
-                    {user ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWorkspaceMenuOpen(false);
-                          navigate('/billing');
-                        }}
-                        className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-300 hover:text-[#fafafa] font-mono tabular-nums"
-                      >
-                        <Coins className="w-3 h-3 text-violet-400" />
-                        {remainingCredits !== null
-                          ? `${remainingCredits.toLocaleString()} cr${lowBalance ? ' · Low' : ''}`
-                          : activePlanName || 'Billing'}
-                      </button>
-                    ) : (
-                      <span className="text-zinc-500">AI Models</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWorkspaceMenuOpen(false);
-                        navigate('/workspace');
-                      }}
-                      className="inline-flex items-center gap-1.5"
-                      title="Open AI Workspace"
-                    >
-                      {(['gemini', 'openai', 'anthropic'] as const).map((pid) => (
-                        <ProviderLogo key={pid} providerId={pid} size={12} bare />
-                      ))}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {user && remainingCredits !== null && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/billing')}
-                  className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/[0.12] bg-white/85 dark:bg-[#1a1a22]/80 px-3 py-1.5 text-[11px] font-mono tabular-nums text-zinc-700 dark:text-zinc-200 hover:border-violet-500/50 transition-colors"
-                >
-                  <Coins className="w-3 h-3 text-violet-400" />
-                  {remainingCredits.toLocaleString()} cr
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => navigate(user ? '/account' : '/login')}
-                aria-label="Account profile"
-                className="relative rounded-full ring-2 ring-zinc-200 dark:ring-white/[0.15] hover:ring-violet-400/60 transition-all"
-              >
-                <UserAvatar
-                  photoUrl={user?.photoURL}
-                  name={user?.displayName || firstName}
-                  email={user?.email}
-                  size={32}
-                />
-              </button>
-            </div>
-          </div>
-
-          {/* Announcement Pill + Greeting Headline */}
-          <div className="relative z-10 flex flex-col items-center text-center space-y-5 pt-2 sm:pt-4">
+      <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 pb-16 lg:pt-12 space-y-10">
+        {/* Clean Centered Studio Hero (original layout + announcement banner only) */}
+        <section className="space-y-6">
+          <div className="flex flex-col items-center text-center space-y-4">
+            {/* Announcement banner */}
             <button
               type="button"
               onClick={() => navigate('/mobile')}
-              className="group inline-flex items-center gap-2.5 rounded-full border border-zinc-200 dark:border-white/[0.12] bg-white/90 dark:bg-[#16161d]/85 backdrop-blur-md pl-1.5 pr-3.5 py-1.5 text-xs sm:text-[13px] font-medium text-[#09090b] dark:text-[#fafafa] hover:border-violet-400/45 transition-colors shadow-sm"
+              className="group inline-flex items-center gap-2.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] pl-1.5 pr-3.5 py-1 text-xs font-medium text-[#09090b] dark:text-[#fafafa] hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
             >
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-semibold leading-snug">
+              <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-semibold leading-snug">
                 New
               </span>
               <span>AigoBuild now builds mobile apps</span>
               <ArrowRight className="w-3.5 h-3.5 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            <h2 className="font-display text-[28px] sm:text-[40px] font-semibold tracking-[-0.03em] leading-[1.12] text-[#09090b] dark:text-[#fafafa] text-balance">
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#09090b] dark:text-[#fafafa] text-balance">
               {firstName ? `What should we build, ${firstName}?` : 'What should we build today?'}
             </h2>
+            <p className="text-sm text-zinc-500 max-w-xl leading-relaxed">
+              Describe a new web or mobile app below, or pick an existing project and AI model to continue refining.
+            </p>
           </div>
 
-          {/* Lovable-Style Dark Glass Composer */}
-          <div className="relative z-20 space-y-4">
-            <DashboardHomeComposer
+          <div className="max-w-[780px] mx-auto space-y-3">
+            {/* Upgraded Target Project + AI Model Selector Bar with Real Logos */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-52 sm:w-60 min-w-0">
+                  <RichSelect
+                    value={targetProjectId}
+                    onChange={setTargetProjectId}
+                    options={targetOptions}
+                    ariaLabel="Target project"
+                    placeholder="New app"
+                    searchable={myApps.length > 5}
+                    size="xs"
+                    direction="down"
+                    align="left"
+                    menuClassName="w-72"
+                  />
+                </div>
+                <ProviderModelSelector
+                  value={selectedProvider}
+                  onChange={handleSelectProvider}
+                  providers={aiProviders}
+                  size="xs"
+                  direction="down"
+                  align="left"
+                  ariaLabel="AI model"
+                />
+              </div>
+
+              {user && remainingCredits !== null && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/billing')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] px-2.5 h-8 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors shrink-0"
+                >
+                  <Coins className="w-3 h-3 text-zinc-400" />
+                  {remainingCredits.toLocaleString()} cr
+                  {lowBalance ? ' · Low' : activePlanName ? ` · ${activePlanName}` : ''}
+                </button>
+              )}
+            </div>
+
+            {/* Restored Original HeroPromptComposer */}
+            <HeroPromptComposer
               id="dashboard-prompt-composer"
+              theme="adaptive"
+              showScreenshotControl
               initialMode={preferences.defaultMode}
-              targetProject={selectedTargetProject}
-              onClearTarget={() => setTargetProjectId('')}
+              prompts={DASHBOARD_ROTATING_PROMPTS}
+              focusedPlaceholder={
+                selectedTargetProject
+                  ? `Describe what to change or add in ${selectedTargetProject.name}...`
+                  : 'Describe the website, app, or dashboard you want to build...'
+              }
               submitting={submitting}
               externalError={submitError}
               onSubmit={handleComposerSubmit}
             />
-
-            {/* Two Clean Mode Shortcut Pills matching the photo reference */}
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => navigate('/mobile')}
-                className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-white/[0.14] bg-white/85 dark:bg-[#181820]/85 backdrop-blur-md px-4 py-2 text-xs sm:text-[13px] font-medium text-[#09090b] dark:text-[#fafafa] hover:border-violet-400/50 transition-colors shadow-sm"
-              >
-                <Smartphone className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-300" />
-                <span>Mobile app</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  navigate('/workspace', {
-                    pendingPrompt: 'Design a creative image & video showcase studio app with gallery cards and generation controls.',
-                    pendingMode: 'build',
-                  })
-                }
-                className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-white/[0.14] bg-white/85 dark:bg-[#181820]/85 backdrop-blur-md px-4 py-2 text-xs sm:text-[13px] font-medium text-[#09090b] dark:text-[#fafafa] hover:border-violet-400/50 transition-colors shadow-sm"
-              >
-                <Clapperboard className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-300" />
-                <span>Videos and images</span>
-              </button>
-            </div>
           </div>
 
           {/* Connected Studio Ecosystem Bar — Real Brand Logos Only */}
@@ -1164,43 +1056,6 @@ export function DashboardPage() {
           )}
         </section>
       </div>
-
-      {/* Floating Mobile Bottom Pill Dock (Lovable phone reference) */}
-      <nav
-        aria-label="Mobile quick navigation"
-        className="md:hidden fixed bottom-4 inset-x-0 z-40 flex flex-col items-center gap-2.5 pointer-events-none px-4"
-      >
-        <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-zinc-200/90 dark:border-white/[0.12] bg-white/90 dark:bg-[#18181f]/90 backdrop-blur-xl p-1.5 shadow-[0_14px_40px_-10px_rgba(0,0,0,0.28)] dark:shadow-[0_14px_40px_-10px_rgba(0,0,0,0.75)]">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('my-apps');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            aria-label="Home"
-            className="h-11 w-16 rounded-full bg-zinc-900 text-white dark:bg-white/[0.14] dark:text-white inline-flex items-center justify-center transition-colors"
-          >
-            <Home className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/projects')}
-            aria-label="Projects"
-            className="h-11 w-16 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition-colors"
-          >
-            <LayoutGrid className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/workspace')}
-            aria-label="AI Chat & Workspace"
-            className="relative h-11 w-16 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08] inline-flex items-center justify-center transition-colors"
-          >
-            <MessageSquare className="w-5 h-5" />
-            <span className="w-2 h-2 rounded-full bg-blue-500 absolute top-2.5 right-4" />
-          </button>
-        </div>
-      </nav>
 
       {/* Rename Modal */}
       {renameTarget && (

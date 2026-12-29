@@ -45,6 +45,7 @@ import type { RoutePath, TemplateItem } from '../types';
 import { listAiTasks } from '../utils/aiTasks';
 import { BrandMark } from './BrandMark';
 import { PromptLibraryModal } from './PromptLibraryModal';
+import { RichSelect } from './RichSelect';
 import { ShortcutsModal } from './ShortcutsModal';
 import { UserAvatar } from './UserAvatar';
 
@@ -494,21 +495,21 @@ export function SidebarNavBody({
       <div className="p-3 space-y-2 shrink-0">
         {!collapsed && user && workspaces.length > 0 && (
           <div>
-            <label htmlFor="sidebar-workspace-switch" className="sr-only">
-              Active workspace
-            </label>
-            <select
+            <RichSelect
               id="sidebar-workspace-switch"
+              ariaLabel="Active workspace"
               value={activeWorkspaceId ?? ''}
-              onChange={(e) => setActiveWorkspaceId(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141417] text-xs font-medium text-[#09090b] dark:text-[#fafafa]"
-            >
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id} className="bg-white dark:bg-zinc-900">
-                  {ws.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setActiveWorkspaceId(val)}
+              size="sm"
+              triggerClassName="w-full bg-zinc-50 dark:bg-[#141417]"
+              menuClassName="min-w-full"
+              options={workspaces.map((ws) => ({
+                value: ws.id,
+                label: ws.name,
+                description: 'Active workspace',
+                icon: <BrandMark size={14} />,
+              }))}
+            />
           </div>
         )}
 

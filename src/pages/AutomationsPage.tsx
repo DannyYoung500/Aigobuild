@@ -21,6 +21,7 @@ import {
   type AutomationWorkflow,
 } from '../utils/automations';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { RichSelect } from '../components/RichSelect';
 import autoPhoto from '../assets/images/docs_cloud_deploy_1798542811207.jpg';
 
 const TRIGGERS: { value: AutomationTrigger; label: string }[] = [
@@ -185,36 +186,28 @@ export function AutomationsPage() {
               <label htmlFor="auto-trigger" className="text-[11px] font-medium text-zinc-500">
                 Trigger
               </label>
-              <select
+              <RichSelect
                 id="auto-trigger"
+                ariaLabel="Trigger"
+                size="md"
                 value={trigger}
-                onChange={(e) => setTrigger(e.target.value as AutomationTrigger)}
-                className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-              >
-                {TRIGGERS.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setTrigger(val as AutomationTrigger)}
+                options={TRIGGERS.map((t) => ({ value: t.value, label: t.label }))}
+              />
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="auto-action" className="text-[11px] font-medium text-zinc-500">
                 Action
               </label>
-              <select
+              <RichSelect
                 id="auto-action"
+                ariaLabel="Action"
+                size="md"
                 value={action}
-                onChange={(e) => setAction(e.target.value as AutomationActionKind)}
-                className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-              >
-                {ACTIONS.map((a) => (
-                  <option key={a.value} value={a.value}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setAction(val as AutomationActionKind)}
+                options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))}
+              />
             </div>
 
             {trigger === 'schedule' && (

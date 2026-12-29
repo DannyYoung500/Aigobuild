@@ -24,7 +24,10 @@ import {
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
 import { DiffReviewModal } from '../components/DiffReviewModal';
+import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
+import deployPhoto from '../assets/images/docs_cloud_deploy_1798542811207.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 import { listProjectFiles } from '../services/storage';
@@ -641,6 +644,17 @@ export function DeploymentsPage() {
         )
       }
     >
+      <div className="mb-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Release Pipeline"
+          title="Ship to production with confidence"
+          description="Deploy directly to Vercel, sync source repositories to GitHub, manage environment variables, and attach custom domains."
+          imageSrc={deployPhoto}
+          imageAlt="Brutalist brushed aluminum and glass deployment fins"
+          logos={['vercel', 'github', 'netlify', 'cloudflare', 'docker']}
+        />
+      </div>
       {!user ? (
         <AuthGatePanel
           title="Sign in to deploy projects"
@@ -745,38 +759,40 @@ export function DeploymentsPage() {
                     <label htmlFor="dep-project" className="text-[11px] font-medium text-zinc-500">
                       Project
                     </label>
-                    <select
+                    <RichSelect
                       id="dep-project"
+                      ariaLabel="Project"
+                      size="md"
                       value={selectedProjectId}
-                      onChange={(e) => setSelectedProjectId(e.target.value)}
-                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs"
-                    >
-                      {projects.length === 0 ? (
-                        <option value="">No projects created yet</option>
-                      ) : (
-                        projects.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.fileCount} files)
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      onChange={setSelectedProjectId}
+                      disabled={projects.length === 0}
+                      searchable={projects.length > 5}
+                      placeholder="No projects created yet"
+                      options={projects.map((p) => ({
+                        value: p.id,
+                        label: p.name,
+                        description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                        icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+                      }))}
+                    />
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="dep-target" className="text-[11px] font-medium text-zinc-500">
                       Environment
                     </label>
-                    <select
+                    <RichSelect
                       id="dep-target"
+                      ariaLabel="Environment"
+                      size="md"
                       value={deployTarget}
-                      onChange={(e) =>
-                        setDeployTarget(e.target.value === 'production' ? 'production' : 'preview')
+                      onChange={(val) =>
+                        setDeployTarget(val === 'production' ? 'production' : 'preview')
                       }
-                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs"
-                    >
-                      <option value="preview">Preview</option>
-                      <option value="production">Production</option>
-                    </select>
+                      options={[
+                        { value: 'preview', label: 'Preview', description: 'Shareable staging URL' },
+                        { value: 'production', label: 'Production', description: 'Live custom domain', logoId: 'vercel' },
+                      ]}
+                    />
                   </div>
                   <button
                     type="button"

@@ -23,6 +23,7 @@ import {
   saveProjectSnapshot,
 } from '../utils/snapshots';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import testingPhoto from '../assets/images/docs_quality_testing_1798542809830.jpg';
 
 type TestFilter = 'all' | 'fail' | 'warn' | 'pass';
@@ -232,27 +233,27 @@ export function TestingPage() {
           logos={['typescript', 'react', 'vite', 'sentry']}
         />
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <select
-            aria-label="Select project to test"
-            value={projectId}
-            onChange={(e) => {
-              setSelectedProjectId(e.target.value);
-              setReport(null);
-              setFixNotice(null);
-              setLastSnapshotId(null);
-            }}
-            className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs flex-1 sm:max-w-xs"
-          >
-            {activeProjects.length === 0 ? (
-              <option value="">No projects yet</option>
-            ) : (
-              activeProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))
-            )}
-          </select>
+          <div className="flex-1 sm:max-w-xs min-w-0">
+            <RichSelect
+              ariaLabel="Select project to test"
+              value={projectId}
+              onChange={(val) => {
+                setSelectedProjectId(val);
+                setReport(null);
+                setFixNotice(null);
+                setLastSnapshotId(null);
+              }}
+              disabled={activeProjects.length === 0}
+              searchable={activeProjects.length > 5}
+              placeholder="No projects yet"
+              options={activeProjects.map((p) => ({
+                value: p.id,
+                label: p.name,
+                description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+              }))}
+            />
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             {hasIssues && (

@@ -21,6 +21,7 @@ import {
 } from '../utils/slashCommands';
 import { PromptLibraryModal } from './PromptLibraryModal';
 import { ProviderLogo } from './ProviderLogo';
+import { ProviderModelSelector, ReasoningDepthSelector } from './RichSelect';
 import { WorkspaceConnectorSelector } from './WorkspaceConnectorSelector';
 
 interface SpeechRecognitionAlternativeLike {
@@ -432,37 +433,25 @@ export function WorkspaceChatComposer({
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Prompts</span>
             </button>
-            <div className="h-8 pl-2 pr-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 inline-flex items-center gap-1.5">
-              <ProviderLogo providerId={aiProvider} size={14} bare />
-              <select
-                aria-label="AI provider"
-                value={aiProvider}
-                onChange={(e) => onChangeProvider(e.target.value as AiProvider)}
-                className="h-full bg-transparent text-[11px] text-zinc-700 dark:text-zinc-300 focus:outline-none cursor-pointer"
-              >
-                {(['gemini', 'openai', 'anthropic'] as AiProvider[]).map((pid) => {
-                  const info = aiProviders.find((p) => p.id === pid);
-                  const label =
-                    pid === 'gemini' ? 'Gemini' : pid === 'openai' ? 'OpenAI' : 'Claude';
-                  const suffix = info && !info.configured ? ' *' : '';
-                  return (
-                    <option key={pid} value={pid} className="bg-white dark:bg-zinc-900">
-                      {label}{suffix}
-                    </option>
-                  );
-                })}
-              </select>
+            <ProviderModelSelector
+              value={aiProvider}
+              onChange={onChangeProvider}
+              providers={aiProviders}
+              size="xs"
+              direction="up"
+              align="left"
+              ariaLabel="AI provider"
+            />
+            <div className="hidden sm:inline-block">
+              <ReasoningDepthSelector
+                value={reasoning}
+                onChange={onChangeReasoning}
+                size="xs"
+                direction="up"
+                align="left"
+                ariaLabel="Reasoning depth"
+              />
             </div>
-            <select
-              aria-label="Reasoning depth"
-              value={reasoning}
-              onChange={(e) => onChangeReasoning(e.target.value as ReasoningLevel)}
-              className="hidden sm:block h-8 px-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-[11px] text-zinc-700 dark:text-zinc-300"
-            >
-              <option value="low" className="bg-white dark:bg-zinc-900">Fast</option>
-              <option value="medium" className="bg-white dark:bg-zinc-900">Balanced</option>
-              <option value="high" className="bg-white dark:bg-zinc-900">Deep</option>
-            </select>
             <WorkspaceConnectorSelector
               workspaceId={workspaceId}
               projectId={projectId}

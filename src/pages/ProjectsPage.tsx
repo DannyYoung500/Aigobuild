@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import {
   Archive,
   ArchiveRestore,
-  ChevronDown,
   Code2,
   Copy,
   FolderKanban,
@@ -25,6 +24,7 @@ import {
 import { AppShell } from '../components/AppShell';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { RichSelect } from '../components/RichSelect';
 import projectsPhoto from '../assets/images/build_portals_mono_1798392392623.jpg';
 import { useApp } from '../context/AppContext';
 import { listProjectMessages } from '../services/storage';
@@ -474,19 +474,19 @@ export function ProjectsPage() {
               </button>
             </div>
 
-            <div className="relative">
-              <select
-                id="sort-projects"
-                aria-label="Sort projects"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
-                className="appearance-none h-9 pl-3.5 pr-8 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] text-xs font-medium cursor-pointer focus:outline-none focus:border-zinc-500"
-              >
-                <option value="updated">Recent</option>
-                <option value="name">Name (A–Z)</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-            </div>
+            <RichSelect
+              id="sort-projects"
+              ariaLabel="Sort projects"
+              value={sortBy}
+              onChange={(val) => setSortBy(val)}
+              align="right"
+              size="sm"
+              triggerClassName="rounded-full px-3.5"
+              options={[
+                { value: 'updated', label: 'Recent', description: 'Last updated first' },
+                { value: 'name', label: 'Name (A–Z)', description: 'Alphabetical order' },
+              ]}
+            />
           </div>
         </div>
 
@@ -600,18 +600,18 @@ export function ProjectsPage() {
                 <label htmlFor="new-proj-type" className="block text-xs font-medium mb-1">
                   Project type
                 </label>
-                <select
+                <RichSelect
                   id="new-proj-type"
+                  ariaLabel="Project type"
                   value={newType}
-                  onChange={(e) => setNewType(e.target.value as ProjectType)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-sm"
-                >
-                  {ALL_TYPES.filter((t) => t.value !== 'all').map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setNewType(val)}
+                  size="md"
+                  triggerClassName="w-full"
+                  options={ALL_TYPES.filter((t) => t.value !== 'all').map((t) => ({
+                    value: t.value as ProjectType,
+                    label: t.label,
+                  }))}
+                />
               </div>
               <div>
                 <label htmlFor="new-proj-desc" className="block text-xs font-medium mb-1">
