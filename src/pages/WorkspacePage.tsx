@@ -172,19 +172,11 @@ export function WorkspacePage() {
   const [queuedAttachments, setQueuedAttachments] = useState<PromptAttachment[]>([]);
   const [selectedConnectorIds, setSelectedConnectorIds] = useState<string[]>([]);
   const [queuedToolContext, setQueuedToolContext] = useState<ToolContextItem[]>([]);
-  const [aiProvider, setAiProviderState] = useState<AiProvider>(() => {
+  const [aiProvider, setAiProviderState] = useState<AiProvider>('auto');
+  const setAiProvider = useCallback((_next: AiProvider) => {
+    setAiProviderState('auto');
     try {
-      const saved = window.localStorage.getItem('aigobuild.preferred.provider');
-      if (saved === 'gemini' || saved === 'openai' || saved === 'anthropic') return saved;
-    } catch {
-      // ignore storage failures
-    }
-    return 'gemini';
-  });
-  const setAiProvider = useCallback((next: AiProvider) => {
-    setAiProviderState(next);
-    try {
-      window.localStorage.setItem('aigobuild.preferred.provider', next);
+      window.localStorage.setItem('aigobuild.preferred.provider', 'auto');
     } catch {
       // ignore storage failures
     }
