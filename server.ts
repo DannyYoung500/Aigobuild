@@ -15,7 +15,7 @@ import {
   type RawBodyRequest,
 } from './server/billingRoutes.ts';
 import { decryptJsonObject } from './server/crypto.ts';
-import { getAutoModelCandidates } from './server/autoAi.ts';
+import { canFallbackToNextFreeModel, getAutoModelCandidates } from './server/autoAi.ts';
 import { importRouter } from './server/importRoutes.ts';
 import { ownerRouter } from './server/ownerRoutes.ts';
 import { apiRouter } from './server/routes.ts';
@@ -528,7 +528,6 @@ async function startServer() {
     // Validate selected provider key honestly before opening SSE stream
     const openAiKey = workspaceOpenAiKey || process.env.OPENAI_API_KEY?.trim() || '';
     const anthropicKey = workspaceAnthropicKey || process.env.ANTHROPIC_API_KEY?.trim() || '';
-    const geminiClient = provider === 'gemini' ? createGeminiClient(workspaceGeminiKey) : null;
     const groqKey = process.env.GROQ_API_KEY?.trim() || '';
 
     if (provider === 'groq' && !groqKey) {
@@ -554,35 +553,14 @@ async function startServer() {
       });
       return;
     }
-    if (provider === 'gemini' && !geminiClient) {
-      if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
-        recordUsageEvent({
-          ownerUid: authUser.uid,
-          workspaceId,
-          projectId,
-          projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
-          mode,
-          model: modelName,
-          inputTokens: 0,
-          outputTokens: 0,
-          status: 'error',
-          errorMessage: 'GEMINI_API_KEY is not configured.',
-          durationMs: 0,
-        });
-      }
-      res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable AI generation.',
-      });
-      return;
-    }
-
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
+    let streamedAnyText = false;
     const writeEvent = (payload: Record<string, unknown>) => {
+      if (payload.type === 'delta') streamedAnyText = true;
       if (!res.writableEnded) {
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
       }
@@ -593,187 +571,203 @@ async function startServer() {
     let outputTokens = 0;
 
     try {
-      if (provider === 'groq' || provider === 'openai') {
-        const attachmentNotes = attachments
-          .filter((a) => a.kind === 'document' && a.mimeType !== 'application/pdf')
-          .map((a) => `--- ATTACHED DOCUMENT: ${a.name} ---\n${a.data.slice(0, 20000)}`)
-          .join('\n\n');
-        const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
-
-        const upstream = await fetch(
-          provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',
-          {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${provider === 'groq' ? groqKey : openAiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: modelName,
-            stream: true,
-            messages: [
-              { role: 'system', content: systemInstruction },
-              { role: 'user', content: userContent },
-            ],
-          }),
-          }
-        );
-        if (!upstream.ok || !upstream.body) {
-          const txt = await upstream.text();
-          throw new Error(`OpenAI API error (HTTP ${upstream.status}): ${txt.slice(0, 220)}`);
-        }
-        const reader = upstream.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const raw = trimmed.slice(5).trim();
-            if (raw === '[DONE]') continue;
-            try {
-              const parsedChunk = JSON.parse(raw) as {
-                choices?: Array<{ delta?: { content?: string } }>;
-              };
-              const text = parsedChunk.choices?.[0]?.delta?.content;
-              if (text) writeEvent({ type: 'delta', text });
-            } catch {
-              // ignore malformed SSE chunk
+      let attemptIndex = 0;
+      for (const candidate of eligibleCandidates) {
+        provider = candidate.provider;
+        modelName = candidate.model;
+        const geminiClient = provider === 'gemini' ? createGeminiClient(workspaceGeminiKey) : null;
+        try {
+  if (provider === 'groq' || provider === 'openai') {
+          const attachmentNotes = attachments
+            .filter((a) => a.kind === 'document' && a.mimeType !== 'application/pdf')
+            .map((a) => `--- ATTACHED DOCUMENT: ${a.name} ---\n${a.data.slice(0, 20000)}`)
+            .join('\n\n');
+          const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
+  
+          const upstream = await fetch(
+            provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',
+            {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${provider === 'groq' ? groqKey : openAiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: modelName,
+              stream: true,
+              messages: [
+                { role: 'system', content: systemInstruction },
+                { role: 'user', content: userContent },
+              ],
+            }),
             }
+          );
+          if (!upstream.ok || !upstream.body) {
+            const txt = await upstream.text();
+            throw new Error(`OpenAI API error (HTTP ${upstream.status}): ${txt.slice(0, 220)}`);
           }
-        }
-      } else if (provider === 'anthropic') {
-        const attachmentNotes = attachments
-          .filter((a) => a.kind === 'document' && a.mimeType !== 'application/pdf')
-          .map((a) => `--- ATTACHED DOCUMENT: ${a.name} ---\n${a.data.slice(0, 20000)}`)
-          .join('\n\n');
-        const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
-
-        const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'x-api-key': anthropicKey,
-            'anthropic-version': '2023-06-01',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: modelName,
-            max_tokens: 4096,
-            stream: true,
-            system: systemInstruction,
-            messages: [{ role: 'user', content: userContent }],
-          }),
-        });
-        if (!upstream.ok || !upstream.body) {
-          const txt = await upstream.text();
-          throw new Error(`Anthropic API error (HTTP ${upstream.status}): ${txt.slice(0, 220)}`);
-        }
-        const reader = upstream.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const raw = trimmed.slice(5).trim();
-            try {
-              const evt = JSON.parse(raw) as {
-                type?: string;
-                delta?: { type?: string; text?: string };
-                usage?: { input_tokens?: number; output_tokens?: number };
-              };
-              if (evt.type === 'content_block_delta' && evt.delta?.text) {
-                writeEvent({ type: 'delta', text: evt.delta.text });
+          const reader = upstream.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              const raw = trimmed.slice(5).trim();
+              if (raw === '[DONE]') continue;
+              try {
+                const parsedChunk = JSON.parse(raw) as {
+                  choices?: Array<{ delta?: { content?: string } }>;
+                };
+                const text = parsedChunk.choices?.[0]?.delta?.content;
+                if (text) writeEvent({ type: 'delta', text });
+              } catch {
+                // ignore malformed SSE chunk
               }
-              if (evt.usage?.input_tokens) inputTokens = evt.usage.input_tokens;
-              if (evt.usage?.output_tokens) outputTokens = evt.usage.output_tokens;
-            } catch {
-              // ignore non-JSON event
             }
           }
-        }
-      } else {
-        const safeFileName = (name: string) => name.replace(/[\r\n\t\0]/g, ' ').slice(0, 120);
-        let interactionInput:
-          | string
-          | Array<
+        } else if (provider === 'anthropic') {
+          const attachmentNotes = attachments
+            .filter((a) => a.kind === 'document' && a.mimeType !== 'application/pdf')
+            .map((a) => `--- ATTACHED DOCUMENT: ${a.name} ---\n${a.data.slice(0, 20000)}`)
+            .join('\n\n');
+          const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
+  
+          const upstream = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+              'x-api-key': anthropicKey,
+              'anthropic-version': '2023-06-01',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: modelName,
+              max_tokens: 4096,
+              stream: true,
+              system: systemInstruction,
+              messages: [{ role: 'user', content: userContent }],
+            }),
+          });
+          if (!upstream.ok || !upstream.body) {
+            const txt = await upstream.text();
+            throw new Error(`Anthropic API error (HTTP ${upstream.status}): ${txt.slice(0, 220)}`);
+          }
+          const reader = upstream.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              const raw = trimmed.slice(5).trim();
+              try {
+                const evt = JSON.parse(raw) as {
+                  type?: string;
+                  delta?: { type?: string; text?: string };
+                  usage?: { input_tokens?: number; output_tokens?: number };
+                };
+                if (evt.type === 'content_block_delta' && evt.delta?.text) {
+                  writeEvent({ type: 'delta', text: evt.delta.text });
+                }
+                if (evt.usage?.input_tokens) inputTokens = evt.usage.input_tokens;
+                if (evt.usage?.output_tokens) outputTokens = evt.usage.output_tokens;
+              } catch {
+                // ignore non-JSON event
+              }
+            }
+          }
+        } else {
+          const safeFileName = (name: string) => name.replace(/[\r\n\t\0]/g, ' ').slice(0, 120);
+          let interactionInput:
+            | string
+            | Array<
+                | { type: 'text'; text: string }
+                | { type: 'image'; mime_type: string; data: string }
+                | { type: 'document'; mime_type: string; data: string }
+              > = prompt;
+  
+          if (attachments.length > 0) {
+            const blocks: Array<
               | { type: 'text'; text: string }
               | { type: 'image'; mime_type: string; data: string }
               | { type: 'document'; mime_type: string; data: string }
-            > = prompt;
-
-        if (attachments.length > 0) {
-          const blocks: Array<
-            | { type: 'text'; text: string }
-            | { type: 'image'; mime_type: string; data: string }
-            | { type: 'document'; mime_type: string; data: string }
-          > = [{ type: 'text', text: prompt }];
-
-          for (const att of attachments) {
-            const cleanName = safeFileName(att.name);
-            if (att.kind === 'image' && ALLOWED_IMAGE_MIMES.has(att.mimeType)) {
-              blocks.push({
-                type: 'text',
-                text: `Attached image reference: ${cleanName}`,
-              });
-              blocks.push({
-                type: 'image',
-                mime_type: att.mimeType,
-                data: att.data,
-              });
-            } else if (att.kind === 'document' && att.mimeType === 'application/pdf') {
-              blocks.push({
-                type: 'text',
-                text: `Attached PDF document: ${cleanName}`,
-              });
-              blocks.push({
-                type: 'document',
-                mime_type: 'application/pdf',
-                data: att.data,
-              });
-            } else if (att.kind === 'document') {
-              const snippet = att.data.slice(0, 40000);
-              blocks.push({
-                type: 'text',
-                text: `--- ATTACHED DOCUMENT: ${cleanName} ---\n${snippet}`,
-              });
+            > = [{ type: 'text', text: prompt }];
+  
+            for (const att of attachments) {
+              const cleanName = safeFileName(att.name);
+              if (att.kind === 'image' && ALLOWED_IMAGE_MIMES.has(att.mimeType)) {
+                blocks.push({
+                  type: 'text',
+                  text: `Attached image reference: ${cleanName}`,
+                });
+                blocks.push({
+                  type: 'image',
+                  mime_type: att.mimeType,
+                  data: att.data,
+                });
+              } else if (att.kind === 'document' && att.mimeType === 'application/pdf') {
+                blocks.push({
+                  type: 'text',
+                  text: `Attached PDF document: ${cleanName}`,
+                });
+                blocks.push({
+                  type: 'document',
+                  mime_type: 'application/pdf',
+                  data: att.data,
+                });
+              } else if (att.kind === 'document') {
+                const snippet = att.data.slice(0, 40000);
+                blocks.push({
+                  type: 'text',
+                  text: `--- ATTACHED DOCUMENT: ${cleanName} ---\n${snippet}`,
+                });
+              }
+            }
+  
+            interactionInput = blocks;
+          }
+  
+          const stream = await geminiClient!.interactions.create({
+            model: 'gemini-helium',
+            input: interactionInput,
+            system_instruction: systemInstruction,
+            generation_config: {
+              thinking_level: reasoning,
+            },
+            stream: true,
+            store: false,
+          });
+  
+          for await (const event of stream) {
+            if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+              writeEvent({ type: 'delta', text: event.delta.text });
+            }
+            const maybeUsage = (event as { interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } } }).interaction?.usage;
+            if (maybeUsage) {
+              if (typeof maybeUsage.total_input_tokens === 'number') inputTokens = maybeUsage.total_input_tokens;
+              if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
             }
           }
-
-          interactionInput = blocks;
         }
-
-        const stream = await geminiClient!.interactions.create({
-          model: 'gemini-helium',
-          input: interactionInput,
-          system_instruction: systemInstruction,
-          generation_config: {
-            thinking_level: reasoning,
-          },
-          stream: true,
-          store: false,
-        });
-
-        for await (const event of stream) {
-          if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
-            writeEvent({ type: 'delta', text: event.delta.text });
+        } catch (providerError) {
+          const remainingCandidates = eligibleCandidates.length - attemptIndex - 1;
+          if (!canFallbackToNextFreeModel(streamedAnyText, remainingCandidates)) {
+            throw providerError;
           }
-          const maybeUsage = (event as { interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } } }).interaction?.usage;
-          if (maybeUsage) {
-            if (typeof maybeUsage.total_input_tokens === 'number') inputTokens = maybeUsage.total_input_tokens;
-            if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
-          }
+          attemptIndex += 1;
+          continue;
         }
+        break;
       }
 
       let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
