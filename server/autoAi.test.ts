@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAutoModelCandidates, isAutoFreeModel } from './autoAi.ts';
+import { canFallbackToNextFreeModel, getAutoModelCandidates, isAutoFreeModel } from './autoAi.ts';
 
 test('Auto selects only configured free candidates for build tasks', () => {
   assert.deepEqual(
@@ -50,4 +50,10 @@ test('Auto respects the owner-approved model allowlist', () => {
     }),
     [{ provider: 'gemini', model: 'gemini-helium' }]
   );
+});
+
+test('free-model fallback is allowed only before any response text is streamed', () => {
+  assert.equal(canFallbackToNextFreeModel(false, 1), true);
+  assert.equal(canFallbackToNextFreeModel(true, 1), false);
+  assert.equal(canFallbackToNextFreeModel(false, 0), false);
 });
