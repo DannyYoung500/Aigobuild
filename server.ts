@@ -15,6 +15,7 @@ import {
   type RawBodyRequest,
 } from './server/billingRoutes.ts';
 import { decryptJsonObject } from './server/crypto.ts';
+import { getAutoModelCandidates } from './server/autoAi.ts';
 import { importRouter } from './server/importRoutes.ts';
 import { ownerRouter } from './server/ownerRoutes.ts';
 import { apiRouter } from './server/routes.ts';
@@ -67,7 +68,7 @@ const ToolContextSchema = z.object({
 
 const ChatRequestSchema = z.object({
   mode: z.enum(['plan', 'build']),
-  provider: z.enum(['gemini', 'openai', 'anthropic']).optional().default('gemini'),
+  provider: z.enum(['auto']).optional().default('auto'),
   reasoning: z.enum(['low', 'medium', 'high']).optional().default('medium'),
   messages: z.array(MessageSchema).min(1).max(40),
   files: z.array(ProjectFileSchema).max(40).optional().default([]),
@@ -254,12 +255,13 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const configured = Boolean(
-      process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
+      (process.env.GROQ_API_KEY?.trim()) ||
+      (process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY')
     );
     res.json({
       ok: true,
       aiConfigured: configured,
-      model: 'gemini-helium',
+      model: 'auto',
     });
   });
 
@@ -268,48 +270,24 @@ async function startServer() {
     const workspaceId = typeof req.query.workspaceId === 'string' ? req.query.workspaceId : '';
     const hasWorkspace = Boolean(authUser && workspaceId && getMemberRole(workspaceId, authUser.uid));
     const store = hasWorkspace ? readStore() : null;
-
-    const findWorkspaceKey = (provider: string) =>
-      Boolean(
-        store?.connectors.some(
-          (c) => c.workspaceId === workspaceId && c.provider === provider && c.status === 'connected'
-        )
-      );
-
-    const gemEnv = Boolean(
+    const workspaceGemini = Boolean(
+      store?.connectors.some(
+        (c) => c.workspaceId === workspaceId && c.provider === 'gemini' && c.status === 'connected'
+      )
+    );
+    const geminiEnv = Boolean(
       process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
     );
-    const openAiEnv = Boolean(process.env.OPENAI_API_KEY?.trim());
-    const anthropicEnv = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
-
-    const gemWs = findWorkspaceKey('gemini');
-    const openAiWs = findWorkspaceKey('openai');
-    const anthropicWs = findWorkspaceKey('anthropic');
+    const groqEnv = Boolean(process.env.GROQ_API_KEY?.trim());
 
     res.json({
-      providers: [
-        {
-          id: 'gemini',
-          name: 'Google Gemini',
-          model: 'gemini-helium',
-          configured: gemWs || gemEnv,
-          source: gemWs ? 'workspace' : gemEnv ? 'server' : 'none',
-        },
-        {
-          id: 'openai',
-          name: 'OpenAI',
-          model: 'gpt-4o-mini',
-          configured: openAiWs || openAiEnv,
-          source: openAiWs ? 'workspace' : openAiEnv ? 'server' : 'none',
-        },
-        {
-          id: 'anthropic',
-          name: 'Anthropic Claude',
-          model: 'claude-3-5-sonnet-latest',
-          configured: anthropicWs || anthropicEnv,
-          source: anthropicWs ? 'workspace' : anthropicEnv ? 'server' : 'none',
-        },
-      ],
+      providers: [{
+        id: 'auto',
+        name: 'Auto',
+        model: 'gemini-helium',
+        configured: groqEnv || geminiEnv || workspaceGemini,
+        source: 'server',
+      }],
     });
   });
 
@@ -438,12 +416,40 @@ async function startServer() {
     const systemInstruction =
       (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) + permittedConnectorsNote;
 
-    const modelName =
-      provider === 'openai'
-        ? 'gpt-4o-mini'
-        : provider === 'anthropic'
-        ? 'claude-3-5-sonnet-latest'
-        : 'gemini-helium';
+    const hasGroqKey = Boolean(process.env.GROQ_API_KEY?.trim());
+    const hasGeminiKey = Boolean(
+      (workspaceGeminiKey || process.env.GEMINI_API_KEY?.trim()) &&
+      (workspaceGeminiKey || process.env.GEMINI_API_KEY?.trim() !== 'MY_GEMINI_API_KEY')
+    );
+    const hasImageOrPdfAttachment = attachments.some(
+      (attachment) => attachment.kind === 'image' || attachment.mimeType === 'application/pdf'
+    );
+    const autoCandidates = getAutoModelCandidates({
+      mode,
+      hasGroqKey,
+      hasGeminiKey,
+      hasImageOrPdfAttachment,
+    });
+    const eligibleCandidates = autoCandidates.filter((candidate) => {
+      if (!authUser) return true;
+      return checkUserAiEntitlement({
+        userId: authUser.uid,
+        requestedModel: candidate.model,
+        feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+      }).allowed;
+    });
+
+    if (eligibleCandidates.length === 0) {
+      res.status(503).json({
+        error: 'No approved free AI model is currently available for this request. Please try again later.',
+        code: 'no_free_model_available',
+      });
+      return;
+    }
+
+    // The provider and model are resolved only on the server. Customers only submit "auto".
+    let provider: string = eligibleCandidates[0].provider;
+    let modelName = eligibleCandidates[0].model;
 
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     let reservationId: string | null = null;
@@ -486,8 +492,9 @@ async function startServer() {
     const openAiKey = workspaceOpenAiKey || process.env.OPENAI_API_KEY?.trim() || '';
     const anthropicKey = workspaceAnthropicKey || process.env.ANTHROPIC_API_KEY?.trim() || '';
     const geminiClient = provider === 'gemini' ? createGeminiClient(workspaceGeminiKey) : null;
+    const groqKey = process.env.GROQ_API_KEY?.trim() || '';
 
-    if (provider === 'openai' && !openAiKey) {
+    if (provider === 'groq' && !groqKey) {\n      if (reservationId) failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Free Groq model is not configured' });\n      res.status(503).json({ error: 'No free AI model is currently available. Please try again later.' });\n      return;\n    }\n    if (provider === 'openai' && !openAiKey) {
       if (reservationId) {
         failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
       }
@@ -551,10 +558,10 @@ async function startServer() {
           .join('\n\n');
         const userContent = attachmentNotes ? `${prompt}\n\n${attachmentNotes}` : prompt;
 
-        const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+        const upstream = await fetch(\n          provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',\n          {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${openAiKey}`,
+            Authorization: `Bearer ${provider === 'groq' ? groqKey : openAiKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -565,7 +572,8 @@ async function startServer() {
               { role: 'user', content: userContent },
             ],
           }),
-        });
+          }
+        );
         if (!upstream.ok || !upstream.body) {
           const txt = await upstream.text();
           throw new Error(`OpenAI API error (HTTP ${upstream.status}): ${txt.slice(0, 220)}`);
