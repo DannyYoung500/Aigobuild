@@ -551,7 +551,7 @@ async function startServer() {
     let outputTokens = 0;
 
     try {
-      if (provider === 'openai') {
+      if (provider === 'groq' || provider === 'openai') {
         const attachmentNotes = attachments
           .filter((a) => a.kind === 'document' && a.mimeType !== 'application/pdf')
           .map((a) => `--- ATTACHED DOCUMENT: ${a.name} ---\n${a.data.slice(0, 20000)}`)
