@@ -44,3 +44,7 @@ export function getAutoModelCandidates(input: AutoModelSelectionInput): FreeAiCa
 export function isAutoFreeModel(model: string): boolean {
   return FREE_MODEL_CANDIDATES.some((candidate) => candidate.model === model);
 }
+
+export function canFallbackToNextFreeModel(hasStreamedText: boolean, remainingCandidates: number): boolean {
+  return !hasStreamedText && remainingCandidates > 0;
+}
