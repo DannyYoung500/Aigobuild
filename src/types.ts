@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 export type AiMode = 'plan' | 'build';
-export type AiProvider = 'gemini' | 'openai' | 'anthropic';
+export type AiProvider = 'auto' | 'gemini' | 'openai' | 'anthropic';
 export type ReasoningLevel = 'low' | 'medium' | 'high';
 export type ProjectStatus = 'draft' | 'ready' | 'error';
 
