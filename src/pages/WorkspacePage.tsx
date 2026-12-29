@@ -347,10 +347,7 @@ export function WorkspacePage() {
 
   const activeOperationType: 'build' | 'chat' = mode === 'build' ? 'build' : 'chat';
   const activeComplexity = mode === 'build' ? buildComplexity : chatComplexity;
-  const activeModelId = useMemo(
-    () => aiProviders.find((p) => p.id === aiProvider)?.model || 'gemini-helium',
-    [aiProviders, aiProvider]
-  );
+  const activeModelId = 'auto';
 
   useEffect(() => {
     if (!user) {
