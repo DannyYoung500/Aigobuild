@@ -39,7 +39,8 @@ export const apiRouter = Router();
 // --- Public status & catalog (zero secrets) ---
 apiRouter.get('/platform/status', (_req: Request, res: Response) => {
   const aiConfigured = Boolean(
-    process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
+    process.env.GROQ_API_KEY?.trim() ||
+    (process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY')
   );
   const settings = readStore().platformSettings;
   const publicAnnouncement =
