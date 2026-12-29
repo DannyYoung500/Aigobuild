@@ -13,6 +13,8 @@ import { apiRequest } from '../services/apiClient';
 import { listProjectFiles } from '../services/storage';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import { scanProjectSecurity, type SecurityScanReport } from '../utils/securityScanner';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import securityPhoto from '../assets/images/docs_security_vault_1798542810929.jpg';
 
 interface EnvCheckResponse {
   checkedAt: number;
@@ -106,6 +108,15 @@ export function SecurityPage() {
       title="Security Inspector"
       subtitle="Scan real project files for exposed secrets, XSS patterns, missing RLS policies, insecure API usage, and unpinned CDN scripts—plus inspect server environment hygiene safely."
     >
+      <PageMediaBanner
+        compact
+        eyebrow="Security & Guardrails"
+        title="Audit secrets, RLS, and runtime hygiene"
+        description="Inspect project files for exposed credentials, XSS vectors, missing database policies, and server environment health before shipping."
+        imageSrc={securityPhoto}
+        imageAlt="Matte-black machined titanium vault block representing application security"
+        logos={['supabase', 'firebase', 'sentry', 'cloudflare', 'auth']}
+      />
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <select
           aria-label="Select project to scan"

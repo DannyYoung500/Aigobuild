@@ -2,15 +2,28 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import {
+  allocateBucketDeduction,
   buildInitialPlanStructure,
+  buildSpecDraftCreditPackages,
+  buildSpecDraftPlans,
   buildTransactionsCsv,
   checkCreditAndModelEntitlement,
   computePlanEffectivePrice,
   computeRevenueAnalytics,
   computeSubscriptionTransition,
+  defaultCreditPolicyRules,
   defaultProviderSettings,
+  estimateOperationCredits,
   formatInvoiceNumber,
+  getPlanEntitlementFlags,
+  getWalletBuckets,
+  injectPublishedBadgeHtml,
+  isModelAllowedForPlan,
   isProviderAvailableForCountry,
+  recordFailedAiAttempt,
+  releaseCreditReservation,
+  reserveCreditsAtomic,
+  settleCreditReservation,
   shouldSendCreditWarning,
   validateAndComputeCoupon,
   verifyPaystackWebhookSignature,
@@ -19,7 +32,9 @@ import {
   type BillingPlanRecord,
   type BillingSubscriptionRecord,
   type BillingTransactionRecord,
+  type CreditReservationRecord,
   type UsageBalanceRecord,
+  type UsageLedgerRecord,
 } from './billingEngine.ts';
 import { isAuthorizedOwner } from './ownerAuth.ts';
 
@@ -441,3 +456,400 @@ test('owner authorization rejects unverified and regular users while respecting 
   assert.equal(isProviderAvailableForCountry(stripe, 'NG'), false);
   assert.equal(isProviderAvailableForCountry(stripe, 'US'), true);
 });
+
+test('defaultCreditPolicyRules preserves AGREED, PROPOSED, and PENDING spec defaults', () => {
+  const policy = defaultCreditPolicyRules();
+  assert.equal(policy.build.simple, 3);
+  assert.equal(policy.build.standard, 5);
+  assert.equal(policy.build.complex, 8);
+  assert.equal(policy.build.majorRebuild, 12);
+  assert.equal(policy.build.includedRetries, 1);
+  assert.equal(policy.build.chargeOnFailedAttemptAfterRetry, true);
+
+  assert.equal(policy.edit.small, 1);
+  assert.equal(policy.edit.medium, 2);
+  assert.equal(policy.edit.major, 4);
+  assert.equal(policy.edit.chargeFailedEdit, false);
+
+  assert.equal(policy.chat.simple, 1);
+  assert.equal(policy.chat.technical, 1);
+  assert.equal(policy.chat.codeExplanation, 1);
+  assert.equal(policy.chat.complexCode, 2);
+  assert.equal(policy.chat.largeAnalysis, 3);
+  assert.equal(policy.chat.requireApprovalForAgent, true);
+
+  assert.equal(policy.fixError.small, 1);
+  assert.equal(policy.fixError.medium, 2);
+  assert.equal(policy.fixError.complex, 4);
+  assert.equal(policy.fixError.includedRetries, 1);
+
+  assert.equal(policy.imageStudio.standard, 2);
+  assert.equal(policy.imageStudio.highQuality, 4);
+  assert.equal(policy.imageStudio.premium, 6);
+  assert.equal(policy.imageStudio.upscaleAddon, 2);
+  assert.equal(policy.imageStudio.releaseOnFailure, true);
+
+  assert.equal(policy.videoStudio.basic5s, 8);
+  assert.equal(policy.videoStudio.basic10s, 14);
+  assert.equal(policy.videoStudio.standard5s, 12);
+  assert.equal(policy.videoStudio.standard10s, 20);
+  assert.equal(policy.videoStudio.premium5s, 18);
+  assert.equal(policy.videoStudio.premium10s, 32);
+  assert.equal(policy.videoStudio.releaseOnFailure, true);
+
+  assert.equal(policy.wallet.spendingOrder, 'subscription_first');
+  assert.equal(policy.wallet.paidRolloverMonths, 2);
+  assert.equal(policy.wallet.freeRolloverAllowed, false);
+  assert.equal(policy.modelTiers.noSilentPaidFallbackForFree, true);
+  assert.equal(policy.publishedBadge.status, 'agreed');
+  assert.equal(policy.hosting.status, 'pending');
+});
+
+test('estimateOperationCredits calculates hybrid costs and approval flags across all operations', () => {
+  const policy = defaultCreditPolicyRules();
+
+  const bStd = estimateOperationCredits({ policy, operationType: 'build', complexity: 'standard' });
+  assert.equal(bStd.estimatedCredits, 5);
+  assert.equal(bStd.includedRetries, 1);
+  assert.equal(bStd.chargeOnFailedAiAttempt, true);
+
+  const bMajor = estimateOperationCredits({ policy, operationType: 'build', complexity: 'major_rebuild' });
+  assert.equal(bMajor.estimatedCredits, 12);
+
+  const agent = estimateOperationCredits({ policy, operationType: 'chat', complexity: 'agent_task' });
+  assert.equal(agent.requiresApproval, true);
+
+  const multiFix = estimateOperationCredits({ policy, operationType: 'fix_error', complexity: 'multiple' });
+  assert.equal(multiFix.requiresApproval, true);
+  assert.equal(multiFix.chargeOnFailedAiAttempt, true);
+
+  const img = estimateOperationCredits({
+    policy,
+    operationType: 'image_gen',
+    quality: 'high_quality',
+    quantity: 2,
+    upscale: true,
+    backgroundRemoval: true,
+  });
+  // (4 + 2 + 1) * 2 = 14
+  assert.equal(img.estimatedCredits, 14);
+
+  const vid = estimateOperationCredits({
+    policy,
+    operationType: 'video_gen',
+    quality: 'premium',
+    durationSec: 10,
+  });
+  assert.equal(vid.estimatedCredits, 32);
+});
+
+test('reserve, settle, idempotency, budget cap, and spending order bucket splits work atomically', () => {
+  const policy = defaultCreditPolicyRules();
+  const now = 1_700_000_000_000;
+  const reservations: CreditReservationRecord[] = [];
+  const ledger: UsageLedgerRecord[] = [];
+  const balance: UsageBalanceRecord = {
+    userId: 'u1',
+    planId: 'pro',
+    monthlyAllowance: 10,
+    bonusCredits: 20,
+    subscriptionCredits: 4,
+    purchasedCredits: 20,
+    reservedCredits: 0,
+    creditsUsedPeriod: 6,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: new Date(now).toISOString().slice(0, 10),
+    imageGenerationsUsed: 0,
+    periodStart: now,
+    nextResetAt: now + 86_400_000,
+    updatedAt: now,
+  };
+
+  // Budget guard rejects operation exceeding approvedCredits
+  const denied = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'idem_budget_1',
+    operationType: 'build',
+    complexity: 'complex',
+    model: 'gemini-helium',
+    amount: 8,
+    approvedCredits: 5,
+    nowMs: now,
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, 'approval_required');
+
+  // Reserve 7 credits (4 sub + 3 purchased under default subscription_first)
+  const r1 = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: 'ws1',
+    projectId: 'p1',
+    idempotencyKey: 'idem_build_1',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'gemini-helium',
+    amount: 7,
+    approvedCredits: 7,
+    maxRetries: 1,
+    nowMs: now,
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.deduplicated, undefined);
+  assert.equal(balance.reservedCredits, 7);
+
+  // Duplicate idempotencyKey returns existing reservation without double reserving
+  const r1Dup = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: 'ws1',
+    projectId: 'p1',
+    idempotencyKey: 'idem_build_1',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'gemini-helium',
+    amount: 7,
+    approvedCredits: 7,
+    nowMs: now,
+  });
+  assert.equal(r1Dup.ok, true);
+  assert.equal(r1Dup.deduplicated, true);
+  assert.equal(balance.reservedCredits, 7);
+
+  // Settle caps charge at reserved/approved budget and splits subscription_first
+  const settled = settleCreditReservation({
+    balance,
+    reservation: r1.reservation!,
+    ledger,
+    policy,
+    actualCredits: 99,
+    nowMs: now + 1000,
+  });
+  assert.equal(settled.chargedCredits, 7);
+  assert.equal(settled.releasedCredits, 0);
+  assert.equal(balance.reservedCredits, 0);
+  assert.equal(balance.subscriptionCredits, 0);
+  assert.equal(balance.purchasedCredits, 17);
+  assert.deepEqual(r1.reservation!.bucketBreakdown, { subscription: 4, purchased: 3 });
+
+  // Double-settlement is a no-op
+  const settledAgain = settleCreditReservation({
+    balance,
+    reservation: r1.reservation!,
+    ledger,
+    policy,
+    actualCredits: 7,
+    nowMs: now + 2000,
+  });
+  assert.equal(settledAgain.alreadyFinalized, true);
+  assert.equal(balance.purchasedCredits, 17);
+
+  // Verify purchased_first allocation helper
+  assert.deepEqual(
+    allocateBucketDeduction({ amount: 6, subscriptionCredits: 10, purchasedCredits: 4, spendingOrder: 'purchased_first' }),
+    { subscription: 2, purchased: 4, shortfall: 0 }
+  );
+
+  // Release returns reserved hold cleanly with 0 charge
+  const r2 = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'idem_rel_1',
+    operationType: 'image_gen',
+    complexity: 'standard',
+    model: 'gemini-helium',
+    amount: 4,
+    nowMs: now,
+  });
+  assert.equal(getWalletBuckets(balance).availableCredits, 13);
+  const rel = releaseCreditReservation({
+    balance,
+    reservation: r2.reservation!,
+    ledger,
+    reason: 'Provider timeout',
+    nowMs: now + 500,
+  });
+  assert.equal(rel.releasedCredits, 4);
+  assert.equal(balance.reservedCredits, 0);
+  assert.equal(getWalletBuckets(balance).availableCredits, 17);
+});
+
+test('recordFailedAiAttempt releases pre-AI failure, grants 1 free retry, and charges after final AI failure', () => {
+  const policy = defaultCreditPolicyRules();
+  const reservations: CreditReservationRecord[] = [];
+  const ledger: UsageLedgerRecord[] = [];
+  const balance: UsageBalanceRecord = {
+    userId: 'u1',
+    planId: 'pro',
+    monthlyAllowance: 40,
+    bonusCredits: 0,
+    subscriptionCredits: 40,
+    purchasedCredits: 0,
+    reservedCredits: 0,
+    creditsUsedPeriod: 0,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: '2026-12-29',
+    imageGenerationsUsed: 0,
+    periodStart: 1000,
+    nextResetAt: 2000,
+    updatedAt: 1000,
+  };
+
+  // Pre-AI platform failure releases reservation
+  const preRes = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'idem_pre_ai',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'gemini-helium',
+    amount: 5,
+    maxRetries: 1,
+  });
+  const preFail = recordFailedAiAttempt({
+    balance,
+    reservation: preRes.reservation!,
+    ledger,
+    policy,
+    aiAttempted: false,
+    reason: 'API key missing',
+  });
+  assert.equal(preFail.action, 'released_platform_failure');
+  assert.equal(preFail.chargedCredits, 0);
+  assert.equal(balance.subscriptionCredits, 40);
+  assert.equal(balance.reservedCredits, 0);
+
+  // Actual AI failure: attempt 1 -> retry_allowed; attempt 2 -> charged_after_retries
+  const aiRes = reserveCreditsAtomic({
+    balance,
+    plan: null,
+    policy,
+    reservations,
+    userId: 'u1',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'idem_ai_fail',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'gemini-helium',
+    amount: 5,
+    maxRetries: 1,
+  });
+  const attempt1 = recordFailedAiAttempt({
+    balance,
+    reservation: aiRes.reservation!,
+    ledger,
+    policy,
+    aiAttempted: true,
+    reason: 'Syntax error in generated bundle',
+  });
+  assert.equal(attempt1.action, 'retry_allowed');
+  assert.equal(attempt1.retriesRemaining, 1);
+  assert.equal(balance.subscriptionCredits, 40);
+
+  const attempt2 = recordFailedAiAttempt({
+    balance,
+    reservation: aiRes.reservation!,
+    ledger,
+    policy,
+    aiAttempted: true,
+    reason: 'Retry also failed',
+  });
+  assert.equal(attempt2.action, 'charged_after_retries');
+  assert.equal(attempt2.chargedCredits, 5);
+  assert.equal(balance.subscriptionCredits, 35);
+  assert.equal(aiRes.reservation!.status, 'failed_attempt_charged');
+});
+
+test('model tiering, entitlements, badge injection, and draft seeders match PDF specification', () => {
+  const policy = defaultCreditPolicyRules();
+  const drafts = buildSpecDraftPlans('owner@aigobuild.dev', 1000);
+  assert.equal(drafts.every((p) => p.published === false), true);
+  assert.equal(drafts.length, 5);
+
+  const freePlan = drafts.find((p) => p.slug === 'free')!;
+  const starterPlan = drafts.find((p) => p.slug === 'starter-80')!;
+  const proPlan = drafts.find((p) => p.slug === 'pro-160')!;
+  const businessPlan = drafts.find((p) => p.slug === 'business-400')!;
+
+  // Free: Free models only, no silent paid fallback, badge required, no GitHub Sync
+  assert.equal(isModelAllowedForPlan({ plan: freePlan, requestedModel: 'gemini-helium', policy }).allowed, true);
+  assert.equal(isModelAllowedForPlan({ plan: freePlan, requestedModel: 'claude-3-5-sonnet-latest', policy }).allowed, false);
+  assert.deepEqual(getPlanEntitlementFlags(freePlan), {
+    badgeRequired: true,
+    githubSyncAllowed: false,
+    modelTier: 'free',
+    rolloverMonths: 0,
+  });
+
+  // Starter: badge required, no GitHub Sync
+  assert.equal(getPlanEntitlementFlags(starterPlan).badgeRequired, true);
+  assert.equal(getPlanEntitlementFlags(starterPlan).githubSyncAllowed, false);
+
+  // Pro & Business: removable badge, GitHub Sync included, Advanced models
+  assert.equal(getPlanEntitlementFlags(proPlan).badgeRequired, false);
+  assert.equal(getPlanEntitlementFlags(proPlan).githubSyncAllowed, true);
+  assert.equal(getPlanEntitlementFlags(businessPlan).githubSyncAllowed, true);
+
+  // Draft credit packages are all inactive proposals: 40/$10, 80/$18, 160/$32
+  const packs = buildSpecDraftCreditPackages(1000);
+  assert.equal(packs.every((c) => c.active === false), true);
+  assert.deepEqual(
+    packs.map((p) => [p.credits, p.priceCents]),
+    [
+      [40, 1000],
+      [80, 1800],
+      [160, 3200],
+    ]
+  );
+
+  // Server-side badge injection is idempotent and escapes HTML
+  const rawHtml = '<html><body><h1>Hello</h1></body></html>';
+  const injected = injectPublishedBadgeHtml(rawHtml, {
+    text: 'Edit with AigoBuild',
+    position: 'bottom-right',
+    linkUrl: 'https://aigobuild.app',
+  });
+  assert.ok(injected.includes('data-aigobuild-badge="true"'));
+  assert.ok(injected.includes('Edit with AigoBuild'));
+  assert.ok(injected.includes('right:14px;'));
+  assert.equal(
+    injectPublishedBadgeHtml(injected, {
+      text: 'Edit with AigoBuild',
+      position: 'bottom-right',
+      linkUrl: 'https://aigobuild.app',
+    }),
+    injected
+  );
+  const escaped = injectPublishedBadgeHtml('<html><body></body></html>', {
+    text: '<script>alert(1)</script>',
+    position: 'bottom-left',
+    linkUrl: 'javascript:alert(1)',
+  });
+  assert.ok(!escaped.includes('<script>'));
+  assert.ok(escaped.includes('https://aigobuild.app'));
+  assert.ok(escaped.includes('left:14px;'));
+});
+

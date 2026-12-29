@@ -8,6 +8,8 @@ import {
   analyzeProjectPerformance,
   type PerformanceReport,
 } from '../utils/performanceMonitor';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import perfPhoto from '../assets/images/template_analytics_mono_1798229342857.jpg';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -89,6 +91,15 @@ export function PerformancePage() {
       }
     >
       <div className="space-y-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Speed & Weight"
+          title="Source weight & rendering audit"
+          description="Break down HTML, CSS, and JS footprints, flag render-blocking scripts, check lazy-loaded images, and inspect DOM complexity per project."
+          imageSrc={perfPhoto}
+          imageAlt="Monochrome architectural analytics grid artwork"
+          logos={['vite', 'nextjs', 'vercel', 'cloudflare', 'analytics']}
+        />
         <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5 flex-1 max-w-md">
             <label htmlFor="perf-project" className="text-[11px] font-medium text-zinc-500">

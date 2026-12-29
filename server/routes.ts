@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth } from './auth.ts';
+import { injectPublishedBadgeHtml } from './billingEngine.ts';
+import { getUserEntitlementFlags } from './billingRoutes.ts';
 import {
   decryptJsonObject,
   encryptJsonObject,
@@ -53,7 +55,7 @@ apiRouter.get('/platform/status', (_req: Request, res: Response) => {
     aiConfigured,
     model: 'gemini-helium',
     persistentEncryption: isPersistentEncryptionConfigured(),
-    authProvider: 'firebase',
+    authProvider: 'supabase',
     maintenanceMode: settings.maintenanceMode,
     maintenanceMessage: settings.maintenanceMode ? settings.maintenanceMessage : '',
     allowNewSignups: settings.allowNewSignups,
@@ -1904,6 +1906,14 @@ apiRouter.post('/workspaces/:workspaceId/deployments/github/push', requireAuth, 
     res.status(400).json({ error: 'Repository must be in owner/repo format.' });
     return;
   }
+  const ent = getUserEntitlementFlags(req.authUser!.uid);
+  if (ent.hasActivePlan && !ent.githubSyncAllowed) {
+    res.status(403).json({
+      error: `GitHub Sync is not included on your ${ent.planName || 'current'} plan. Upgrade to Pro or Business in Billing to unlock ongoing GitHub Sync. You can still export your source code as a ZIP anytime.`,
+      code: 'github_sync_upgrade_required',
+    });
+    return;
+  }
   const creds = getWorkspaceConnectorSecrets(workspaceId, 'github');
   if (!creds?.token) {
     res.status(400).json({ error: 'GitHub is not connected.' });
@@ -2051,6 +2061,22 @@ apiRouter.post('/workspaces/:workspaceId/deployments/vercel/deploy', requireAuth
     .replace(/^-+|-+$/g, '')
     .slice(0, 50) || 'aigobuild-app';
 
+  const ent = getUserEntitlementFlags(req.authUser!.uid);
+  const deployFiles = parsed.data.files
+    .filter((f) => !f.path.includes('..') && !f.path.startsWith('/'))
+    .map((f) => {
+      if (ent.badgeRequired && /(^|\/)index\.html$/i.test(f.path)) {
+        return {
+          file: f.path,
+          data: injectPublishedBadgeHtml(f.content, ent.badgeConfig),
+        };
+      }
+      return {
+        file: f.path,
+        data: f.content,
+      };
+    });
+
   const started = Date.now();
   try {
     const r = await fetch(`https://api.vercel.com/v13/deployments${vercelTeamQuery(creds.teamId)}`, {
@@ -2062,12 +2088,7 @@ apiRouter.post('/workspaces/:workspaceId/deployments/vercel/deploy', requireAuth
       body: JSON.stringify({
         name: slug,
         target: parsed.data.target === 'production' ? 'production' : undefined,
-        files: parsed.data.files
-          .filter((f) => !f.path.includes('..') && !f.path.startsWith('/'))
-          .map((f) => ({
-            file: f.path,
-            data: f.content,
-          })),
+        files: deployFiles,
         projectSettings: { framework: null },
       }),
       redirect: 'error',

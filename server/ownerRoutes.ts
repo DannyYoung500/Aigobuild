@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { verifyFirebaseIdToken } from './auth.ts';
+import { verifySupabaseAccessToken } from './auth.ts';
 import { encryptJsonObject, isPersistentEncryptionConfigured } from './crypto.ts';
 import {
   OWNER_ALLOWLIST,
@@ -221,7 +221,7 @@ ownerRouter.get('/session', async (req: Request, res: Response) => {
     return;
   }
   try {
-    const user = await verifyFirebaseIdToken(token);
+    const user = await verifySupabaseAccessToken(token);
     upsertKnownUser({
       uid: user.uid,
       email: user.email,
@@ -274,7 +274,7 @@ ownerRouter.get('/session', async (req: Request, res: Response) => {
         emailVerified: user.emailVerified,
       },
       dataSources: {
-        authProvider: 'firebase',
+        authProvider: 'supabase',
         primaryDatabase: 'firestore + server-store',
         supabaseAdminConnected: Boolean(getSupabaseAdminConfig()),
         stripeConnected: Boolean(getStripeSecretKey()),
@@ -376,7 +376,7 @@ ownerRouter.get('/overview', (req: Request, res: Response) => {
       maintenanceMode: store.platformSettings.maintenanceMode,
     },
     dataSources: {
-      authProvider: 'firebase',
+      authProvider: 'supabase',
       primaryDatabase: 'firestore + server-store',
       supabaseAdminConnected: Boolean(getSupabaseAdminConfig()),
       stripeConnected: Boolean(getStripeSecretKey()),
@@ -1186,7 +1186,7 @@ ownerRouter.get('/settings', (_req: Request, res: Response) => {
     ownerAllowlist: OWNER_ALLOWLIST,
     settings: store.platformSettings,
     configSummary: {
-      authProvider: 'firebase',
+      authProvider: 'supabase',
       primaryDatabase: 'firestore + server-store',
       supabaseAdminConfigured: Boolean(getSupabaseAdminConfig()),
       stripeConfigured: Boolean(getStripeSecretKey()),

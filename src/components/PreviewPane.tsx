@@ -6,23 +6,30 @@ import {
   ArrowUp,
   BookOpen,
   Camera,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   ExternalLink,
   Filter,
+  Globe,
+  History,
   LayoutTemplate,
   Loader2,
   Maximize2,
   MessageSquare,
+  MessageSquarePlus,
   Mic,
   MicOff,
   Minimize2,
   Monitor,
+  MoreHorizontal,
   MousePointer2,
   Palette,
   Paperclip,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -96,6 +103,34 @@ interface RuntimeError {
   message: string;
   line: number | null;
   time: number;
+}
+
+interface PreviewComment {
+  id: string;
+  text: string;
+  author: string;
+  resolved: boolean;
+  createdAt: number;
+}
+
+function readPreviewComments(projectId: string | null | undefined): PreviewComment[] {
+  if (!projectId) return [];
+  try {
+    const raw = localStorage.getItem(`aigobuild.preview.comments.${projectId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePreviewComments(projectId: string | null | undefined, items: PreviewComment[]): void {
+  if (!projectId) return;
+  try {
+    localStorage.setItem(`aigobuild.preview.comments.${projectId}`, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 interface DomSnapshotPayload {
@@ -280,7 +315,12 @@ export function PreviewPane({
   onRuntimeErrorsChange,
   onPreviewReady,
   autoCaptureToken = 0,
+  projectId,
   projectName = 'Application',
+  deploymentUrl,
+  deploymentStatus = 'draft',
+  onOpenHistory,
+  commentAuthor = 'You',
 }: {
   files: ProjectFile[];
   entryFile?: string;
@@ -312,10 +352,17 @@ export function PreviewPane({
   onRuntimeErrorsChange?: (errors: Array<{ kind: 'runtime' | 'console'; message: string; line: number | null }>) => void;
   onPreviewReady?: () => void;
   autoCaptureToken?: number;
+  projectId?: string | null;
   projectName?: string;
+  deploymentUrl?: string | null;
+  deploymentStatus?: 'draft' | 'deploying' | 'ready' | 'error';
+  onOpenHistory?: () => void;
+  commentAuthor?: string;
 }) {
   const [viewport, setViewport] = useState<ViewportSize>('desktop');
   const [nonce, setNonce] = useState(0);
+  const [frameLoading, setFrameLoading] = useState(true);
+  const [errorToastDismissed, setErrorToastDismissed] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeError[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -323,6 +370,13 @@ export function PreviewPane({
   const [inspectMode, setInspectMode] = useState(false);
   const [selectedEl, setSelectedEl] = useState<SelectedElementInfo | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [urlCopied, setUrlCopied] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [publishSheetOpen, setPublishSheetOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<PreviewComment[]>(() => readPreviewComments(projectId));
+  const [commentQuery, setCommentQuery] = useState('');
+  const [commentDraft, setCommentDraft] = useState('');
 
   // Floating AI Bar state
   const [aiBarCollapsed, setAiBarCollapsed] = useState(false);
@@ -405,7 +459,79 @@ export function PreviewPane({
     if (runtimeErrors.length > 0) setRuntimeErrors([]);
     if (inspectMode) setInspectMode(false);
     if (selectedEl) setSelectedEl(null);
+    setFrameLoading(built.hasEntry);
+    setErrorToastDismissed(false);
   }
+
+  useEffect(() => {
+    setComments(readPreviewComments(projectId));
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!frameLoading || !built.hasEntry) return;
+    const t = window.setTimeout(() => setFrameLoading(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [frameLoading, built.hasEntry, prevKey]);
+
+  const previewSlug = useMemo(() => {
+    const base = projectName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return base || 'app';
+  }, [projectName]);
+
+  const displayUrl = deploymentUrl || `https://${previewSlug}.aigobuild.app`;
+
+  const copyDisplayUrl = useCallback(() => {
+    void navigator.clipboard.writeText(displayUrl);
+    setUrlCopied(true);
+    window.setTimeout(() => setUrlCopied(false), 1600);
+  }, [displayUrl]);
+
+  const handleAddComment = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = commentDraft.trim();
+    if (!clean) return;
+    const next: PreviewComment[] = [
+      {
+        id: `cmt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        text: clean,
+        author: commentAuthor,
+        resolved: false,
+        createdAt: Date.now(),
+      },
+      ...comments,
+    ];
+    setComments(next);
+    writePreviewComments(projectId, next);
+    setCommentDraft('');
+  };
+
+  const toggleCommentResolved = (id: string) => {
+    const next = comments.map((c) => (c.id === id ? { ...c, resolved: !c.resolved } : c));
+    setComments(next);
+    writePreviewComments(projectId, next);
+  };
+
+  const deleteComment = (id: string) => {
+    const next = comments.filter((c) => c.id !== id);
+    setComments(next);
+    writePreviewComments(projectId, next);
+  };
+
+  const filteredComments = useMemo(() => {
+    const q = commentQuery.trim().toLowerCase();
+    if (!q) return comments;
+    return comments.filter(
+      (c) => c.text.toLowerCase().includes(q) || c.author.toLowerCase().includes(q)
+    );
+  }, [comments, commentQuery]);
+
+  const openCommentsCount = useMemo(
+    () => comments.filter((c) => !c.resolved).length,
+    [comments]
+  );
 
   useEffect(() => {
     onRuntimeErrorsChange?.(
@@ -590,6 +716,7 @@ export function PreviewPane({
       if (!data || data.source !== 'aigobuild-preview') return;
 
       if (data.kind === 'ready') {
+        setFrameLoading(false);
         onPreviewReady?.();
         if (pendingAutoCaptureRef.current && autoCaptureToken > handledAutoCaptureRef.current && onCaptureScreenshot) {
           handledAutoCaptureRef.current = autoCaptureToken;
@@ -1144,7 +1271,7 @@ export function PreviewPane({
                     type="button"
                     onClick={onStopAi}
                     aria-label="Stop AI update"
-                    className="h-9 w-9 rounded-full bg-[#fafafa] text-[#09090b] inline-flex items-center justify-center shrink-0 hover:bg-zinc-200 transition-colors"
+                    className="h-9 w-9 rounded-full bg-violet-600 text-white inline-flex items-center justify-center shrink-0 hover:bg-violet-500 transition-colors"
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
                   </button>
@@ -1153,7 +1280,7 @@ export function PreviewPane({
                     type="submit"
                     disabled={!inlinePrompt.trim() || fixingBusy}
                     aria-label="Send preview change request"
-                    className="h-9 w-9 rounded-full bg-[#fafafa] text-[#09090b] inline-flex items-center justify-center shrink-0 hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed transition-all"
+                    className="h-9 w-9 rounded-full bg-violet-600 text-white inline-flex items-center justify-center shrink-0 hover:bg-violet-500 disabled:opacity-35 disabled:cursor-not-allowed transition-all"
                   >
                     <ArrowUp className="w-4 h-4 stroke-[2.4]" />
                   </button>
@@ -1171,7 +1298,7 @@ export function PreviewPane({
     return (
       <div
         data-preview-bottom-dock
-        className={`${alwaysVisible ? 'flex' : 'flex lg:hidden'} h-[60px] px-3 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] items-center justify-between gap-2 shrink-0`}
+        className={`${alwaysVisible ? 'flex' : 'flex lg:hidden'} relative h-[62px] px-3 border-t border-zinc-200 dark:border-zinc-800/90 bg-white/95 dark:bg-[#0d0d10]/95 backdrop-blur-xl items-center justify-between gap-2 shrink-0`}
       >
         <button
           type="button"
@@ -1182,57 +1309,164 @@ export function PreviewPane({
               onBackToChat?.();
             }
           }}
-          className="h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141417] text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 whitespace-nowrap"
+          className="h-9 px-3 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#16161c] text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 whitespace-nowrap"
         >
           {fullscreen ? <ArrowLeft className="w-3.5 h-3.5" /> : <MessageSquare className="w-3.5 h-3.5" />}
-          <span>{fullscreen ? 'Exit' : 'Back to Chat'}</span>
+          <span>{fullscreen ? 'Exit' : 'Chat'}</span>
         </button>
 
-        <div className="min-w-0 flex flex-col items-center justify-center leading-tight">
-          <span className="inline-flex items-center gap-1.5 text-xs font-display font-semibold tracking-tight text-[#09090b] dark:text-[#fafafa]">
-            <BrandMark size={13} />
-            AigoBuild
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[10px] text-zinc-500">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                fixingBusy
-                  ? 'bg-zinc-400 animate-pulse'
-                  : totalAlerts > 0
-                  ? 'bg-[#09090b] dark:bg-zinc-300'
-                  : 'bg-[#09090b] dark:bg-[#fafafa]'
-              }`}
-              aria-hidden="true"
-            />
-            {fixingBusy ? 'Updating…' : totalAlerts > 0 ? `${totalAlerts} issues` : 'Live Preview'}
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setPublishSheetOpen(false);
+              setCommentsOpen(true);
+            }}
+            aria-label="Project comments"
+            title="Comments"
+            className="relative h-9 w-9 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#16161c] text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            {openCommentsCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-violet-600 text-[9px] font-semibold text-white inline-flex items-center justify-center tabular-nums">
+                {openCommentsCount}
+              </span>
+            )}
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              aria-label="More preview actions"
+              aria-expanded={moreMenuOpen}
+              className="h-9 w-9 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#16161c] text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+            {moreMenuOpen && (
+              <div className="absolute bottom-12 right-0 z-50 w-52 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161c] shadow-2xl p-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setNonce((n) => n + 1);
+                  }}
+                  className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+                  Refresh preview
+                </button>
+                <button
+                  type="button"
+                  disabled={!built.hasEntry}
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    openInNewTab();
+                  }}
+                  className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left disabled:opacity-40"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+                  Open in new tab
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    copyDisplayUrl();
+                  }}
+                  className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left"
+                >
+                  <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                  {urlCopied ? 'URL copied' : 'Copy preview URL'}
+                </button>
+                {onOpenHistory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenHistory();
+                    }}
+                    className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left"
+                  >
+                    <History className="w-3.5 h-3.5 text-zinc-400" />
+                    Version history
+                  </button>
+                )}
+                {onOpenDoctor && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenDoctor();
+                    }}
+                    className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left"
+                  >
+                    <Stethoscope className="w-3.5 h-3.5 text-zinc-400" />
+                    App Doctor
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {onPublish ? (
           <button
             type="button"
             disabled={files.length === 0}
-            onClick={onPublish}
-            className="h-10 px-3.5 rounded-xl bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-35 transition-opacity shrink-0 whitespace-nowrap"
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setCommentsOpen(false);
+              setPublishSheetOpen(true);
+            }}
+            className="h-9 px-4 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 transition-colors shrink-0 whitespace-nowrap shadow-sm"
           >
-            <span>Publish App</span>
-            <ArrowUp className="w-3.5 h-3.5 stroke-[2.2]" />
+            <span>Publish</span>
           </button>
         ) : (
-          <div className="w-[100px]" />
+          <div className="w-[72px]" />
         )}
       </div>
     );
   };
 
   const vpMeta = VIEWPORT_META[viewport];
+  const statusPillMeta =
+    deploymentStatus === 'ready'
+      ? { label: 'Live', dot: 'bg-emerald-500' }
+      : deploymentStatus === 'deploying'
+      ? { label: 'Deploying', dot: 'bg-violet-400 animate-pulse' }
+      : deploymentStatus === 'error'
+      ? { label: 'Deploy failed', dot: 'bg-rose-500' }
+      : { label: 'Draft', dot: 'bg-zinc-400' };
 
   return (
-    <div className="flex flex-col h-full bg-zinc-100 dark:bg-[#09090b]">
-      {/* Responsive compact top toolbar */}
-      <div className="h-10 px-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-2 shrink-0">
+    <div
+      className={
+        fullscreen
+          ? 'fixed inset-0 z-[70] flex flex-col bg-[#09090b] text-[#fafafa]'
+          : 'flex flex-col h-full bg-zinc-100 dark:bg-[#09090b]'
+      }
+      role={fullscreen ? 'dialog' : undefined}
+      aria-modal={fullscreen ? true : undefined}
+      aria-label={fullscreen ? 'Full-screen live application preview' : undefined}
+    >
+      {/* Responsive Top Preview Toolbar */}
+      <div className="h-11 px-3 border-b border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+          {fullscreen && (
+            <button
+              type="button"
+              onClick={() => setFullscreen(false)}
+              aria-label="Exit full-screen preview"
+              className="h-7 w-7 rounded-full border border-zinc-700 bg-zinc-900 text-zinc-200 inline-flex items-center justify-center hover:bg-zinc-800 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0">
             {([
               { id: 'desktop', icon: Monitor },
               { id: 'tablet', icon: Tablet },
@@ -1246,9 +1480,9 @@ export function PreviewPane({
                   onClick={() => setViewport(item.id)}
                   aria-label={VIEWPORT_META[item.id].label}
                   aria-pressed={viewport === item.id}
-                  className={`h-6 w-7 inline-flex items-center justify-center rounded transition-colors ${
+                  className={`h-6 w-7 inline-flex items-center justify-center rounded-md transition-colors ${
                     viewport === item.id
-                      ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                      ? 'bg-violet-600 text-white shadow-xs'
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
@@ -1257,30 +1491,56 @@ export function PreviewPane({
               );
             })}
           </div>
-          <span className="hidden sm:inline font-mono text-[10px] text-zinc-500 tabular-nums">
+          <span className="hidden xl:inline font-mono text-[10px] text-zinc-500 tabular-nums shrink-0">
             {vpMeta.widthText}
           </span>
           {inspectMode && (
-            <span className="hidden md:inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900">
+            <span className="hidden md:inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-md bg-violet-600 text-white shrink-0">
               Click element to edit
             </span>
           )}
         </div>
 
+        {/* Center Preview URL Bar */}
+        <button
+          type="button"
+          onClick={copyDisplayUrl}
+          title="Copy preview URL"
+          className="hidden md:flex items-center gap-2 min-w-0 max-w-[290px] lg:max-w-[340px] flex-1 h-7 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141418] text-[11px] text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-700 transition-colors"
+        >
+          <Globe className="w-3 h-3 shrink-0 text-zinc-400" />
+          <span className="truncate font-mono text-[10.5px]">
+            {deploymentUrl ? deploymentUrl.replace(/^https?:\/\//, '') : `${previewSlug}.aigobuild.app`}
+          </span>
+          {urlCopied ? (
+            <Check className="w-3 h-3 shrink-0 text-emerald-500 ml-auto" />
+          ) : (
+            <Copy className="w-3 h-3 shrink-0 text-zinc-400 ml-auto" />
+          )}
+        </button>
+
+        {/* Right Controls */}
         <div className="flex items-center gap-1.5 text-xs text-zinc-500 shrink-0">
+          <span
+            className="hidden sm:inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141418] text-[10px] font-medium text-zinc-600 dark:text-zinc-300"
+            title="Deployment status"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${statusPillMeta.dot}`} />
+            {statusPillMeta.label}
+          </span>
+
           {totalAlerts > 0 && (
             <button
               type="button"
               onClick={() => setConsoleOpen((v) => !v)}
-              className="h-7 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 text-[#09090b] dark:text-zinc-100 text-[11px] font-medium inline-flex items-center gap-1.5 tabular-nums hover:bg-zinc-200 dark:hover:bg-zinc-800"
+              className="h-7 px-2 rounded-md border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300 text-[11px] font-medium inline-flex items-center gap-1 tabular-nums hover:bg-rose-500/20"
             >
               <AlertTriangle className="w-3 h-3" />
               {totalAlerts}
-              <span className="hidden sm:inline">{totalAlerts === 1 ? 'error' : 'errors'}</span>
               {consoleOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
             </button>
           )}
-          {(onApplyDirectEdit || onElementSelected) && (
+          {(onApplyDirectEdit || onElementSelected) && !fullscreen && (
             <button
               type="button"
               onClick={toggleInspectMode}
@@ -1290,7 +1550,7 @@ export function PreviewPane({
               title={inspectMode ? 'Exit Design Mode (Esc)' : 'Visual Edit Mode (Ctrl/Cmd+I)'}
               className={`h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-35 whitespace-nowrap ${
                 inspectMode || selectedEl
-                  ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                  ? 'bg-violet-600 text-white'
                   : 'border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
               }`}
             >
@@ -1298,23 +1558,48 @@ export function PreviewPane({
               <span className="hidden sm:inline">Edit</span>
             </button>
           )}
-          {onCaptureScreenshot && (
+          {onCaptureScreenshot && !fullscreen && (
             <button
               type="button"
               onClick={() => void handleManualCapture()}
               disabled={!built.hasEntry || capturing}
               aria-label="Capture preview screenshot"
               title="Capture screenshot"
-              className="h-7 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-[11px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-35 whitespace-nowrap"
+              className="h-7 w-7 rounded-md border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors disabled:opacity-35"
             >
               {capturing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Camera className="w-3.5 h-3.5" />
               )}
-              <span className="hidden sm:inline">{capturing ? 'Capturing' : 'Capture'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setCommentsOpen((v) => !v);
+            }}
+            aria-label="Project comments"
+            title="Comments"
+            className="hidden lg:inline-flex relative h-7 w-7 rounded-md border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 items-center justify-center transition-colors"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            {openCommentsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-violet-600 text-[9px] font-semibold text-white inline-flex items-center justify-center">
+                {openCommentsCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setNonce((n) => n + 1)}
+            aria-label="Reload preview"
+            title="Reload preview"
+            className="h-7 w-7 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors inline-flex items-center justify-center"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${frameLoading && built.hasEntry ? 'animate-spin' : ''}`} />
+          </button>
           <button
             type="button"
             onClick={openInNewTab}
@@ -1330,20 +1615,32 @@ export function PreviewPane({
             onClick={() => setFullscreen((v) => !v)}
             disabled={!built.hasEntry}
             aria-label={fullscreen ? 'Exit full-screen preview' : 'Full-screen preview'}
-            title={fullscreen ? 'Exit full-screen' : 'Full-screen'}
-            className="h-7 w-7 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors inline-flex items-center justify-center disabled:opacity-35"
+            title={fullscreen ? 'Exit full-screen (Esc)' : 'Full-screen'}
+            className={`h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-35 whitespace-nowrap ${
+              fullscreen
+                ? 'bg-zinc-800 text-white hover:bg-zinc-700'
+                : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+            }`}
           >
-            {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {fullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Exit</span>
+              </>
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setNonce((n) => n + 1)}
-            aria-label="Reload preview"
-            title="Reload preview"
-            className="h-7 w-7 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors inline-flex items-center justify-center"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+          {onPublish && (
+            <button
+              type="button"
+              disabled={files.length === 0}
+              onClick={() => setPublishSheetOpen(true)}
+              className="hidden lg:inline-flex h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold items-center gap-1.5 disabled:opacity-35 transition-colors whitespace-nowrap"
+            >
+              Publish
+            </button>
+          )}
         </div>
       </div>
 
@@ -1367,36 +1664,123 @@ export function PreviewPane({
         </div>
       )}
 
-      {/* Live Sandboxed Viewport + Floating AI Overlay + Optional Visual Edit Panel */}
+      {/* Live Sandboxed Viewport (Single Persistent Iframe — Preserves State in Full-Screen!) */}
       <div className="relative flex-1 min-h-0 flex overflow-hidden bg-zinc-100 dark:bg-[#09090b]">
         <div className="relative flex-1 min-w-0 h-full flex justify-center overflow-auto">
           {!built.hasEntry ? (
-            <div className="h-full w-full flex flex-col items-center justify-center text-center px-6 pb-28 space-y-3">
-              <div className="h-12 w-12 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] flex items-center justify-center">
+            <div className="h-full w-full flex flex-col items-center justify-center text-center px-6 pb-28 space-y-4">
+              <div className="h-12 w-12 rounded-2xl border border-violet-500/30 bg-violet-500/10 text-violet-400 flex items-center justify-center">
                 <BrandMark size={20} />
               </div>
-              <div className="space-y-1 max-w-sm">
-                <p className="text-sm font-display font-semibold text-[#09090b] dark:text-[#fafafa]">
-                  Live preview is ready
+              <div className="space-y-1.5 max-w-sm">
+                <p className="text-base font-display font-semibold text-[#09090b] dark:text-[#fafafa]">
+                  {files.length > 0 ? 'Preview entry file missing' : 'Live preview is ready'}
                 </p>
                 <p className="text-xs text-zinc-500 leading-relaxed">
-                  Ask Aigo below to generate your application, and watch it render interactively right here.
+                  {files.length > 0
+                    ? `We found ${files.length} project file(s), but no runnable ${entryFile} yet. Retry or ask AI to generate an entry page while keeping your existing files safe.`
+                    : 'Describe what you want to build in AI Chat or below, and watch your live application render interactively right here.'}
                 </p>
               </div>
+              {files.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNonce((n) => n + 1)}
+                    className="h-9 px-4 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Try again
+                  </button>
+                  {onFixWithAi && (
+                    <button
+                      type="button"
+                      onClick={() => onFixWithAi(`Missing entry file "${entryFile}". Create a complete runnable ${entryFile} connecting the existing project files without deleting them.`)}
+                      className="h-9 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      Fix with AI
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
-            <iframe
-              ref={iframeRef}
-              key={`${nonce}-${reloadToken ?? 0}`}
-              title="Live application preview"
-              sandbox="allow-scripts allow-forms"
-              srcDoc={built.html}
-              className={`h-full bg-white transition-all duration-200 ${vpMeta.widthClass}`}
-            />
+            <>
+              <iframe
+                ref={iframeRef}
+                key={`${nonce}-${reloadToken ?? 0}`}
+                title="Live application preview"
+                sandbox="allow-scripts allow-forms"
+                srcDoc={built.html}
+                onLoad={() => setFrameLoading(false)}
+                className={`h-full bg-white transition-all duration-200 ${vpMeta.widthClass}`}
+              />
+
+              {/* Subtle Loading Overlay */}
+              {frameLoading && (
+                <div
+                  role="status"
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#09090b]/45 backdrop-blur-[2px]"
+                >
+                  <div className="rounded-2xl border border-zinc-700/80 bg-[#111116]/95 px-4 py-3 flex items-center gap-2.5 text-xs text-zinc-200 shadow-2xl">
+                    <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+                    Loading live preview…
+                  </div>
+                </div>
+              )}
+
+              {/* Video-inspired Floating App Error Recovery Card (never leaves users confused!) */}
+              {totalAlerts > 0 && !errorToastDismissed && !consoleOpen && (
+                <div
+                  role="alert"
+                  className="absolute bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[380px] rounded-2xl border border-zinc-700/90 bg-[#141418]/97 backdrop-blur-2xl p-4 text-[#fafafa] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.9)] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold">The app encountered an error</p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
+                          {totalAlerts} {totalAlerts === 1 ? 'issue' : 'issues'} detected. Inspect logs or let AI resolve it safely.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setErrorToastDismissed(true)}
+                      aria-label="Dismiss error banner"
+                      className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConsoleOpen(true)}
+                      className="h-8 px-3 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] font-medium text-zinc-200"
+                    >
+                      Show logs
+                    </button>
+                    {onFixWithAi && (
+                      <button
+                        type="button"
+                        disabled={fixingBusy}
+                        onClick={() => onFixWithAi(combinedErrorSummary)}
+                        className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[11px] font-semibold text-white disabled:opacity-50"
+                      >
+                        {fixingBusy ? 'Fixing…' : 'Fix error'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {/* Floating Ask Aigo Bar + Contextual Quick-Action Chips */}
-          {!selectedEl && !fullscreen && renderFloatingAiOverlay(false)}
+          {!selectedEl && renderFloatingAiOverlay(fullscreen)}
         </div>
 
         {selectedEl && onApplyDirectEdit && (
@@ -1433,18 +1817,110 @@ export function PreviewPane({
             }}
           />
         )}
+
+        {/* Project Comments Drawer */}
+        {commentsOpen && (
+          <div
+            role="dialog"
+            aria-label="Project comments"
+            className="absolute inset-y-0 right-0 z-40 w-full max-w-[340px] border-l border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111116] shadow-2xl flex flex-col"
+          >
+            <div className="h-12 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-semibold">Comments</h3>
+              <button
+                type="button"
+                onClick={() => setCommentsOpen(false)}
+                aria-label="Close comments"
+                className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-zinc-400 hover:text-[#09090b] dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" />
+                <input
+                  type="search"
+                  value={commentQuery}
+                  onChange={(e) => setCommentQuery(e.target.value)}
+                  placeholder="Search comments…"
+                  className="w-full h-9 pl-8 pr-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181f] text-xs outline-none focus:border-violet-500"
+                />
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+              {filteredComments.length === 0 ? (
+                <p className="py-12 text-center text-xs text-zinc-500">
+                  {comments.length === 0 ? 'No comments yet.' : 'No matching comments.'}
+                </p>
+              ) : (
+                filteredComments.map((c) => (
+                  <div
+                    key={c.id}
+                    className={`rounded-xl border p-3 space-y-1.5 text-xs ${
+                      c.resolved
+                        ? 'border-zinc-200/60 dark:border-zinc-800/60 opacity-60 bg-zinc-50/50 dark:bg-zinc-900/30'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161d]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">{c.author}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCommentResolved(c.id)}
+                          aria-label={c.resolved ? 'Reopen comment' : 'Resolve comment'}
+                          className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          <Check className={`w-3 h-3 ${c.resolved ? 'text-emerald-500' : 'text-zinc-400'}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteComment(c.id)}
+                          aria-label="Delete comment"
+                          className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          <Trash2 className="w-3 h-3 text-zinc-400" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className={`text-xs leading-relaxed ${c.resolved ? 'line-through' : ''}`}>
+                      {c.text}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+            <form onSubmit={handleAddComment} className="p-3 border-t border-zinc-200 dark:border-zinc-800 flex gap-2">
+              <input
+                type="text"
+                value={commentDraft}
+                onChange={(e) => setCommentDraft(e.target.value)}
+                placeholder="Add a note on this app…"
+                className="flex-1 h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181f] text-xs outline-none focus:border-violet-500"
+              />
+              <button
+                type="submit"
+                disabled={!commentDraft.trim()}
+                className="h-9 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold disabled:opacity-35"
+              >
+                Post
+              </button>
+            </form>
+          </div>
+        )}
       </div>
 
       {/* Collapsible Console & Issues Tray */}
       {totalAlerts > 0 && consoleOpen && (
         <div
           role="alert"
-          className="border-t border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] shrink-0"
+          className="border-t border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111116] shrink-0"
         >
           <div className="h-9 px-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px] font-medium text-[#09090b] dark:text-zinc-100">
               <Terminal className="w-3.5 h-3.5 text-zinc-500" />
-              <span>Preview Console</span>
+              <span>Preview Logs</span>
               <span className="font-mono text-[10px] text-zinc-500 tabular-nums">({totalAlerts})</span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -1473,7 +1949,7 @@ export function PreviewPane({
                   type="button"
                   disabled={fixingBusy}
                   onClick={() => onFixWithAi(combinedErrorSummary)}
-                  className="h-6 px-2.5 rounded-md bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-[10px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                  className="h-6 px-2.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Wrench className="w-3 h-3" />
                   {fixingBusy ? 'Fixing…' : 'Fix with AI'}
@@ -1492,17 +1968,17 @@ export function PreviewPane({
           <div className="px-3.5 py-2.5 space-y-1 max-h-36 overflow-y-auto text-[11px] font-mono">
             {errorIssues.map((issue, idx) => (
               <p key={`s-${idx}`} className="text-zinc-800 dark:text-zinc-200 break-words">
-                <span className="text-zinc-500">[{issue.file}]</span> {issue.message}
+                <span className="text-rose-400">[{issue.file}]</span> {issue.message}
               </p>
             ))}
             {built.missingRefs.map((ref) => (
               <p key={`m-${ref}`} className="text-zinc-800 dark:text-zinc-200 break-words">
-                <span className="text-zinc-500">[missing]</span> Referenced asset &quot;{ref}&quot; was not found.
+                <span className="text-amber-400">[missing]</span> Referenced asset &quot;{ref}&quot; was not found.
               </p>
             ))}
             {runtimeErrors.map((err, idx) => (
               <p key={`r-${idx}`} className="text-[#09090b] dark:text-zinc-100 break-words">
-                <span className="text-zinc-500">
+                <span className="text-rose-400">
                   [{err.kind}
                   {err.line ? `:${err.line}` : ''}]
                 </span>{' '}
@@ -1513,73 +1989,103 @@ export function PreviewPane({
         </div>
       )}
 
-      {/* Mobile Bottom Dock (Back to Chat | AigoBuild Live Preview | Publish App) */}
-      {!fullscreen && renderBottomDock(false)}
+      {/* Mobile / Full-screen Bottom Dock */}
+      {renderBottomDock(fullscreen)}
 
-      {/* Full-screen preview overlay with floating AI bar + bottom dock */}
-      {fullscreen && (
+      {/* Publish Quick Sheet (video-inspired compact sheet before full deploy modal) */}
+      {publishSheetOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Full-screen application preview"
-          className="fixed inset-0 z-[70] bg-[#09090b] flex flex-col"
+          aria-label="Publish project"
+          className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPublishSheetOpen(false)}
         >
-          <div className="h-11 px-4 border-b border-zinc-800 bg-[#0d0d10] flex items-center justify-between gap-3 shrink-0">
-            <span className="text-xs font-semibold text-[#fafafa] truncate">{projectName} — Live Preview</span>
-            <div className="flex items-center gap-2">
-              <div className="hidden sm:flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-900 border border-zinc-800">
-                {([
-                  { id: 'desktop', icon: Monitor },
-                  { id: 'tablet', icon: Tablet },
-                  { id: 'mobile', icon: Smartphone },
-                ] as const).map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setViewport(item.id)}
-                      aria-label={VIEWPORT_META[item.id].label}
-                      className={`h-6 w-7 inline-flex items-center justify-center rounded transition-colors ${
-                        viewport === item.id
-                          ? 'bg-[#fafafa] text-[#09090b]'
-                          : 'text-zinc-500 hover:text-zinc-200'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </button>
-                  );
-                })}
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-[#141418] text-[#fafafa] p-5 sm:p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold">
+                <span className={`w-2 h-2 rounded-full ${statusPillMeta.dot}`} />
+                {deploymentStatus === 'ready' ? 'Published' : deploymentStatus === 'error' ? 'Deployment failed' : 'Not published'}
               </div>
               <button
                 type="button"
-                onClick={openInNewTab}
-                className="h-7 px-2.5 rounded-lg border border-zinc-700 text-[11px] text-zinc-200 inline-flex items-center gap-1.5 hover:bg-zinc-800"
+                onClick={() => setPublishSheetOpen(false)}
+                aria-label="Close publish sheet"
+                className="h-8 w-8 rounded-full inline-flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800"
               >
-                <ExternalLink className="w-3 h-3" />
-                New tab
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-400">Website URL</span>
+                <span className="text-violet-400 text-[11px] font-medium">+ Custom domain</span>
+              </div>
+              <div className="h-10 px-3 rounded-xl border border-zinc-800 bg-[#0d0d11] flex items-center justify-between gap-2">
+                <span className="text-xs font-mono text-zinc-200 truncate">{displayUrl}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={copyDisplayUrl}
+                    aria-label="Copy website URL"
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                  >
+                    {urlCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                  {deploymentUrl && (
+                    <a
+                      href={deploymentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open published URL"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-[#0d0d11] divide-y divide-zinc-800 text-xs">
+              <div className="px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-zinc-400">Preview checks</span>
+                <span className={totalAlerts === 0 ? 'text-emerald-400 font-medium inline-flex items-center gap-1' : 'text-amber-400 font-medium inline-flex items-center gap-1'}>
+                  {totalAlerts === 0 ? <ShieldCheck className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                  {totalAlerts === 0 ? 'No findings' : `${totalAlerts} ${totalAlerts === 1 ? 'issue' : 'issues'}`}
+                </span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-zinc-400">Files ready</span>
+                <span className="font-mono text-zinc-200 tabular-nums">{files.length}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPublishSheetOpen(false)}
+                className="h-10 px-4 rounded-xl border border-zinc-700 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+              >
+                Close
               </button>
               <button
                 type="button"
-                onClick={() => setFullscreen(false)}
-                aria-label="Close full-screen preview"
-                className="h-7 px-2.5 rounded-lg bg-[#fafafa] text-[#09090b] text-[11px] font-medium inline-flex items-center gap-1.5"
+                disabled={files.length === 0}
+                onClick={() => {
+                  setPublishSheetOpen(false);
+                  onPublish?.();
+                }}
+                className="h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold disabled:opacity-35 transition-colors"
               >
-                <Minimize2 className="w-3 h-3" />
-                Exit
+                {deploymentStatus === 'ready' ? 'Update deployment' : 'Publish'}
               </button>
             </div>
           </div>
-          <div className="relative flex-1 min-h-0 flex justify-center overflow-auto bg-[#09090b]">
-            <iframe
-              title="Full-screen live application preview"
-              sandbox="allow-scripts allow-forms"
-              srcDoc={built.html}
-              className={`h-full bg-white ${viewport === 'desktop' ? 'w-full' : vpMeta.widthClass}`}
-            />
-            {renderFloatingAiOverlay(true)}
-          </div>
-          {renderBottomDock(true)}
         </div>
       )}
 

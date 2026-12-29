@@ -12,6 +12,8 @@ import {
 import { buildPreviewDocument } from '../utils/previewBuilder';
 import { saveProjectSnapshot } from '../utils/snapshots';
 import { downloadProjectZip } from '../utils/zipExporter';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import mobilePhoto from '../assets/images/build_productivity_mono_1798392393637.jpg';
 
 export function MobileBuilderPage() {
   const { user, projects, patchProjectLocal, navigate } = useApp();
@@ -96,6 +98,17 @@ export function MobileBuilderPage() {
         )
       }
     >
+      <div className="mb-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Mobile Packaging"
+          title="Ship installable mobile apps"
+          description="Audit viewport ergonomics, preview in Android and iOS device frames, and generate PWA manifest, service worker, and Capacitor-ready assets."
+          imageSrc={mobilePhoto}
+          imageAlt="Minimal monochrome mobile studio workstation"
+          logos={['react', 'typescript', 'tailwind', 'vite']}
+        />
+      </div>
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-6">
         <div className="space-y-5">
           <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-5 space-y-4">

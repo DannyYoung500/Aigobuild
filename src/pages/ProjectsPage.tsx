@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import projectsPhoto from '../assets/images/build_portals_mono_1798392392623.jpg';
 import { useApp } from '../context/AppContext';
 import { listProjectMessages } from '../services/storage';
 import type { Project, ProjectMessage, ProjectType } from '../types';
@@ -418,6 +420,15 @@ export function ProjectsPage() {
       />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 pb-20 sm:py-8 space-y-5">
+        <PageMediaBanner
+          compact
+          eyebrow="Project Library"
+          title="Every app in one studio"
+          description="Organize, pin, duplicate, inspect conversations, and jump straight into live AI workspaces or code editors across your stack."
+          imageSrc={projectsPhoto}
+          imageAlt="Minimal monochrome architectural portal artwork"
+          logos={['react', 'typescript', 'tailwind', 'vite', 'supabase', 'vercel']}
+        />
         {/* Heading + View Toggle + Sort */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

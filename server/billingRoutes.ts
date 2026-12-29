@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { requireAuth } from './auth.ts';
 import {
   buildInitialPlanStructure,
+  buildSpecDraftCreditPackages,
+  buildSpecDraftPlans,
   buildTransactionsCsv,
   checkCreditAndModelEntitlement,
   computePlanEffectivePrice,
@@ -11,8 +13,17 @@ import {
   computeSubscriptionTransition,
   defaultBillingSettings,
   defaultProviderSettings,
+  estimateOperationCredits,
   formatInvoiceNumber,
+  getCreditPolicy,
+  getPlanEntitlementFlags,
+  getWalletBuckets,
+  isModelAllowedForPlan,
   isProviderAvailableForCountry,
+  recordFailedAiAttempt,
+  releaseCreditReservation,
+  reserveCreditsAtomic,
+  settleCreditReservation,
   shouldSendCreditWarning,
   validateAndComputeCoupon,
   verifyPaystackWebhookSignature,
@@ -28,6 +39,7 @@ import {
   type BillingStoreState,
   type BillingSubscriptionRecord,
   type BillingTransactionRecord,
+  type CreditOperationType,
   type CreditPackageRecord,
   type PaymentProviderId,
   type PaymentProviderSettingsRecord,
@@ -383,9 +395,11 @@ function finalizeVerifiedTransaction(
         billing.usageBalances.push(bal);
       }
       bal.bonusCredits += pkg.credits;
+      bal.purchasedCredits = (bal.purchasedCredits ?? 0) + pkg.credits;
       bal.updatedAt = now;
+      const buckets = getWalletBuckets(bal);
       const remaining =
-        bal.monthlyAllowance === null ? bal.bonusCredits : Math.max(0, bal.monthlyAllowance + bal.bonusCredits - bal.creditsUsedPeriod);
+        buckets.availableCredits !== null ? buckets.availableCredits : bal.bonusCredits;
       billing.usageTransactions.unshift({
         id: makeId('ul'),
         userId: tx.userId,
@@ -606,6 +620,155 @@ export function consumeAiCredits(input: {
   });
 }
 
+export function getUserEntitlementFlags(userId: string) {
+  const store = readStore();
+  const billing = getBilling(store);
+  const policy = getCreditPolicy(billing.settings);
+  const sub = getLatestSubscription(billing, userId);
+  const activeSub =
+    sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period')
+      ? sub
+      : null;
+  const plan = activeSub ? billing.plans.find((p) => p.id === activeSub.planId) ?? null : null;
+  if (!plan) {
+    return {
+      hasActivePlan: false,
+      planName: null as string | null,
+      badgeRequired: false,
+      githubSyncAllowed: true,
+      modelTier: 'free' as const,
+      rolloverMonths: 0,
+      badgeConfig: policy.publishedBadge,
+    };
+  }
+  const flags = getPlanEntitlementFlags(plan);
+  return {
+    hasActivePlan: true,
+    planName: plan.name,
+    ...flags,
+    badgeConfig: policy.publishedBadge,
+  };
+}
+
+export function reserveUserAiCredits(input: {
+  userId: string;
+  workspaceId: string | null;
+  projectId: string | null;
+  idempotencyKey: string;
+  operationType: CreditOperationType;
+  complexity?: string;
+  model: string;
+  approvedCredits?: number;
+}): {
+  ok: boolean;
+  enforced: boolean;
+  reservationId?: string;
+  reservedCredits?: number;
+  maxRetries?: number;
+  deduplicated?: boolean;
+  code?: 'model_not_allowed' | 'credits_exhausted' | 'approval_required';
+  error?: string;
+} {
+  return mutateStore((state) => {
+    const billing = getBilling(state);
+    const sub = getLatestSubscription(billing, input.userId);
+    if (!sub || (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'grace_period')) {
+      return { ok: true, enforced: false };
+    }
+    const plan = billing.plans.find((p) => p.id === sub.planId) ?? null;
+    if (!plan) return { ok: true, enforced: false };
+
+    const policy = getCreditPolicy(billing.settings);
+    const balance = ensureUsageBalanceForPlan(billing, input.userId, plan, false);
+    if (!billing.creditReservations) billing.creditReservations = [];
+
+    const est = estimateOperationCredits({
+      policy,
+      operationType: input.operationType,
+      complexity: input.complexity,
+    });
+
+    const res = reserveCreditsAtomic({
+      balance,
+      plan,
+      policy,
+      reservations: billing.creditReservations,
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      projectId: input.projectId,
+      idempotencyKey: input.idempotencyKey,
+      operationType: input.operationType,
+      complexity: est.complexity,
+      model: input.model,
+      amount: est.estimatedCredits,
+      approvedCredits: input.approvedCredits,
+      maxRetries: est.includedRetries,
+    });
+
+    if (!res.ok) {
+      return { ok: false, enforced: true, code: res.code, error: res.error };
+    }
+    return {
+      ok: true,
+      enforced: true,
+      reservationId: res.reservation?.id,
+      reservedCredits: res.reservation?.reservedCredits,
+      maxRetries: res.reservation?.maxRetries,
+      deduplicated: res.deduplicated,
+    };
+  });
+}
+
+export function settleUserAiCredits(input: {
+  reservationId: string;
+  actualCredits?: number;
+  description?: string;
+}): { chargedCredits: number; releasedCredits: number } {
+  return mutateStore((state) => {
+    const billing = getBilling(state);
+    const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
+    if (!reservation) return { chargedCredits: 0, releasedCredits: 0 };
+    const balance = billing.usageBalances.find((b) => b.userId === reservation.userId);
+    if (!balance) return { chargedCredits: 0, releasedCredits: 0 };
+    const policy = getCreditPolicy(billing.settings);
+    const settled = settleCreditReservation({
+      balance,
+      reservation,
+      ledger: billing.usageTransactions,
+      policy,
+      actualCredits: input.actualCredits,
+      description: input.description,
+    });
+    return {
+      chargedCredits: settled.chargedCredits,
+      releasedCredits: settled.releasedCredits,
+    };
+  });
+}
+
+export function failUserAiCredits(input: {
+  reservationId: string;
+  aiAttempted: boolean;
+  reason: string;
+}) {
+  return mutateStore((state) => {
+    const billing = getBilling(state);
+    const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
+    if (!reservation) return { action: 'already_finalized' as const, retriesRemaining: 0, chargedCredits: 0 };
+    const balance = billing.usageBalances.find((b) => b.userId === reservation.userId);
+    if (!balance) return { action: 'already_finalized' as const, retriesRemaining: 0, chargedCredits: 0 };
+    const policy = getCreditPolicy(billing.settings);
+    return recordFailedAiAttempt({
+      balance,
+      reservation,
+      ledger: billing.usageTransactions,
+      policy,
+      aiAttempted: input.aiAttempted,
+      reason: input.reason,
+    });
+  });
+}
+
 // ============================================================================
 // ZOD SCHEMAS
 // ============================================================================
@@ -823,6 +986,11 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     .filter((c) => c.active)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
+  const rawBalance = billing.usageBalances.find((b) => b.userId === user.uid) ?? null;
+  const buckets = getWalletBuckets(rawBalance);
+  const policy = getCreditPolicy(billing.settings);
+  const flags = getPlanEntitlementFlags(currentPlan);
+
   res.json({
     customer: {
       userId: user.uid,
@@ -835,7 +1003,14 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     currentPlan,
     availablePlans,
     creditPackages,
-    usageBalance: billing.usageBalances.find((b) => b.userId === user.uid) ?? null,
+    usageBalance: rawBalance
+      ? {
+          ...rawBalance,
+          subscriptionCredits: buckets.subscriptionCredits,
+          purchasedCredits: buckets.purchasedCredits,
+          reservedCredits: buckets.reservedCredits,
+        }
+      : null,
     usageTransactions: billing.usageTransactions.filter((t) => t.userId === user.uid).slice(0, 100),
     invoices: billing.invoices.filter((i) => i.userId === user.uid).slice(0, 100),
     transactions: billing.transactions.filter((t) => t.userId === user.uid).slice(0, 100),
@@ -852,7 +1027,133 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
       renewalPolicy: billing.settings.renewalPolicy,
       cancellationPolicy: billing.settings.cancellationPolicy,
     },
+    creditPolicy: policy,
+    entitlementFlags: flags,
   });
+});
+
+// Public / customer credit policy rules (never hardcoded in UI)
+billingRouter.get('/billing/rules', (_req: Request, res: Response) => {
+  const billing = getBilling(readStore());
+  res.json({
+    creditPolicy: getCreditPolicy(billing.settings),
+  });
+});
+
+// Server-authoritative credit estimate & model entitlement preview
+billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    operationType: z.enum(['build', 'edit', 'chat', 'fix_error', 'image_gen', 'video_gen']),
+    complexity: z.string().trim().max(40).optional(),
+    quality: z.enum(['basic', 'standard', 'high_quality', 'premium']).optional(),
+    durationSec: z.union([z.literal(5), z.literal(10)]).optional(),
+    quantity: z.number().int().min(1).max(50).optional(),
+    upscale: z.boolean().optional(),
+    backgroundRemoval: z.boolean().optional(),
+    model: z.string().trim().min(1).max(80).optional().default('gemini-helium'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid estimate payload.' });
+    return;
+  }
+
+  const user = req.authUser!;
+  const billing = getBilling(readStore());
+  const policy = getCreditPolicy(billing.settings);
+  const { plan, balance } = getActivePlanAndBalanceForUser(user.uid);
+  const est = estimateOperationCredits({
+    policy,
+    operationType: parsed.data.operationType,
+    complexity: parsed.data.complexity,
+    quality: parsed.data.quality,
+    durationSec: parsed.data.durationSec,
+    quantity: parsed.data.quantity,
+    upscale: parsed.data.upscale,
+    backgroundRemoval: parsed.data.backgroundRemoval,
+  });
+  const modelCheck = isModelAllowedForPlan({ plan, requestedModel: parsed.data.model, policy });
+  const wallet = getWalletBuckets(balance);
+  const sufficientCredits = wallet.availableCredits === null || wallet.availableCredits >= est.estimatedCredits;
+
+  res.json({
+    operationType: parsed.data.operationType,
+    ...est,
+    modelAllowed: modelCheck.allowed,
+    modelReason: modelCheck.reason,
+    wallet: {
+      ...wallet,
+      spendingOrder: policy.wallet.spendingOrder,
+    },
+    sufficientCredits,
+    planName: plan?.name ?? null,
+  });
+});
+
+billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    idempotencyKey: z.string().trim().min(6).max(120),
+    operationType: z.enum(['build', 'edit', 'chat', 'fix_error', 'image_gen', 'video_gen']),
+    complexity: z.string().trim().max(40).optional(),
+    model: z.string().trim().min(1).max(80).optional().default('gemini-helium'),
+    workspaceId: z.string().trim().max(128).nullable().optional().default(null),
+    projectId: z.string().trim().max(128).nullable().optional().default(null),
+    approvedCredits: z.number().int().min(0).max(100000).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reservation request.' });
+    return;
+  }
+  const result = reserveUserAiCredits({
+    userId: req.authUser!.uid,
+    workspaceId: parsed.data.workspaceId,
+    projectId: parsed.data.projectId,
+    idempotencyKey: parsed.data.idempotencyKey,
+    operationType: parsed.data.operationType,
+    complexity: parsed.data.complexity,
+    model: parsed.data.model,
+    approvedCredits: parsed.data.approvedCredits,
+  });
+  if (!result.ok) {
+    res.status(result.code === 'model_not_allowed' ? 403 : result.code === 'approval_required' ? 409 : 429).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+billingRouter.post('/billing/reservations/:id/settle', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    outcome: z.enum(['succeeded', 'failed_ai', 'failed_platform']),
+    actualCredits: z.number().int().min(0).max(100000).optional(),
+    reason: z.string().trim().max(240).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settle payload.' });
+    return;
+  }
+  const billing = getBilling(readStore());
+  const existing = billing.creditReservations?.find((r) => r.id === req.params.id);
+  if (!existing || existing.userId !== req.authUser!.uid) {
+    res.status(404).json({ error: 'Reservation not found.' });
+    return;
+  }
+  if (parsed.data.outcome === 'succeeded') {
+    const out = settleUserAiCredits({
+      reservationId: existing.id,
+      actualCredits: parsed.data.actualCredits,
+      description: parsed.data.reason || undefined,
+    });
+    res.json({ ok: true, outcome: 'settled', ...out });
+    return;
+  }
+  const out = failUserAiCredits({
+    reservationId: existing.id,
+    aiAttempted: parsed.data.outcome === 'failed_ai',
+    reason: parsed.data.reason || (parsed.data.outcome === 'failed_ai' ? 'AI attempt unsuccessful' : 'Platform error before AI ran'),
+  });
+  res.json({ ok: true, ...out });
 });
 
 billingRouter.post('/billing/checkout', requireAuth, async (req: Request, res: Response) => {
@@ -2528,4 +2829,216 @@ billingRouter.patch('/owner/billing/settings', requireOwner, (req: Request, res:
     return b.settings;
   });
   res.json({ settings: updated });
+});
+
+// Owner Credit Policy Rules (full editor for all PDF specification sections)
+billingRouter.get('/owner/billing/credit-rules', requireOwner, (_req: Request, res: Response) => {
+  const billing = getBilling(readStore());
+  res.json({ creditPolicy: getCreditPolicy(billing.settings) });
+});
+
+billingRouter.patch('/owner/billing/credit-rules', requireOwner, (req: Request, res: Response) => {
+  const CreditStatusSchema = z.enum(['agreed', 'proposed', 'pending']);
+  const schema = z.object({
+    build: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        simple: z.number().int().min(0).max(500).optional(),
+        standard: z.number().int().min(0).max(500).optional(),
+        complex: z.number().int().min(0).max(500).optional(),
+        majorRebuild: z.number().int().min(0).max(500).optional(),
+        includedRetries: z.number().int().min(0).max(5).optional(),
+        chargeOnFailedAttemptAfterRetry: z.boolean().optional(),
+        requireApprovalAboveBase: z.boolean().optional(),
+      })
+      .optional(),
+    edit: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        small: z.number().int().min(0).max(500).optional(),
+        medium: z.number().int().min(0).max(500).optional(),
+        major: z.number().int().min(0).max(500).optional(),
+        requireApprovalAboveBase: z.boolean().optional(),
+        chargeFailedEdit: z.boolean().optional(),
+      })
+      .optional(),
+    chat: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        simple: z.number().int().min(0).max(500).optional(),
+        technical: z.number().int().min(0).max(500).optional(),
+        codeExplanation: z.number().int().min(0).max(500).optional(),
+        complexCode: z.number().int().min(0).max(500).optional(),
+        largeAnalysis: z.number().int().min(0).max(500).optional(),
+        requireApprovalForAgent: z.boolean().optional(),
+      })
+      .optional(),
+    fixError: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        small: z.number().int().min(0).max(500).optional(),
+        medium: z.number().int().min(0).max(500).optional(),
+        complex: z.number().int().min(0).max(500).optional(),
+        includedRetries: z.number().int().min(0).max(5).optional(),
+        chargeOnFailedAttemptAfterRetry: z.boolean().optional(),
+        requireApprovalForMultiple: z.boolean().optional(),
+      })
+      .optional(),
+    imageStudio: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        standard: z.number().int().min(0).max(500).optional(),
+        highQuality: z.number().int().min(0).max(500).optional(),
+        premium: z.number().int().min(0).max(500).optional(),
+        upscaleAddon: z.number().int().min(0).max(500).optional(),
+        variation: z.number().int().min(0).max(500).optional(),
+        backgroundRemoval: z.number().int().min(0).max(500).optional(),
+        releaseOnFailure: z.boolean().optional(),
+      })
+      .optional(),
+    videoStudio: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        pricingStatus: CreditStatusSchema.optional(),
+        basic5s: z.number().int().min(0).max(1000).optional(),
+        basic10s: z.number().int().min(0).max(1000).optional(),
+        standard5s: z.number().int().min(0).max(1000).optional(),
+        standard10s: z.number().int().min(0).max(1000).optional(),
+        premium5s: z.number().int().min(0).max(1000).optional(),
+        premium10s: z.number().int().min(0).max(1000).optional(),
+        releaseOnFailure: z.boolean().optional(),
+      })
+      .optional(),
+    wallet: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        paidRolloverMonths: z.number().int().min(0).max(24).optional(),
+        freeRolloverAllowed: z.boolean().optional(),
+        spendingOrder: z.enum(['subscription_first', 'purchased_first', 'expiring_soonest']).optional(),
+        purchasedCreditExpiryDays: z.number().int().min(1).max(3650).nullable().optional(),
+        separateBucketsEnabled: z.boolean().optional(),
+        lowCreditWarningPercent: z.number().int().min(5).max(99).optional(),
+      })
+      .optional(),
+    modelTiers: z
+      .object({
+        freeModels: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+        standardModels: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+        advancedModels: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+        noSilentPaidFallbackForFree: z.boolean().optional(),
+      })
+      .optional(),
+    publishedBadge: z
+      .object({
+        status: CreditStatusSchema.optional(),
+        text: z.string().trim().min(1).max(60).optional(),
+        position: z.enum(['bottom-right', 'bottom-left']).optional(),
+        linkUrl: z.string().trim().max(240).optional(),
+        trackClickAnalytics: z.boolean().optional(),
+      })
+      .optional(),
+    hosting: z
+      .object({
+        status: z.enum(['pending', 'agreed']).optional(),
+        selectedModel: z.enum(['included_with_overage', 'separate_subscription', 'pay_as_you_go', 'hybrid']).optional(),
+        notes: z.string().trim().max(500).optional(),
+      })
+      .optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credit policy payload.' });
+    return;
+  }
+  const actor = req.authUser!;
+  const updated = mutateStore((s) => {
+    const b = getBilling(s);
+    const cur = getCreditPolicy(b.settings);
+    const d = parsed.data;
+    const next = {
+      ...cur,
+      build: d.build ? { ...cur.build, ...d.build } : cur.build,
+      edit: d.edit ? { ...cur.edit, ...d.edit } : cur.edit,
+      chat: d.chat ? { ...cur.chat, ...d.chat } : cur.chat,
+      fixError: d.fixError ? { ...cur.fixError, ...d.fixError } : cur.fixError,
+      imageStudio: d.imageStudio ? { ...cur.imageStudio, ...d.imageStudio } : cur.imageStudio,
+      videoStudio: d.videoStudio ? { ...cur.videoStudio, ...d.videoStudio } : cur.videoStudio,
+      wallet: d.wallet ? { ...cur.wallet, ...d.wallet } : cur.wallet,
+      modelTiers: d.modelTiers ? { ...cur.modelTiers, ...d.modelTiers } : cur.modelTiers,
+      publishedBadge: d.publishedBadge ? { ...cur.publishedBadge, ...d.publishedBadge } : cur.publishedBadge,
+      hosting: d.hosting ? { ...cur.hosting, ...d.hosting } : cur.hosting,
+      updatedBy: actor.email,
+      updatedAt: Date.now(),
+    };
+    b.settings.creditPolicy = next;
+    b.settings.updatedBy = actor.email;
+    b.settings.updatedAt = Date.now();
+    recordOwnerAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      action: 'credit_policy_updated',
+      resourceType: 'billing',
+      resourceId: 'credit-policy',
+      details: `Updated credit policy rules (build=${next.build.simple}/${next.build.standard}/${next.build.complex}/${next.build.majorRebuild}, order=${next.wallet.spendingOrder}).`,
+      outcome: 'success',
+    });
+    return next;
+  });
+  res.json({ creditPolicy: updated });
+});
+
+// One-click draft seeders from the PDF working specification (always UNPUBLISHED drafts!)
+billingRouter.post('/owner/billing/plans/seed-spec-drafts', requireOwner, (req: Request, res: Response) => {
+  const actor = req.authUser!;
+  const added = mutateStore((s) => {
+    const b = getBilling(s);
+    const existingSlugs = new Set(b.plans.map((p) => p.slug.toLowerCase()));
+    const drafts = buildSpecDraftPlans(actor.email, Date.now(), makeId).filter(
+      (p) => !existingSlugs.has(p.slug.toLowerCase())
+    );
+    b.plans.push(...drafts);
+    if (drafts.length > 0) {
+      recordOwnerAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'spec_draft_plans_seeded',
+        resourceType: 'billing',
+        resourceId: 'plans',
+        details: `Loaded ${drafts.length} unpublished draft plans from working specification.`,
+        outcome: 'success',
+      });
+    }
+    return drafts;
+  });
+  res.json({ addedCount: added.length, plans: added });
+});
+
+billingRouter.post('/owner/billing/credit-packages/seed-spec-drafts', requireOwner, (req: Request, res: Response) => {
+  const actor = req.authUser!;
+  const added = mutateStore((s) => {
+    const b = getBilling(s);
+    const existingNames = new Set(b.creditPackages.map((c) => c.name.toLowerCase()));
+    const drafts = buildSpecDraftCreditPackages(Date.now(), makeId).filter(
+      (c) => !existingNames.has(c.name.toLowerCase())
+    );
+    b.creditPackages.push(...drafts);
+    if (drafts.length > 0) {
+      recordOwnerAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'spec_draft_packages_seeded',
+        resourceType: 'billing',
+        resourceId: 'credit-packages',
+        details: `Loaded ${drafts.length} inactive proposed credit packs from working specification.`,
+        outcome: 'success',
+      });
+    }
+    return drafts;
+  });
+  res.json({ addedCount: added.length, creditPackages: added });
 });

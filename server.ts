@@ -9,7 +9,9 @@ import { registerAuthHooks, tryExtractAuth } from './server/auth.ts';
 import {
   billingRouter,
   checkUserAiEntitlement,
-  consumeAiCredits,
+  failUserAiCredits,
+  reserveUserAiCredits,
+  settleUserAiCredits,
   type RawBodyRequest,
 } from './server/billingRoutes.ts';
 import { decryptJsonObject } from './server/crypto.ts';
@@ -75,6 +77,10 @@ const ChatRequestSchema = z.object({
   workspaceId: z.string().max(128).optional(),
   selectedConnectorIds: z.array(z.string().max(128)).max(30).optional(),
   toolContext: z.array(ToolContextSchema).max(8).optional().default([]),
+  operationType: z.enum(['build', 'edit', 'chat', 'fix_error']).optional(),
+  complexity: z.string().trim().max(40).optional(),
+  idempotencyKey: z.string().trim().min(6).max(120).optional(),
+  approvedCredits: z.number().int().min(0).max(100000).optional(),
 });
 
 const TitleRequestSchema = z.object({
@@ -361,6 +367,10 @@ async function startServer() {
       workspaceId,
       selectedConnectorIds,
       toolContext,
+      operationType,
+      complexity,
+      idempotencyKey,
+      approvedCredits,
     } = parsed.data;
     const authUser = await tryExtractAuth(req);
     let workspaceGeminiKey: string | undefined;
@@ -435,6 +445,9 @@ async function startServer() {
         ? 'claude-3-5-sonnet-latest'
         : 'gemini-helium';
 
+    const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
+    let reservationId: string | null = null;
+
     // Server-side plan entitlement check (only enforces when user has an active plan record)
     if (authUser) {
       const ent = checkUserAiEntitlement({
@@ -449,6 +462,24 @@ async function startServer() {
         });
         return;
       }
+      const resv = reserveUserAiCredits({
+        userId: authUser.uid,
+        workspaceId: workspaceId || null,
+        projectId: projectId || null,
+        idempotencyKey: idempotencyKey || `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+        operationType: effectiveOp,
+        complexity,
+        model: modelName,
+        approvedCredits,
+      });
+      if (!resv.ok) {
+        res.status(resv.code === 'model_not_allowed' ? 403 : resv.code === 'approval_required' ? 409 : 429).json({
+          error: resv.error || 'Credit reservation failed.',
+          code: resv.code,
+        });
+        return;
+      }
+      reservationId = resv.reservationId ?? null;
     }
 
     // Validate selected provider key honestly before opening SSE stream
@@ -457,12 +488,18 @@ async function startServer() {
     const geminiClient = provider === 'gemini' ? createGeminiClient(workspaceGeminiKey) : null;
 
     if (provider === 'openai' && !openAiKey) {
+      if (reservationId) {
+        failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
+      }
       res.status(503).json({
         error: 'OpenAI is not connected yet. Connect your OpenAI API key in Integrations → Connect your tools, or switch back to Google Gemini.',
       });
       return;
     }
     if (provider === 'anthropic' && !anthropicKey) {
+      if (reservationId) {
+        failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Anthropic provider not configured on server' });
+      }
       res.status(503).json({
         error: 'Anthropic Claude is not connected yet. Connect your Anthropic API key in Integrations → Connect your tools, or switch back to Google Gemini.',
       });
@@ -687,14 +724,11 @@ async function startServer() {
         }
       }
 
-      if (authUser) {
-        consumeAiCredits({
-          userId: authUser.uid,
-          workspaceId: workspaceId || null,
-          projectId: projectId || null,
-          feature: mode === 'build' ? 'ai_build' : 'ai_chat',
-          model: modelName,
-          description: `${mode === 'build' ? 'AI build' : 'AI chat'} on ${projectName || 'workspace project'}`,
+      let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
+      if (authUser && reservationId) {
+        settledInfo = settleUserAiCredits({
+          reservationId,
+          description: `${effectiveOp.replace('_', ' ')} on ${projectName || 'workspace project'}`,
         });
       }
 
@@ -714,9 +748,19 @@ async function startServer() {
         });
       }
 
-      writeEvent({ type: 'done' });
+      writeEvent({
+        type: 'done',
+        ...(settledInfo ? { creditsCharged: settledInfo.chargedCredits, releasedCredits: settledInfo.releasedCredits, reservationId } : {}),
+      });
       res.end();
     } catch (error) {
+      if (reservationId) {
+        failUserAiCredits({
+          reservationId,
+          aiAttempted: true,
+          reason: error instanceof Error ? error.message : 'AI provider attempt failed',
+        });
+      }
       const mapped =
         provider === 'gemini'
           ? formatGeminiError(error)

@@ -17,6 +17,171 @@ export interface BillingPlanFeature {
   sortOrder: number;
 }
 
+export type CreditPolicyStatus = 'agreed' | 'proposed' | 'pending';
+export type CreditOperationType = 'build' | 'edit' | 'chat' | 'fix_error' | 'image_gen' | 'video_gen';
+export type BuildComplexity = 'simple' | 'standard' | 'complex' | 'major_rebuild';
+export type EditComplexity = 'small' | 'medium' | 'major';
+export type ChatComplexity = 'simple' | 'technical' | 'code_explanation' | 'complex_code' | 'large_analysis' | 'agent_task';
+export type FixComplexity = 'small' | 'medium' | 'complex' | 'multiple';
+export type ImageQuality = 'standard' | 'high_quality' | 'premium';
+export type VideoQuality = 'basic' | 'standard' | 'premium';
+export type CreditSpendingOrder = 'subscription_first' | 'purchased_first' | 'expiring_soonest';
+export type ModelTier = 'free' | 'standard' | 'advanced';
+export type HostingPricingModel =
+  | 'included_with_overage'
+  | 'separate_subscription'
+  | 'pay_as_you_go'
+  | 'hybrid';
+
+export interface CreditPolicyRules {
+  build: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    simple: number;
+    standard: number;
+    complex: number;
+    majorRebuild: number;
+    includedRetries: number;
+    chargeOnFailedAttemptAfterRetry: boolean;
+    requireApprovalAboveBase: boolean;
+  };
+  edit: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    small: number;
+    medium: number;
+    major: number;
+    requireApprovalAboveBase: boolean;
+    chargeFailedEdit: boolean;
+  };
+  chat: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    simple: number;
+    technical: number;
+    codeExplanation: number;
+    complexCode: number;
+    largeAnalysis: number;
+    requireApprovalForAgent: boolean;
+  };
+  fixError: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    small: number;
+    medium: number;
+    complex: number;
+    includedRetries: number;
+    chargeOnFailedAttemptAfterRetry: boolean;
+    requireApprovalForMultiple: boolean;
+  };
+  imageStudio: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    standard: number;
+    highQuality: number;
+    premium: number;
+    upscaleAddon: number;
+    variation: number;
+    backgroundRemoval: number;
+    releaseOnFailure: boolean;
+    bundles: Array<{ id: string; name: string; quantity: number; priceCredits: number }>;
+  };
+  videoStudio: {
+    status: CreditPolicyStatus;
+    pricingStatus: CreditPolicyStatus;
+    basic5s: number;
+    basic10s: number;
+    standard5s: number;
+    standard10s: number;
+    premium5s: number;
+    premium10s: number;
+    releaseOnFailure: boolean;
+    bundles: Array<{ id: string; name: string; credits: number; intendedUse: string }>;
+  };
+  wallet: {
+    status: CreditPolicyStatus;
+    paidRolloverMonths: number;
+    freeRolloverAllowed: boolean;
+    spendingOrder: CreditSpendingOrder;
+    purchasedCreditExpiryDays: number | null;
+    separateBucketsEnabled: boolean;
+    lowCreditWarningPercent: number;
+  };
+  modelTiers: {
+    freeModels: string[];
+    standardModels: string[];
+    advancedModels: string[];
+    noSilentPaidFallbackForFree: boolean;
+  };
+  publishedBadge: {
+    status: CreditPolicyStatus;
+    text: string;
+    position: 'bottom-right' | 'bottom-left';
+    linkUrl: string;
+    trackClickAnalytics: boolean;
+  };
+  hosting: {
+    status: 'pending' | 'agreed';
+    selectedModel: HostingPricingModel;
+    notes: string;
+  };
+  updatedBy: string | null;
+  updatedAt: number;
+}
+
+export interface CreditReservationRecord {
+  id: string;
+  userId: string;
+  workspaceId: string | null;
+  projectId: string | null;
+  idempotencyKey: string;
+  operationType: CreditOperationType;
+  complexity: string;
+  model: string;
+  reservedCredits: number;
+  approvedCredits: number;
+  chargedCredits: number;
+  attemptsUsed: number;
+  maxRetries: number;
+  status: 'reserved' | 'settled' | 'released' | 'failed_attempt_charged';
+  bucketBreakdown: { subscription: number; purchased: number } | null;
+  reason: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlanEntitlementFlags {
+  badgeRequired: boolean;
+  githubSyncAllowed: boolean;
+  modelTier: ModelTier;
+  rolloverMonths: number;
+}
+
+export interface CreditEstimateResponse {
+  operationType: CreditOperationType;
+  complexity: string;
+  label: string;
+  baseCredits: number;
+  estimatedCredits: number;
+  requiresApproval: boolean;
+  includedRetries: number;
+  chargeOnFailedAiAttempt: boolean;
+  ruleStatus: CreditPolicyStatus;
+  pricingStatus: CreditPolicyStatus;
+  modelAllowed: boolean;
+  modelReason?: string;
+  wallet: {
+    subscriptionCredits: number;
+    purchasedCredits: number;
+    reservedCredits: number;
+    availableCredits: number | null;
+    spendingOrder: CreditSpendingOrder;
+  };
+  sufficientCredits: boolean;
+  planName: string | null;
+  notes: string[];
+}
+
 export interface BillingPlanEntitlements {
   monthlyAiCredits: number | null;
   dailyAiLimit: number | null;
@@ -32,6 +197,11 @@ export interface BillingPlanEntitlements {
   resetSchedule: 'daily' | 'monthly' | 'billing_cycle' | 'never';
   priorityProcessing: boolean;
   customIntegrations: boolean;
+  publishedBadgeRequired?: boolean;
+  githubSyncIncluded?: boolean;
+  modelTier?: ModelTier;
+  rolloverMonths?: number;
+  extraSeatPriceCents?: number | null;
 }
 
 export interface BillingPlan {
@@ -188,6 +358,9 @@ export interface BillingUsageBalance {
   monthlyAllowance: number | null;
   bonusCredits: number;
   creditsUsedPeriod: number;
+  subscriptionCredits?: number;
+  purchasedCredits?: number;
+  reservedCredits?: number;
   dailyRequestsUsed: number;
   dailyWindowDate: string;
   imageGenerationsUsed: number;
@@ -201,12 +374,28 @@ export interface BillingUsageLedgerEntry {
   userId: string;
   workspaceId: string | null;
   projectId: string | null;
-  feature: 'ai_build' | 'ai_chat' | 'image_gen' | 'credit_grant' | 'credit_purchase' | 'plan_reset' | 'refund_adjustment';
+  feature:
+    | 'ai_build'
+    | 'ai_chat'
+    | 'image_gen'
+    | 'video_gen'
+    | 'ai_edit'
+    | 'fix_error'
+    | 'credit_grant'
+    | 'credit_purchase'
+    | 'plan_reset'
+    | 'refund_adjustment';
   model: string | null;
   creditsDelta: number;
   balanceAfter: number;
   referenceId: string | null;
   description: string;
+  operationType?: string;
+  complexityClass?: string;
+  idempotencyKey?: string;
+  status?: 'reserved' | 'settled' | 'released' | 'failed_attempt_charged';
+  reason?: string;
+  bucketBreakdown?: { subscription: number; purchased: number };
   createdAt: number;
 }
 
@@ -251,6 +440,7 @@ export interface BillingSettings {
     planChanged: boolean;
     invoiceAvailable: boolean;
   };
+  creditPolicy?: CreditPolicyRules;
   updatedBy: string | null;
   updatedAt: number;
 }
@@ -307,6 +497,8 @@ export interface CustomerBillingResponse {
     renewalPolicy: string;
     cancellationPolicy: 'immediate' | 'period_end';
   };
+  creditPolicy?: CreditPolicyRules;
+  entitlementFlags?: PlanEntitlementFlags;
 }
 
 export interface OwnerBillingOverviewResponse {

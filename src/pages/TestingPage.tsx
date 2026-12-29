@@ -22,6 +22,8 @@ import {
   restoreFilesFromSnapshot,
   saveProjectSnapshot,
 } from '../utils/snapshots';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import testingPhoto from '../assets/images/docs_quality_testing_1798542809830.jpg';
 
 type TestFilter = 'all' | 'fail' | 'warn' | 'pass';
 
@@ -220,6 +222,15 @@ export function TestingPage() {
       )}
 
       <div className="space-y-5">
+        <PageMediaBanner
+          compact
+          eyebrow="QA & Verification"
+          title="Automated checks & 390px probes"
+          description="Verify build integrity, mobile responsiveness, links, forms, accessibility, and sandboxed runtime behavior with snapshot-safe auto-fixes."
+          imageSrc={testingPhoto}
+          imageAlt="Anodized aluminum precision gauge and glass prism representing automated testing"
+          logos={['typescript', 'react', 'vite', 'sentry']}
+        />
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <select
             aria-label="Select project to test"

@@ -20,12 +20,14 @@ import {
   type OwnerBillingOverviewResponse,
   type PaymentProviderId,
 } from '../../billingTypes';
-import { auth } from '../../lib/firebase';
+import type { ModelTier } from '../../billingTypes';
+import { supabase } from '../../lib/supabase';
 import { apiRequest } from '../../services/apiClient';
 import { displayBrandLabel, ProviderLogo } from '../ProviderLogo';
 import { MonochromeAreaChart } from './OwnerCharts';
+import { OwnerCreditRulesPanel } from './OwnerCreditRulesPanel';
 
-type TabId = 'revenue' | 'plans' | 'credits' | 'coupons' | 'subscriptions' | 'providers' | 'settings';
+type TabId = 'revenue' | 'plans' | 'rules' | 'credits' | 'coupons' | 'subscriptions' | 'providers' | 'settings';
 
 const AVAILABLE_MODELS = ['gemini-helium', 'gpt-4o-mini', 'claude-3-5-sonnet-latest'];
 
@@ -324,7 +326,9 @@ export function OwnerBillingView() {
 
   const handleExportCsv = async () => {
     try {
-      const token = await auth.currentUser?.getIdToken();
+      if (!supabase) throw new Error('Authentication is not configured.');
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
       if (!token) throw new Error('Not authenticated.');
       const res = await fetch('/api/owner/billing/export', {
         headers: { Authorization: `Bearer ${token}` },
@@ -373,6 +377,7 @@ export function OwnerBillingView() {
   const tabs: Array<{ id: TabId; label: string }> = [
     { id: 'revenue', label: 'Revenue' },
     { id: 'plans', label: `Plans (${plans.length})` },
+    { id: 'rules', label: 'Credit Rules' },
     { id: 'credits', label: 'Credits & Usage' },
     { id: 'coupons', label: `Coupons (${coupons.length})` },
     { id: 'subscriptions', label: `Subscriptions (${subs.length})` },
@@ -1239,6 +1244,9 @@ export function OwnerBillingView() {
         </div>
       )}
 
+      {/* TAB: CREDIT POLICY RULES */}
+      {tab === 'rules' && <OwnerCreditRulesPanel onSeeded={() => void loadAll()} />}
+
       {/* TAB 7: SETTINGS */}
       {tab === 'settings' && settings && (
         <form
@@ -1639,6 +1647,105 @@ export function OwnerBillingView() {
                     </label>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-3.5 space-y-3 text-xs">
+              <span className="text-zinc-400 font-medium block">Spec Entitlements (Badge, GitHub Sync, Model Tier &amp; Rollover)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="space-y-1">
+                  <span className="text-zinc-500 block">Model Tier</span>
+                  <select
+                    value={editingPlan.entitlements?.modelTier ?? (editingPlan.isFree ? 'free' : 'standard')}
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        entitlements: {
+                          ...editingPlan.entitlements!,
+                          modelTier: e.target.value as ModelTier,
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-zinc-700 bg-[#111113] px-2.5 py-1.5"
+                  >
+                    <option value="free">Free (no paid fallback)</option>
+                    <option value="standard">Free + Standard</option>
+                    <option value="advanced">Free + Standard + Advanced</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500 block">Rollover Months</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    value={editingPlan.entitlements?.rolloverMonths ?? (editingPlan.isFree ? 0 : 2)}
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        entitlements: {
+                          ...editingPlan.entitlements!,
+                          rolloverMonths: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-zinc-700 bg-[#111113] px-2.5 py-1.5 font-mono"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500 block">Extra Seat Price ($)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="Pending"
+                    value={centsToInput(editingPlan.entitlements?.extraSeatPriceCents)}
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        entitlements: {
+                          ...editingPlan.entitlements!,
+                          extraSeatPriceCents: inputToCents(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-zinc-700 bg-[#111113] px-2.5 py-1.5 font-mono"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-1">
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingPlan.entitlements?.publishedBadgeRequired ?? Boolean(editingPlan.isFree)}
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        entitlements: {
+                          ...editingPlan.entitlements!,
+                          publishedBadgeRequired: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  <span>Require published-site badge</span>
+                </label>
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingPlan.entitlements?.githubSyncIncluded ?? false}
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        entitlements: {
+                          ...editingPlan.entitlements!,
+                          githubSyncIncluded: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  <span>Include GitHub Sync</span>
+                </label>
               </div>
             </div>
 

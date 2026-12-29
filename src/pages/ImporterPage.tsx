@@ -17,6 +17,8 @@ import {
   shouldImportPath,
 } from '../utils/projectImporter';
 import { detectLanguage, encodeFileId } from '../utils/fileParser';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import importPhoto from '../assets/images/build_webapps_mono_1798392393060.jpg';
 
 type ImportTab = 'zip' | 'url' | 'html';
 
@@ -171,6 +173,15 @@ export function ImporterPage() {
       subtitle="Import existing ZIP archives, local project folders, public website HTML (SSRF-protected), or raw markup straight into the AI Design Canvas."
     >
       <div className="space-y-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Codebase Ingestion"
+          title="Bring any project into AigoBuild"
+          description="Drop in ZIP archives, local project folders, SSRF-protected website URLs, or pasted HTML to continue editing inside the live studio."
+          imageSrc={importPhoto}
+          imageAlt="Minimal monochrome web application workspace"
+          logos={['github', 'gitlab', 'figma', 'react', 'nodejs']}
+        />
         <div className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto">
           {([
             { id: 'zip', label: 'ZIP / Files', icon: Upload },

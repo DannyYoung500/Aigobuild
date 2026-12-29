@@ -4,6 +4,8 @@ import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import analyticsPhoto from '../assets/images/template_analytics_mono_1798229342857.jpg';
 
 interface AnalyticsResponse {
   totals: {
@@ -104,6 +106,17 @@ export function AnalyticsPage() {
         )
       }
     >
+      <div className="mb-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Platform Telemetry"
+          title="Verified usage & activity"
+          description="Inspect real server-recorded AI requests, builds, deployments, and token volumes across every workspace project with zero simulated figures."
+          imageSrc={analyticsPhoto}
+          imageAlt="Monochrome architectural analytics grid artwork"
+          logos={['gemini', 'openai', 'anthropic', 'supabase', 'vercel', 'analytics']}
+        />
+      </div>
       {!user ? (
         <AuthGatePanel
           title="Sign in to view recorded usage analytics"

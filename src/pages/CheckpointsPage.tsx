@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GitCompare, History, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import checkpointsPhoto from '../assets/images/docs_database_schema_1798542810952.jpg';
 import { useApp } from '../context/AppContext';
 import { listProjectFiles, saveProjectFiles, updateProjectMeta } from '../services/storage';
 import { computeLineDiff } from '../utils/diff';
@@ -89,6 +91,17 @@ export function CheckpointsPage() {
       title="Versions & Checkpoints"
       subtitle="Inspect automatic snapshots created before AI builds, name important milestones, compare file changes, and roll back safely."
     >
+      <div className="mb-5">
+        <PageMediaBanner
+          compact
+          eyebrow="Version History"
+          title="Snapshot-backed rollbacks"
+          description="Compare file diffs across milestones, capture named checkpoints before big edits, and restore earlier versions with automatic safety backups."
+          imageSrc={checkpointsPhoto}
+          imageAlt="Stacked smoked glass slabs representing version snapshots"
+          logos={['github', 'gitlab', 'supabase']}
+        />
+      </div>
       {statusMsg && (
         <div
           role="status"

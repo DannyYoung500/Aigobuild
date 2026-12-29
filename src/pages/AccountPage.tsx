@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { LogOut, UserCircle2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import { ProviderLogo } from '../components/ProviderLogo';
+import { UserAvatar } from '../components/UserAvatar';
+import accountPhoto from '../assets/images/docs_security_vault_1798542810929.jpg';
 import { useApp } from '../context/AppContext';
 import { validateDisplayName } from '../utils/validation';
 
@@ -31,6 +35,15 @@ export function AccountPage() {
   return (
     <AppShell title="Account">
       <div className="max-w-2xl mx-auto px-4 sm:px-8 py-10 space-y-8">
+        <PageMediaBanner
+          compact
+          eyebrow="Profile & Security"
+          title="Your AigoBuild account"
+          description="Manage your studio identity, linked sign-in providers, and synced workspace projects from one place."
+          imageSrc={accountPhoto}
+          imageAlt="Matte-black machined titanium vault block representing account security"
+          logos={['google', 'supabase', 'github', 'stripe']}
+        />
         {!user ? (
           <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-8 space-y-4">
             <UserCircle2 className="w-8 h-8 text-zinc-400" />
@@ -61,9 +74,12 @@ export function AccountPage() {
           <>
             <section className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-6 space-y-6">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center font-display text-lg font-semibold">
-                  {displayName.slice(0, 1).toUpperCase()}
-                </div>
+                <UserAvatar
+                  photoUrl={user.photoURL}
+                  name={displayName}
+                  email={user.email}
+                  size={48}
+                />
                 <div className="min-w-0">
                   <h2 className="font-display text-base font-semibold truncate">{displayName}</h2>
                   <p className="text-xs text-zinc-500 truncate">
@@ -103,10 +119,17 @@ export function AccountPage() {
                 <p className="font-display text-2xl font-semibold tabular-nums">{projects.length}</p>
               </div>
               <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-xl p-5">
-                <p className="text-xs text-zinc-500 mb-1">Sign-in provider</p>
-                <p className="font-display text-sm font-semibold">
-                  {user.providerData[0]?.providerId === 'google.com' ? 'Google Account' : 'Email & Password'}
-                </p>
+                <p className="text-xs text-zinc-500 mb-1.5">Sign-in provider</p>
+                <div className="flex items-center gap-2">
+                  <ProviderLogo
+                    providerId={user.providerData[0]?.providerId === 'google.com' ? 'google' : 'auth'}
+                    size={16}
+                    bare
+                  />
+                  <p className="font-display text-sm font-semibold">
+                    {user.providerData[0]?.providerId === 'google.com' ? 'Google Account' : 'Email & Password'}
+                  </p>
+                </div>
               </div>
             </section>
 

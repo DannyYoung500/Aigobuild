@@ -6,10 +6,13 @@ import {
   ArrowDown,
   Camera,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Coins,
   Columns2,
   Copy,
+  CreditCard,
   Download,
   Eye,
   FileCode2,
@@ -23,9 +26,11 @@ import {
   MessageSquare,
   Paperclip,
   Pencil,
+  Plus,
   Redo2,
   Rocket,
   RotateCcw,
+  Settings,
   Stethoscope,
   Trash2,
   Undo2,
@@ -59,7 +64,11 @@ import {
   type ToolContextItem,
 } from '../services/aiClient';
 import { ProviderLogo } from '../components/ProviderLogo';
-import type { CustomerBillingResponse } from '../billingTypes';
+import type {
+  CreditEstimateResponse,
+  CreditOperationType,
+  CustomerBillingResponse,
+} from '../billingTypes';
 import { apiRequest } from '../services/apiClient';
 import { persistProjectScreenshot, triggerScreenshotDownload } from '../services/screenshotService';
 import {
@@ -165,6 +174,19 @@ export function WorkspacePage() {
   const [aiProvider, setAiProvider] = useState<AiProvider>('gemini');
   const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
   const [billingInfo, setBillingInfo] = useState<CustomerBillingResponse | null>(null);
+  const [buildComplexity, setBuildComplexity] = useState<string>('standard');
+  const [chatComplexity, setChatComplexity] = useState<string>('simple');
+  const [creditEstimate, setCreditEstimate] = useState<CreditEstimateResponse | null>(null);
+  const [pendingCreditApproval, setPendingCreditApproval] = useState<{
+    prompt: string;
+    mode: AiMode;
+    attachments: PromptAttachment[];
+    toolContext: ToolContextItem[];
+    screenshots: ScreenshotAttachment[];
+    operationType: CreditOperationType;
+    complexity: string;
+    estimate: CreditEstimateResponse;
+  } | null>(null);
   const [autoCaptureToken, setAutoCaptureToken] = useState(0);
   const [viewerState, setViewerState] = useState<{
     screenshot: ScreenshotAttachment;
@@ -196,12 +218,19 @@ export function WorkspacePage() {
     }
   });
   const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [expandedBuildIds, setExpandedBuildIds] = useState<Set<string>>(new Set());
+  const [latestDeployment, setLatestDeployment] = useState<{
+    url: string | null;
+    status: 'draft' | 'deploying' | 'ready' | 'error';
+  }>({ url: null, status: 'draft' });
 
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pendingQuickLabelRef = useRef<string | null>(null);
+  const projectMenuRef = useRef<HTMLDivElement | null>(null);
 
   const setViewMode = useCallback((next: 'simple' | 'full') => {
     setWorkspaceViewMode(next);
@@ -230,6 +259,24 @@ export function WorkspacePage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [navDrawerOpen]);
+
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProjectMenuOpen(false);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
+        setProjectMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [projectMenuOpen]);
 
   useEffect(() => {
     if (!draggingSplit) return;
@@ -289,9 +336,106 @@ export function WorkspacePage() {
       .catch(() => setBillingInfo(null));
   }, [user]);
 
+  const activeOperationType: 'build' | 'chat' = mode === 'build' ? 'build' : 'chat';
+  const activeComplexity = mode === 'build' ? buildComplexity : chatComplexity;
+  const activeModelId = useMemo(
+    () => aiProviders.find((p) => p.id === aiProvider)?.model || 'gemini-helium',
+    [aiProviders, aiProvider]
+  );
+
+  useEffect(() => {
+    if (!user) {
+      setCreditEstimate(null);
+      return;
+    }
+    let cancelled = false;
+    void apiRequest<CreditEstimateResponse>('/api/billing/estimate', {
+      method: 'POST',
+      body: {
+        operationType: activeOperationType,
+        complexity: activeComplexity,
+        model: activeModelId,
+      },
+    })
+      .then((res) => {
+        if (!cancelled) setCreditEstimate(res);
+      })
+      .catch(() => {
+        if (!cancelled) setCreditEstimate(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeOperationType, activeComplexity, activeModelId, billingInfo?.usageBalance?.updatedAt]);
+
   useEffect(() => {
     refreshBillingInfo();
   }, [refreshBillingInfo]);
+
+  const refreshDeploymentStatus = useCallback(() => {
+    if (!user || !activeWorkspaceId || !activeProjectId) {
+      setLatestDeployment({ url: null, status: 'draft' });
+      return;
+    }
+    void apiRequest<{
+      recorded?: Array<{
+        projectId?: string;
+        projectName?: string;
+        url?: string | null;
+        status?: string;
+        createdAt?: number;
+      }>;
+      vercelDeployments?: Array<{
+        name?: string;
+        url?: string | null;
+        state?: string;
+        createdAt?: number;
+      }>;
+    }>(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/deployments`)
+      .then((res) => {
+        const recMatch = (res.recorded ?? [])
+          .filter((d) => d.projectId === activeProjectId)
+          .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+        if (recMatch) {
+          const raw = (recMatch.status || '').toLowerCase();
+          const status =
+            raw === 'ready' || raw === 'success' || raw === 'live'
+              ? 'ready'
+              : raw === 'building' || raw === 'queued' || raw === 'deploying'
+              ? 'deploying'
+              : raw === 'error' || raw === 'failed'
+              ? 'error'
+              : 'draft';
+          setLatestDeployment({ url: recMatch.url ?? null, status });
+          return;
+        }
+        const slug = (activeProject?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const vercelMatch = slug
+          ? (res.vercelDeployments ?? [])
+              .filter((d) => (d.name ?? '').toLowerCase() === slug)
+              .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0]
+          : undefined;
+        if (vercelMatch) {
+          const state = (vercelMatch.state || '').toUpperCase();
+          const status =
+            state === 'READY'
+              ? 'ready'
+              : state === 'BUILDING' || state === 'QUEUED' || state === 'INITIALIZING'
+              ? 'deploying'
+              : state === 'ERROR' || state === 'CANCELED'
+              ? 'error'
+              : 'draft';
+          setLatestDeployment({ url: vercelMatch.url ?? null, status });
+          return;
+        }
+        setLatestDeployment({ url: null, status: 'draft' });
+      })
+      .catch(() => setLatestDeployment({ url: null, status: 'draft' }));
+  }, [user, activeWorkspaceId, activeProjectId, activeProject?.name]);
+
+  useEffect(() => {
+    refreshDeploymentStatus();
+  }, [refreshDeploymentStatus]);
 
   // Sync activeProjectId from URL route
   useEffect(() => {
@@ -572,16 +716,46 @@ export function WorkspacePage() {
       overrideMode?: AiMode,
       attachments: PromptAttachment[] = [],
       toolContext: ToolContextItem[] = [],
-      messageScreenshots: ScreenshotAttachment[] = []
+      messageScreenshots: ScreenshotAttachment[] = [],
+      approvedOverride?: number,
+      overrideOperationType?: 'build' | 'edit' | 'chat' | 'fix_error',
+      overrideComplexity?: string
     ) => {
       const text = rawPrompt.trim();
       if (!text || streaming) return;
 
       const targetMode = overrideMode ?? mode;
       if (overrideMode) setMode(overrideMode);
+      const opType: 'build' | 'edit' | 'chat' | 'fix_error' =
+        overrideOperationType ?? (targetMode === 'build' ? 'build' : 'chat');
+      const complexity =
+        overrideComplexity ?? (opType === 'build' ? buildComplexity : chatComplexity);
+
+      // Pause for explicit approval when the server-backed estimate requires approval
+      if (
+        user &&
+        typeof approvedOverride !== 'number' &&
+        creditEstimate &&
+        creditEstimate.operationType === opType &&
+        creditEstimate.complexity === complexity &&
+        creditEstimate.requiresApproval
+      ) {
+        setPendingCreditApproval({
+          prompt: text,
+          mode: targetMode,
+          attachments,
+          toolContext,
+          screenshots: messageScreenshots,
+          operationType: opType,
+          complexity,
+          estimate: creditEstimate,
+        });
+        return;
+      }
 
       setAiError(null);
       setComposer('');
+      setPendingCreditApproval(null);
 
       let projectId: string;
       try {
@@ -636,6 +810,14 @@ export function WorkspacePage() {
       const controller = new AbortController();
       abortRef.current = controller;
 
+      const idempotencyKey = `ai_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const approvedCredits =
+        typeof approvedOverride === 'number'
+          ? approvedOverride
+          : creditEstimate?.operationType === opType && creditEstimate?.complexity === complexity
+          ? creditEstimate.estimatedCredits
+          : undefined;
+
       try {
         const rawResponse = await streamAiChat({
           mode: targetMode,
@@ -649,6 +831,10 @@ export function WorkspacePage() {
           messages: history.map((m) => ({ role: m.role, content: m.content })),
           files,
           attachments,
+          operationType: opType,
+          complexity,
+          idempotencyKey,
+          approvedCredits,
           signal: controller.signal,
           onDelta: (chunk) => {
             setStreamingText((prev) => prev + chunk);
@@ -745,6 +931,9 @@ export function WorkspacePage() {
       activeWorkspaceId,
       aiProvider,
       applyProposedFiles,
+      buildComplexity,
+      chatComplexity,
+      creditEstimate,
       ensureProject,
       files,
       messages,
@@ -754,7 +943,7 @@ export function WorkspacePage() {
       renameProject,
       selectedConnectorIds,
       streaming,
-      user?.uid,
+      user,
     ]
   );
 
@@ -908,6 +1097,33 @@ export function WorkspacePage() {
     await renameProject(activeProjectId, clean);
   };
 
+  const handleStartNewProject = async () => {
+    setProjectMenuOpen(false);
+    try {
+      const created = await createNewProject({
+        name: 'Untitled Project',
+        mode,
+      });
+      setActiveProjectId(created.project.id);
+      setFiles([]);
+      setMessages([]);
+      setSelectedFileId(null);
+      setExpandedBuildIds(new Set());
+      navigate('/workspace', { projectId: created.project.id });
+    } catch {
+      navigate('/workspace');
+    }
+  };
+
+  const toggleBuildExpanded = (msgId: string) => {
+    setExpandedBuildIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(msgId)) next.delete(msgId);
+      else next.add(msgId);
+      return next;
+    });
+  };
+
   const lastUserPrompt = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') return messages[i].content;
@@ -1013,16 +1229,212 @@ export function WorkspacePage() {
               />
             </form>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setTitleDraft(activeProject?.name ?? 'Untitled Project');
-                setEditingTitle(true);
-              }}
-              className="text-sm font-medium truncate max-w-[140px] sm:max-w-[260px] hover:underline underline-offset-4"
-            >
-              {activeProject?.name ?? 'New Workspace'}
-            </button>
+            <div ref={projectMenuRef} className="relative flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setProjectMenuOpen((v) => !v)}
+                aria-expanded={projectMenuOpen}
+                aria-haspopup="menu"
+                className="h-8 px-2 rounded-lg inline-flex items-center gap-1.5 text-sm font-medium max-w-[160px] sm:max-w-[270px] hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors min-w-0"
+              >
+                <span className="truncate">{activeProject?.name ?? 'New Workspace'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {projectMenuOpen && (() => {
+                const bal = billingInfo?.usageBalance ?? null;
+                const activePlan = billingInfo?.currentPlan ?? null;
+                const monthlyLimit = bal?.monthlyAllowance ?? null;
+                const totalAvailable = monthlyLimit !== null && bal ? monthlyLimit + bal.bonusCredits : null;
+                const creditsRemaining =
+                  totalAvailable !== null && bal
+                    ? Math.max(0, totalAvailable - bal.creditsUsedPeriod)
+                    : null;
+                const creditsPct =
+                  totalAvailable && totalAvailable > 0 && bal
+                    ? Math.min(100, Math.round((creditsRemaining! / totalAvailable) * 100))
+                    : 100;
+                const dailyLimit = activePlan?.entitlements.dailyAiLimit ?? null;
+                const dailyUsed = bal?.dailyRequestsUsed ?? 0;
+                const dailyRemaining = dailyLimit !== null ? Math.max(0, dailyLimit - dailyUsed) : null;
+                const dailyPct =
+                  dailyLimit && dailyLimit > 0
+                    ? Math.min(100, Math.round((dailyRemaining! / dailyLimit) * 100))
+                    : 100;
+                const resetLabel = bal?.nextResetAt
+                  ? new Date(bal.nextResetAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                  : null;
+
+                return (
+                  <div
+                    role="menu"
+                    aria-label="Project and credits menu"
+                    className="absolute left-0 top-10 z-50 w-72 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141418] shadow-2xl p-3 space-y-3"
+                  >
+                    <div className="flex items-center gap-2.5 px-1">
+                      {activeProject ? (
+                        <ProjectThumbnail project={activeProject} size="xs" />
+                      ) : (
+                        <span className="h-7 w-7 rounded-lg bg-violet-600/15 border border-violet-500/30 inline-flex items-center justify-center shrink-0">
+                          <BrandMark size={14} />
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold truncate text-[#09090b] dark:text-[#fafafa]">
+                          {activeProject?.name ?? 'New Workspace'}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 truncate">
+                          {activePlan?.name ?? (user ? 'Free' : 'Guest')} plan · {files.length} {files.length === 1 ? 'file' : 'files'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0e0e12] p-3 space-y-2.5">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-zinc-500">Chat allowance</span>
+                          <span className="font-mono tabular-nums text-[#09090b] dark:text-zinc-200">
+                            {dailyLimit !== null ? `${dailyRemaining} / ${dailyLimit}` : user ? 'Unlimited' : 'Sign in'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-violet-500 transition-all"
+                            style={{ width: `${user ? dailyPct : 0}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-zinc-500">Build credits</span>
+                          <span className="font-mono tabular-nums text-[#09090b] dark:text-zinc-200">
+                            {creditsRemaining !== null
+                              ? `${creditsRemaining.toLocaleString()} left`
+                              : bal && bal.bonusCredits > 0
+                              ? `${bal.bonusCredits.toLocaleString()} bonus`
+                              : user
+                              ? 'Active'
+                              : 'Sign in'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-violet-600 transition-all"
+                            style={{ width: `${user ? creditsPct : 0}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-0.5 text-[10px] text-zinc-500">
+                        <span>{resetLabel ? `Resets ${resetLabel}` : 'Server-tracked usage'}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectMenuOpen(false);
+                            navigate('/billing');
+                          }}
+                          className="text-violet-600 dark:text-violet-400 font-medium hover:underline"
+                        >
+                          Manage credits
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-0.5 text-xs">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          setTitleDraft(activeProject?.name ?? 'Untitled Project');
+                          setEditingTitle(true);
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+                        Rename project
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleStartNewProject()}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-zinc-400" />
+                        New conversation
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={!activeProjectId}
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          setShowSnapshots(true);
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                      >
+                        <History className="w-3.5 h-3.5 text-zinc-400" />
+                        Version history
+                        {snapshots.length > 0 && (
+                          <span className="ml-auto text-[10px] font-mono text-zinc-500">{snapshots.length}</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={files.length === 0}
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          setShowSyncDeploy(true);
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                      >
+                        <Rocket className="w-3.5 h-3.5 text-violet-400" />
+                        Deploy &amp; Domains
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          navigate('/settings');
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-zinc-400" />
+                        Workspace settings
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          navigate('/billing');
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 text-zinc-400" />
+                        Plans &amp; billing
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={files.length === 0}
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          handleExportProject();
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5 text-zinc-400" />
+                        Export ZIP
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
           )}
         </div>
 
@@ -1040,7 +1452,7 @@ export function WorkspacePage() {
                 aria-pressed={mode === m}
                 className={`h-7 px-2.5 sm:px-3 rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap ${
                   mode === m
-                    ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                    ? 'bg-violet-600 text-white shadow-sm'
                     : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
                 }`}
               >
@@ -1114,8 +1526,8 @@ export function WorkspacePage() {
             type="button"
             onClick={() => setShowSyncDeploy(true)}
             disabled={files.length === 0}
-            aria-label="Sync to GitHub or deploy to Vercel"
-            className="hidden md:inline-flex h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 whitespace-nowrap"
+            aria-label="Publish or deploy project"
+            className="hidden md:inline-flex h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium items-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors"
           >
             <Rocket className="w-3.5 h-3.5" />
             Deploy
@@ -1163,7 +1575,7 @@ export function WorkspacePage() {
                 onClick={() => setMobilePane(tab.id)}
                 className={`h-10 text-xs font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
                   mobilePane === tab.id
-                    ? 'border-[#09090b] dark:border-[#fafafa] text-[#09090b] dark:text-[#fafafa]'
+                    ? 'border-violet-500 text-[#09090b] dark:text-[#fafafa]'
                     : 'border-transparent text-zinc-500'
                 }`}
               >
@@ -1218,15 +1630,15 @@ export function WorkspacePage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('/billing')}
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                  onClick={() => setProjectMenuOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors ${
                     lowBalance
-                      ? 'border-zinc-400 dark:border-zinc-500 text-[#09090b] dark:text-[#fafafa] bg-zinc-200/70 dark:bg-zinc-800'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                      ? 'border-violet-500/60 text-violet-600 dark:text-violet-300 bg-violet-500/10'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-violet-500/40 hover:bg-zinc-100 dark:hover:bg-zinc-900'
                   }`}
-                  title="View plan, credits, and usage history"
+                  title="View plan, credits, and project actions"
                 >
-                  <Coins className="w-3 h-3 text-zinc-500 shrink-0" />
+                  <Coins className={`w-3 h-3 shrink-0 ${lowBalance ? 'text-violet-400' : 'text-zinc-500'}`} />
                   {remaining !== null
                     ? `${remaining.toLocaleString()} credits${lowBalance ? ' · Low' : ''}`
                     : bal && bal.bonusCredits > 0
@@ -1243,7 +1655,7 @@ export function WorkspacePage() {
             <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300 flex items-start gap-2">
               <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>
-                GEMINI_API_KEY is not configured on the server yet. Add it in <strong>Settings &gt; Secrets</strong> to generate live responses. You can still edit templates and files directly.
+                AI generation is not configured on the server yet. Add your AI credentials in <strong>Settings</strong> to generate live responses. You can still edit templates and files directly.
               </span>
             </div>
           )}
@@ -1312,7 +1724,7 @@ export function WorkspacePage() {
                   <article key={msg.id} className={isUser ? 'flex justify-end' : 'space-y-2'}>
                     {isUser ? (
                       <div className="max-w-[88%] space-y-2">
-                        <div className="rounded-2xl bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                        <div className="rounded-2xl bg-violet-600 text-white px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">
                           {msg.content}
                         </div>
                         {msg.screenshots && msg.screenshots.length > 0 && (
@@ -1408,6 +1820,7 @@ export function WorkspacePage() {
 
                         {msg.filePaths.length > 0 && (() => {
                           const isLatestBuild = msg.id === lastBuildMsgId;
+                          const isExpanded = expandedBuildIds.has(msg.id);
                           const errCount = isLatestBuild
                             ? issues.filter((i) => i.severity === 'error').length
                             : 0;
@@ -1421,79 +1834,119 @@ export function WorkspacePage() {
                               ? `${warnCount} ${warnCount === 1 ? 'warning' : 'warnings'}`
                               : 'Healthy';
                           return (
-                            <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-zinc-50 dark:bg-[#111113]">
-                              <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="font-semibold text-[#09090b] dark:text-[#fafafa] tabular-nums">
-                                    Build updated {msg.filePaths.length} {msg.filePaths.length === 1 ? 'file' : 'files'}
-                                  </span>
-                                  {isLatestBuild && (
-                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 uppercase">
-                                      {errCount > 0 ? (
-                                        <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-                                      ) : (
-                                        <Check className="w-2.5 h-2.5 shrink-0" />
-                                      )}
-                                      {healthLabel}
-                                    </span>
+                            <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden bg-zinc-50 dark:bg-[#141418] shadow-sm">
+                              <button
+                                type="button"
+                                onClick={() => toggleBuildExpanded(msg.id)}
+                                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-zinc-100/80 dark:hover:bg-zinc-800/40 transition-colors"
+                              >
+                                <span className="h-9 w-9 rounded-xl bg-violet-600/15 border border-violet-500/30 inline-flex items-center justify-center shrink-0">
+                                  {activeProject ? (
+                                    <ProjectThumbnail project={activeProject} size="xs" />
+                                  ) : (
+                                    <BrandMark size={16} />
                                   )}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="text-sm font-semibold text-[#09090b] dark:text-[#fafafa] truncate">
+                                      {activeProject?.name ?? 'Build update'}
+                                    </span>
+                                    {isLatestBuild && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md border shrink-0 ${
+                                          errCount > 0
+                                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-500 dark:text-rose-300'
+                                            : warnCount > 0
+                                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                                        }`}
+                                      >
+                                        {errCount > 0 ? (
+                                          <AlertCircle className="w-2.5 h-2.5 shrink-0" />
+                                        ) : (
+                                          <Check className="w-2.5 h-2.5 shrink-0" />
+                                        )}
+                                        {healthLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-zinc-500 tabular-nums mt-0.5 truncate">
+                                    Updated {msg.filePaths.length} {msg.filePaths.length === 1 ? 'file' : 'files'} · Ready to preview
+                                  </p>
                                 </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
+                                <ChevronRight
+                                  className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                                    isExpanded ? 'rotate-90' : ''
+                                  }`}
+                                />
+                              </button>
+
+                              <div className="px-3.5 pb-3 pt-1 flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleBuildExpanded(msg.id)}
+                                  className="h-8 flex-1 min-w-[96px] px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1c1c22] text-xs font-medium text-[#09090b] dark:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                                >
+                                  {isExpanded ? 'Hide details' : 'Details'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRightTab('preview');
+                                    setMobilePane('preview');
+                                  }}
+                                  className="h-8 flex-1 min-w-[96px] px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  Preview
+                                </button>
+                                {isLatestBuild && canUndo && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setRightTab('preview');
-                                      setMobilePane('preview');
-                                    }}
-                                    className="h-6 px-2 rounded-md bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-[10px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                                    onClick={() => void handleUndoFiles()}
+                                    className="h-8 px-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                                   >
-                                    <Eye className="w-3 h-3" />
-                                    Preview live
+                                    <Undo2 className="w-3.5 h-3.5" />
+                                    Undo
                                   </button>
-                                  {isLatestBuild && canUndo && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleUndoFiles()}
-                                      className="h-6 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-                                    >
-                                      <Undo2 className="w-3 h-3" />
-                                      Undo
-                                    </button>
-                                  )}
-                                  {isLatestBuild && (errCount > 0 || warnCount > 0) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => navigate('/doctor')}
-                                      className="h-6 px-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium inline-flex items-center gap-1 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-                                    >
-                                      <Stethoscope className="w-3 h-3" />
-                                      App Doctor
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                                {msg.filePaths.map((p) => (
+                                )}
+                                {isLatestBuild && (errCount > 0 || warnCount > 0) && (
                                   <button
-                                    key={p}
                                     type="button"
-                                    onClick={() => {
-                                      const match = files.find((f) => f.path === p);
-                                      if (match) setSelectedFileId(match.id);
-                                      if (workspaceViewMode === 'simple') setViewMode('full');
-                                      setRightTab('code');
-                                      setMobilePane('code');
-                                    }}
-                                    className="w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                                    onClick={() => navigate('/doctor')}
+                                    className="h-8 px-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                                   >
-                                    <span className="inline-flex items-center gap-2 font-mono truncate">
-                                      <FileCode2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                                      <span className="truncate">{p}</span>
-                                    </span>
-                                    <span className="text-zinc-500 shrink-0">Open</span>
+                                    <Stethoscope className="w-3.5 h-3.5" />
+                                    Doctor
                                   </button>
-                                ))}
+                                )}
                               </div>
+
+                              {isExpanded && (
+                                <div className="border-t border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800 bg-white/60 dark:bg-[#0e0e12]">
+                                  {msg.filePaths.map((p) => (
+                                    <button
+                                      key={p}
+                                      type="button"
+                                      onClick={() => {
+                                        const match = files.find((f) => f.path === p);
+                                        if (match) setSelectedFileId(match.id);
+                                        if (workspaceViewMode === 'simple') setViewMode('full');
+                                        setRightTab('code');
+                                        setMobilePane('code');
+                                      }}
+                                      className="w-full px-3.5 py-2 flex items-center justify-between text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors"
+                                    >
+                                      <span className="inline-flex items-center gap-2 font-mono truncate">
+                                        <FileCode2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                                        <span className="truncate">{p}</span>
+                                      </span>
+                                      <span className="text-zinc-500 shrink-0">Open</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })()}
@@ -1747,6 +2200,133 @@ export function WorkspacePage() {
             )}
           </div>
 
+          {/* Server-backed Credit Estimate & Approval Strip */}
+          {user && (creditEstimate || pendingCreditApproval) && (
+            <div className="px-3 py-2 border-t border-zinc-800/80 bg-[#0d0d10] space-y-2 shrink-0">
+              {pendingCreditApproval ? (
+                <div className="rounded-xl border border-violet-500/45 bg-violet-500/10 p-3 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-[#fafafa]">
+                        Approval required · {pendingCreditApproval.estimate.label}
+                      </p>
+                      <p className="text-zinc-300 mt-0.5">
+                        Estimated cost:{' '}
+                        <span className="font-mono font-semibold text-violet-300">
+                          {pendingCreditApproval.estimate.estimatedCredits} cr
+                        </span>
+                        {pendingCreditApproval.estimate.includedRetries > 0
+                          ? ` · ${pendingCreditApproval.estimate.includedRetries} free retry`
+                          : ''}
+                        {' · '}
+                        <span className="uppercase text-[10px] tracking-[0.1em] text-zinc-400">
+                          {pendingCreditApproval.estimate.pricingStatus}
+                        </span>
+                      </p>
+                      {pendingCreditApproval.estimate.chargeOnFailedAiAttempt && (
+                        <p className="text-[11px] text-amber-300/90 mt-1">
+                          Approved credits are charged if the AI runs and fails after retries. Platform errors before AI runs are released.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingCreditApproval(null)}
+                      className="h-7 px-3 rounded-lg border border-zinc-700 text-zinc-300 hover:border-zinc-500 text-[11px]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const p = pendingCreditApproval;
+                        setPendingCreditApproval(null);
+                        void sendPrompt(
+                          p.prompt,
+                          p.mode,
+                          p.attachments,
+                          p.toolContext,
+                          p.screenshots,
+                          Math.max(p.estimate.estimatedCredits, 1),
+                          p.operationType === 'build' || p.operationType === 'chat' || p.operationType === 'edit' || p.operationType === 'fix_error'
+                            ? p.operationType
+                            : 'chat',
+                          p.complexity
+                        );
+                      }}
+                      className="h-7 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium text-[11px]"
+                    >
+                      Approve &amp; Run
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                creditEstimate && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Coins className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <select
+                        aria-label={mode === 'build' ? 'Build complexity tier' : 'Chat complexity tier'}
+                        value={activeComplexity}
+                        onChange={(e) => {
+                          if (mode === 'build') setBuildComplexity(e.target.value);
+                          else setChatComplexity(e.target.value);
+                        }}
+                        className="rounded-md border border-zinc-800 bg-[#141418] px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500"
+                      >
+                        {mode === 'build' ? (
+                          <>
+                            <option value="simple">Simple build</option>
+                            <option value="standard">Standard build</option>
+                            <option value="complex">Complex build</option>
+                            <option value="major_rebuild">Major rebuild</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="simple">Simple chat</option>
+                            <option value="technical">Technical</option>
+                            <option value="code_explanation">Code explanation</option>
+                            <option value="complex_code">Complex code</option>
+                            <option value="large_analysis">Large analysis</option>
+                            <option value="agent_task">Agent task (approval)</option>
+                          </>
+                        )}
+                      </select>
+                      <span className="font-mono tabular-nums text-zinc-200">
+                        {creditEstimate.requiresApproval
+                          ? 'Approval req.'
+                          : `${creditEstimate.estimatedCredits} cr`}
+                      </span>
+                      <span className="hidden sm:inline text-[10px] uppercase tracking-[0.1em] text-zinc-500">
+                        {creditEstimate.pricingStatus}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-zinc-400">
+                      <span>
+                        Sub {creditEstimate.wallet.subscriptionCredits} · Pack {creditEstimate.wallet.purchasedCredits}
+                        {creditEstimate.wallet.reservedCredits > 0 ? ` · Hold ${creditEstimate.wallet.reservedCredits}` : ''}
+                      </span>
+                      {!creditEstimate.modelAllowed && (
+                        <span className="text-amber-300 font-sans">Plan upgrade needed</span>
+                      )}
+                      {creditEstimate.modelAllowed && !creditEstimate.sufficientCredits && (
+                        <button
+                          type="button"
+                          onClick={() => navigate('/billing')}
+                          className="text-violet-300 underline font-sans"
+                        >
+                          Top up
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
           <WorkspaceChatComposer
             mode={mode}
             onChangeMode={setMode}
@@ -1938,6 +2518,7 @@ export function WorkspacePage() {
                 )}
                 <div className="flex-1 min-h-0">
                   <PreviewPane
+                    projectId={activeProjectId}
                     files={files}
                     entryFile={activeProject?.entryFile ?? 'index.html'}
                     issues={issues}
@@ -1962,6 +2543,7 @@ export function WorkspacePage() {
                         : null
                     }
                     onOpenDoctor={() => navigate('/doctor')}
+                    onOpenHistory={() => setShowSnapshots(true)}
                     onStopAi={() => abortRef.current?.abort()}
                     aiStatusText={previewAiStatusText}
                     onBackToChat={() => setMobilePane('chat')}
@@ -1975,6 +2557,9 @@ export function WorkspacePage() {
                     onRuntimeErrorsChange={handlePreviewRuntimeErrors}
                     autoCaptureToken={autoCaptureToken}
                     projectName={activeProject?.name ?? 'Application'}
+                    deploymentUrl={latestDeployment.url}
+                    deploymentStatus={latestDeployment.status}
+                    commentAuthor={user?.displayName || user?.email?.split('@')[0] || 'You'}
                   />
                 </div>
               </div>
@@ -2255,7 +2840,10 @@ export function WorkspacePage() {
             setShowSyncDeploy(false);
             navigate('/integrations');
           }}
-          onClose={() => setShowSyncDeploy(false)}
+          onClose={() => {
+            setShowSyncDeploy(false);
+            refreshDeploymentStatus();
+          }}
         />
       )}
       {pendingDiff && (

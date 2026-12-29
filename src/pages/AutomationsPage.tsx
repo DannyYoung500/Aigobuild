@@ -20,6 +20,8 @@ import {
   type AutomationTrigger,
   type AutomationWorkflow,
 } from '../utils/automations';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import autoPhoto from '../assets/images/docs_cloud_deploy_1798542811207.jpg';
 
 const TRIGGERS: { value: AutomationTrigger; label: string }[] = [
   { value: 'on_build', label: 'After AI Build' },
@@ -132,6 +134,15 @@ export function AutomationsPage() {
       }
     >
       <div className="space-y-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Event Pipelines"
+          title="Automate builds, scans, and hooks"
+          description="Configure post-build audits, checkpoint saves, scheduled checks, and validated HTTPS webhook triggers with safe local dry-run logs."
+          imageSrc={autoPhoto}
+          imageAlt="Brutalist aluminum and glass server fins representing cloud automation"
+          logos={['github', 'vercel', 'slack', 'discord', 'linear', 'notion']}
+        />
         <form
           onSubmit={handleCreate}
           className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-6 space-y-4"

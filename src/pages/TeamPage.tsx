@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import teamPhoto from '../assets/images/build_business_mono_1798392392048.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
 import type {
@@ -239,6 +241,17 @@ export function TeamPage() {
         )
       }
     >
+      <div className="mb-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Collaboration"
+          title="Shared workspaces & role access"
+          description="Invite teammates with server-enforced Owner, Admin, Editor, or Viewer permissions and govern project visibility across your organization."
+          imageSrc={teamPhoto}
+          imageAlt="Monochrome architectural workspace representing team collaboration"
+          logos={['slack', 'discord', 'linear', 'notion', 'github']}
+        />
+      </div>
       {!user ? (
         <AuthGatePanel
           title="Sign in to collaborate in workspaces"

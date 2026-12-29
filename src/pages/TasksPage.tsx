@@ -12,6 +12,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import tasksPhoto from '../assets/images/docs_workflow_studio_1798542810657.jpg';
 import { useApp } from '../context/AppContext';
 import {
   clearFinishedAiTasks,
@@ -85,6 +87,17 @@ export function TasksPage() {
         </button>
       }
     >
+      <div className="mb-5">
+        <PageMediaBanner
+          compact
+          eyebrow="Execution Log"
+          title="AI builds, scans, and test runs"
+          description="Review every recorded planning task, security inspection, and automated test run with clear logs and instant retry links."
+          imageSrc={tasksPhoto}
+          imageAlt="Dark monochrome studio workstation with clean UI wireframe"
+          logos={['gemini', 'openai', 'anthropic']}
+        />
+      </div>
       {/* Summary */}
       <div className="grid grid-cols-3 gap-4">
         {[

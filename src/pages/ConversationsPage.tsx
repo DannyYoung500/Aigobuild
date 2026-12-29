@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Camera, Loader2, MessageSquare, Search } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import convPhoto from '../assets/images/hero_studio_monochrome_1798229343318.jpg';
 import { PromptLibraryModal } from '../components/PromptLibraryModal';
 import { useApp } from '../context/AppContext';
 import { listProjectMessages } from '../services/storage';
@@ -98,6 +100,17 @@ export function ConversationsPage() {
         </button>
       }
     >
+      <div className="mb-5">
+        <PageMediaBanner
+          compact
+          eyebrow="Prompt History"
+          title="Pick up any thread"
+          description="Search planning conversations, build instructions, and visual references across all active projects in one organized stream."
+          imageSrc={convPhoto}
+          imageAlt="Monochrome architectural AI studio scene"
+          logos={['gemini', 'openai', 'anthropic']}
+        />
+      </div>
       <div className="relative max-w-lg">
         <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input

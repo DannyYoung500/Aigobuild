@@ -1,4 +1,4 @@
-import { auth } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
 import type { AiMode, AiProvider, ProjectFile, PromptAttachment, ReasoningLevel } from '../types';
 
 export interface ToolContextItem {
@@ -27,6 +27,10 @@ export interface StreamChatParams {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   files: ProjectFile[];
   attachments?: PromptAttachment[];
+  operationType?: 'build' | 'edit' | 'chat' | 'fix_error';
+  complexity?: string;
+  idempotencyKey?: string;
+  approvedCredits?: number;
   signal?: AbortSignal;
   onDelta: (chunk: string) => void;
 }
@@ -39,16 +43,20 @@ export async function checkAiHealth(): Promise<{ ok: boolean; aiConfigured: bool
   return res.json();
 }
 
+async function attachBearerToken(headers: Record<string, string>): Promise<void> {
+  if (!supabase) return;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // Proceed unauthenticated when session lookup fails
+  }
+}
+
 export async function fetchAiProviders(workspaceId?: string | null): Promise<AiProviderStatus[]> {
   const headers: Record<string, string> = {};
-  if (auth.currentUser) {
-    try {
-      const token = await auth.currentUser.getIdToken();
-      headers.Authorization = `Bearer ${token}`;
-    } catch {
-      // Proceed unauthenticated for server env check
-    }
-  }
+  await attachBearerToken(headers);
   const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
   const res = await fetch(`/api/ai/providers${qs}`, { headers });
   if (!res.ok) {
@@ -75,14 +83,7 @@ export async function generateProjectTitle(prompt: string): Promise<string | nul
 
 export async function streamAiChat(params: StreamChatParams): Promise<string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (auth.currentUser) {
-    try {
-      const token = await auth.currentUser.getIdToken();
-      headers.Authorization = `Bearer ${token}`;
-    } catch {
-      // Proceed without auth header if token refresh failed
-    }
-  }
+  await attachBearerToken(headers);
 
   const res = await fetch('/api/ai/chat', {
     method: 'POST',
@@ -108,6 +109,10 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
         kind: a.kind,
         data: a.data,
       })),
+      ...(params.operationType ? { operationType: params.operationType } : {}),
+      ...(params.complexity ? { complexity: params.complexity } : {}),
+      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      ...(typeof params.approvedCredits === 'number' ? { approvedCredits: params.approvedCredits } : {}),
     }),
   });
 

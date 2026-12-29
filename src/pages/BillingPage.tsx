@@ -9,7 +9,9 @@ import {
   HelpCircle,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Tag,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -56,6 +58,7 @@ export function BillingPage() {
     | null
   >(null);
   const [activeInvoice, setActiveInvoice] = useState<BillingInvoice | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');
@@ -274,16 +277,60 @@ export function BillingPage() {
   };
 
   const balance = data?.usageBalance ?? null;
+  const subBucket = useMemo(() => {
+    if (!balance) return 0;
+    if (typeof balance.subscriptionCredits === 'number') return balance.subscriptionCredits;
+    if (balance.monthlyAllowance === null) return 0;
+    return Math.max(0, balance.monthlyAllowance - balance.creditsUsedPeriod);
+  }, [balance]);
+  const purchasedBucket = useMemo(() => {
+    if (!balance) return 0;
+    return typeof balance.purchasedCredits === 'number' ? balance.purchasedCredits : balance.bonusCredits;
+  }, [balance]);
+  const reservedBucket = useMemo(() => balance?.reservedCredits ?? 0, [balance]);
   const remainingCredits = useMemo(() => {
     if (!balance || balance.monthlyAllowance === null) return null;
-    return Math.max(0, balance.monthlyAllowance + balance.bonusCredits - balance.creditsUsedPeriod);
-  }, [balance]);
+    return Math.max(0, subBucket + purchasedBucket - reservedBucket);
+  }, [balance, subBucket, purchasedBucket, reservedBucket]);
 
   const usagePercent = useMemo(() => {
     if (!balance || !balance.monthlyAllowance || balance.monthlyAllowance <= 0) return 0;
     const total = balance.monthlyAllowance + balance.bonusCredits;
     return Math.min(100, Math.round((balance.creditsUsedPeriod / total) * 100));
   }, [balance]);
+
+  const usageSeries = useMemo(() => {
+    const days = 30;
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const buckets: Array<{ dateKey: string; label: string; used: number }> = [];
+    const byKey = new Map<string, number>();
+
+    for (const tx of data?.usageTransactions ?? []) {
+      if (tx.creditsDelta >= 0) continue;
+      const d = new Date(tx.createdAt);
+      d.setHours(0, 0, 0, 0);
+      const key = d.toISOString().slice(0, 10);
+      byKey.set(key, (byKey.get(key) ?? 0) + Math.abs(tx.creditsDelta));
+    }
+
+    let totalUsed = 0;
+    let maxUsed = 0;
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const used = byKey.get(key) ?? 0;
+      totalUsed += used;
+      if (used > maxUsed) maxUsed = used;
+      buckets.push({
+        dateKey: key,
+        label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        used,
+      });
+    }
+    return { buckets, totalUsed, maxUsed };
+  }, [data?.usageTransactions]);
 
   if (!user) {
     return (
@@ -411,13 +458,21 @@ export function BillingPage() {
                   </p>
                 </div>
 
-                {sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period') && (
-                  <div className="flex items-center gap-2">
-                    {sub.cancelAtPeriodEnd ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManageOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    Manage
+                  </button>
+                  {sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period') && (
+                    sub.cancelAtPeriodEnd ? (
                       <button
                         type="button"
                         onClick={() => setConfirmModal({ kind: 'reactivate' })}
-                        className="px-3.5 py-2 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-medium hover:bg-zinc-200"
+                        className="px-3.5 py-2 rounded-lg border border-violet-500/50 text-violet-300 text-xs font-medium hover:bg-violet-500/10"
                       >
                         Reactivate
                       </button>
@@ -429,9 +484,9 @@ export function BillingPage() {
                       >
                         Cancel Plan
                       </button>
-                    )}
-                  </div>
-                )}
+                    )
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-5 border-t border-zinc-800/80 text-sm">
@@ -481,7 +536,7 @@ export function BillingPage() {
                 {balance?.monthlyAllowance !== null && balance && (
                   <div className="mt-4 h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
                     <div
-                      className="h-full bg-[#fafafa] transition-all"
+                      className="h-full bg-gradient-to-r from-violet-600 to-violet-400 transition-all"
                       style={{ width: `${usagePercent}%` }}
                     />
                   </div>
@@ -507,6 +562,196 @@ export function BillingPage() {
             </div>
           </div>
 
+          {/* Wallet Buckets & Plan Entitlements */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d10] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#fafafa]">Credit Wallet Buckets</h2>
+                <span className="text-[11px] text-zinc-400">
+                  Order:{' '}
+                  <span className="text-zinc-200 font-medium">
+                    {data?.creditPolicy?.wallet.spendingOrder === 'purchased_first'
+                      ? 'Purchased credits first'
+                      : data?.creditPolicy?.wallet.spendingOrder === 'expiring_soonest'
+                      ? 'Expiring soonest'
+                      : 'Subscription credits first'}
+                  </span>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Subscription</p>
+                  <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#fafafa]">
+                    {balance?.monthlyAllowance === null ? '∞' : subBucket.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Purchased</p>
+                  <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#fafafa]">
+                    {purchasedBucket.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Reserved</p>
+                  <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-violet-300">
+                    {reservedBucket.toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-violet-500/35 bg-violet-500/5 p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-violet-300">Available</p>
+                  <p className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#fafafa]">
+                    {remainingCredits !== null ? remainingCredits.toLocaleString() : '∞'}
+                  </p>
+                </div>
+              </div>
+              {data?.creditPolicy?.wallet.purchasedCreditExpiryDays == null && (
+                <p className="text-[11px] text-zinc-500">
+                  Purchased credits stay tracked separately from monthly plan credits. Final expiry duration is owner-configurable.
+                </p>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-zinc-800 bg-[#0d0d10] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#fafafa]">Plan Entitlements</h2>
+                {currentPlan && (
+                  <span className="text-[11px] text-zinc-400">{currentPlan.name}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Site Badge</p>
+                  <p className="mt-1 font-medium text-zinc-200">
+                    {data?.entitlementFlags?.badgeRequired ? 'Required' : 'Removable'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">GitHub Sync</p>
+                  <p className={`mt-1 font-medium ${data?.entitlementFlags?.githubSyncAllowed ? 'text-emerald-300' : 'text-zinc-400'}`}>
+                    {data?.entitlementFlags?.githubSyncAllowed ? 'Included' : 'Pro / Business'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Model Tier</p>
+                  <p className="mt-1 font-medium text-zinc-200 capitalize">
+                    {data?.entitlementFlags?.modelTier ?? 'Free'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-[#111113] p-3">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">Rollover</p>
+                  <p className="mt-1 font-medium text-zinc-200">
+                    {(data?.entitlementFlags?.rolloverMonths ?? 0) > 0
+                      ? `${data?.entitlementFlags?.rolloverMonths} mo`
+                      : 'None'}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Hosting costs remain separate from AI credits. Basic source-code ZIP export stays available across plans.
+              </p>
+            </section>
+          </div>
+
+          {/* 30-Day Real Credit Usage Chart */}
+          <section className="rounded-2xl border border-zinc-800 bg-[#0d0d10] p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <span className="h-8 w-8 rounded-xl bg-violet-600/15 border border-violet-500/30 inline-flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4 text-violet-400" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold">Credit usage · Last 30 days</h2>
+                  <p className="text-xs text-zinc-500">Computed from your recorded server usage ledger.</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-xl font-semibold font-mono tabular-nums text-[#fafafa]">
+                  {usageSeries.totalUsed.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-zinc-500">credits used</p>
+              </div>
+            </div>
+
+            {(() => {
+              const W = 720;
+              const H = 140;
+              const padX = 12;
+              const padY = 14;
+              const innerW = W - padX * 2;
+              const innerH = H - padY * 2;
+              const n = usageSeries.buckets.length;
+              const max = Math.max(1, usageSeries.maxUsed);
+              const pts = usageSeries.buckets.map((b, i) => {
+                const x = padX + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+                const y = padY + innerH - (usageSeries.maxUsed > 0 ? (b.used / max) * innerH : 0);
+                return { x, y, ...b };
+              });
+              const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+              const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${(padY + innerH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padY + innerH).toFixed(1)} Z`;
+
+              return (
+                <div className="space-y-2">
+                  <div className="rounded-xl border border-zinc-800/80 bg-[#09090b] p-3">
+                    <svg
+                      viewBox={`0 0 ${W} ${H}`}
+                      className="w-full h-36 sm:h-40 overflow-visible"
+                      role="img"
+                      aria-label={`Credit usage over the last 30 days: ${usageSeries.totalUsed} credits used`}
+                    >
+                      <defs>
+                        <linearGradient id="aigoUsageFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.42" />
+                          <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.02" />
+                        </linearGradient>
+                      </defs>
+                      <line
+                        x1={padX}
+                        y1={padY + innerH}
+                        x2={W - padX}
+                        y2={padY + innerH}
+                        stroke="#27272a"
+                        strokeWidth="1"
+                      />
+                      <line
+                        x1={padX}
+                        y1={padY + innerH / 2}
+                        x2={W - padX}
+                        y2={padY + innerH / 2}
+                        stroke="#27272a"
+                        strokeDasharray="4 4"
+                        strokeWidth="1"
+                      />
+                      <path d={areaD} fill="url(#aigoUsageFill)" />
+                      <path
+                        d={lineD}
+                        fill="none"
+                        stroke="#8b5cf6"
+                        strokeWidth="2.2"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                      {usageSeries.maxUsed > 0 &&
+                        pts
+                          .filter((p) => p.used > 0)
+                          .map((p) => (
+                            <circle key={p.dateKey} cx={p.x} cy={p.y} r="3" fill="#c4b5fd" stroke="#09090b" strokeWidth="1.5">
+                              <title>{`${p.label}: ${p.used} credits`}</title>
+                            </circle>
+                          ))}
+                    </svg>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono tabular-nums px-1">
+                    <span>{usageSeries.buckets[0]?.label}</span>
+                    <span>
+                      {usageSeries.maxUsed > 0 ? `Peak ${usageSeries.maxUsed.toLocaleString()} / day` : 'No usage recorded yet'}
+                    </span>
+                    <span>{usageSeries.buckets[usageSeries.buckets.length - 1]?.label}</span>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
           {/* Upgrade / Switch Plans */}
           <section className="rounded-2xl border border-zinc-800 bg-[#0d0d10] p-6 space-y-6">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -521,8 +766,8 @@ export function BillingPage() {
                   <button
                     type="button"
                     onClick={() => setInterval('monthly')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                      interval === 'monthly' ? 'bg-[#fafafa] text-[#09090b]' : 'text-zinc-400'
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      interval === 'monthly' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     Monthly
@@ -530,8 +775,8 @@ export function BillingPage() {
                   <button
                     type="button"
                     onClick={() => setInterval('annual')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                      interval === 'annual' ? 'bg-[#fafafa] text-[#09090b]' : 'text-zinc-400'
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      interval === 'annual' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     Yearly
@@ -606,14 +851,14 @@ export function BillingPage() {
                     <div
                       key={plan.id}
                       className={`rounded-xl border p-5 flex flex-col justify-between gap-4 ${
-                        isCurrent ? 'border-zinc-400 bg-[#151518]' : 'border-zinc-800 bg-[#111113]'
+                        isCurrent ? 'border-violet-500/70 bg-violet-500/5' : 'border-zinc-800 bg-[#111113]'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="font-semibold">{plan.name}</h3>
                           {isCurrent && (
-                            <span className="text-[10px] uppercase tracking-[0.12em] px-2 py-0.5 rounded bg-zinc-800 text-zinc-200">
+                            <span className="text-[10px] uppercase tracking-[0.12em] px-2 py-0.5 rounded bg-violet-600/20 border border-violet-500/40 text-violet-300">
                               Current
                             </span>
                           )}
@@ -635,7 +880,7 @@ export function BillingPage() {
                         className={`w-full py-2 rounded-lg text-xs font-medium transition-colors ${
                           isCurrent
                             ? 'border border-zinc-700 text-zinc-500 cursor-default'
-                            : 'bg-[#fafafa] text-[#09090b] hover:bg-zinc-200 disabled:opacity-50'
+                            : 'bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50'
                         }`}
                       >
                         {isCurrent
@@ -692,7 +937,7 @@ export function BillingPage() {
 
           {/* Invoices & Payment Methods */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 rounded-2xl border border-zinc-800 bg-[#0d0d10] p-6 space-y-4">
+            <div id="billing-invoices" className="lg:col-span-2 rounded-2xl border border-zinc-800 bg-[#0d0d10] p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-zinc-400" />
                 <h2 className="text-base font-semibold">Invoices &amp; Receipts</h2>
@@ -813,19 +1058,43 @@ export function BillingPage() {
                       <div className="flex items-center gap-2.5 min-w-0">
                         {u.model && <ProviderLogo providerId={u.model} size={26} />}
                         <div className="min-w-0">
-                          <p className="text-zinc-200 truncate">{u.description}</p>
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                            <p className="text-zinc-200 truncate">{u.description}</p>
+                            {u.status && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] uppercase tracking-[0.1em] border ${
+                                  u.status === 'released'
+                                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                                    : u.status === 'failed_attempt_charged'
+                                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                                    : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                                }`}
+                              >
+                                {u.status.replace(/_/g, ' ')}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-zinc-500 mt-0.5">
                             {formatDate(u.createdAt)}
+                            {u.operationType ? ` · ${u.operationType}` : ''}
+                            {u.complexityClass ? ` (${u.complexityClass})` : ''}
                             {u.model ? ` · ${displayBrandLabel(u.model)}` : ''}
+                            {u.bucketBreakdown
+                              ? ` · Sub: ${u.bucketBreakdown.subscription} · Pack: ${u.bucketBreakdown.purchased}`
+                              : ''}
                           </p>
                         </div>
                       </div>
                       <span
                         className={`font-mono tabular-nums shrink-0 ${
-                          u.creditsDelta >= 0 ? 'text-[#fafafa]' : 'text-zinc-400'
+                          u.creditsDelta > 0
+                            ? 'text-emerald-300'
+                            : u.creditsDelta === 0
+                            ? 'text-zinc-500'
+                            : 'text-zinc-200'
                         }`}
                       >
-                        {u.creditsDelta >= 0 ? `+${u.creditsDelta}` : u.creditsDelta}
+                        {u.creditsDelta > 0 ? `+${u.creditsDelta}` : u.creditsDelta}
                       </span>
                     </div>
                   ))}
@@ -1013,6 +1282,114 @@ export function BillingPage() {
         </div>
       )}
 
+      {/* Manage Subscription Modal */}
+      {manageOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-700 bg-[#111115] p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-violet-400">Subscription</p>
+                <h3 className="text-lg font-semibold mt-0.5">{sub ? sub.planName : 'No active plan'}</h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {sub
+                    ? `Billing cycle: ${sub.billingInterval} · Status: ${sub.cancelAtPeriodEnd ? 'Cancels at period end' : sub.status.replace('_', ' ')}`
+                    : 'Choose a published plan below to activate allowances.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManageOpen(false)}
+                aria-label="Close manage dialog"
+                className="text-zinc-500 hover:text-[#fafafa]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="manage-coupon" className="text-xs font-medium text-zinc-300 block">
+                Apply promo or coupon code
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="manage-coupon"
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="Enter coupon code"
+                  className="flex-1 h-9 rounded-lg border border-zinc-700 bg-[#09090b] px-3 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setManageOpen(false)}
+                  className="h-9 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium"
+                >
+                  Apply
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Codes are validated server-side when switching or checking out.
+              </p>
+            </div>
+
+            <div className="divide-y divide-zinc-800 border-y border-zinc-800 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  document.getElementById('billing-invoices')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="w-full py-3 flex items-center justify-between text-zinc-200 hover:text-violet-300"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FileText className="w-3.5 h-3.5 text-zinc-400" />
+                  View invoices &amp; receipts
+                </span>
+                <span className="font-mono text-zinc-500">{data?.invoices.length ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  setSupportOpen(true);
+                }}
+                className="w-full py-3 flex items-center justify-between text-zinc-200 hover:text-violet-300"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
+                  Contact billing support
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              {sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period') ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManageOpen(false);
+                    setConfirmModal({ kind: sub.cancelAtPeriodEnd ? 'reactivate' : 'cancel' });
+                  }}
+                  className="text-xs text-zinc-400 hover:text-rose-400"
+                >
+                  {sub.cancelAtPeriodEnd ? 'Reactivate subscription' : 'Cancel subscription'}
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setManageOpen(false)}
+                className="h-9 px-4 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Support Modal */}
       {supportOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -1060,7 +1437,7 @@ export function BillingPage() {
               <button
                 type="submit"
                 disabled={busyAction === 'support'}
-                className="px-4 py-2 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-medium disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium disabled:opacity-50"
               >
                 {busyAction === 'support' ? 'Sending…' : 'Send Request'}
               </button>

@@ -26,6 +26,8 @@ import {
   saveProjectSnapshot,
   type ProjectSnapshot,
 } from '../utils/snapshots';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import doctorPhoto from '../assets/images/docs_quality_testing_1798542809830.jpg';
 
 type DoctorCategoryFilter = 'all' | DoctorIssue['category'];
 
@@ -227,6 +229,15 @@ export function AppDoctorPage() {
       }
     >
       <div className="space-y-6">
+        <PageMediaBanner
+          compact
+          eyebrow="Project Diagnostics"
+          title="Diagnose, checkpoint, and auto-repair"
+          description="Catch broken imports, missing viewport rules, accessibility defects, and static security issues with rollback-protected one-click fixes."
+          imageSrc={doctorPhoto}
+          imageAlt="Anodized aluminum precision gauge and glass prism representing code diagnostics"
+          logos={['react', 'typescript', 'tailwind', 'sentry', 'github']}
+        />
         <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
           <div className="space-y-1.5 flex-1 max-w-md">
             <label htmlFor="doctor-project" className="text-[11px] font-medium text-zinc-500">

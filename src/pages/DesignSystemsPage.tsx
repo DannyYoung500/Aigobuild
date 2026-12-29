@@ -11,6 +11,8 @@ import {
   saveDesignSystems,
   type DesignSystemRecord,
 } from '../utils/designSystem';
+import { PageMediaBanner } from '../components/PageMediaBanner';
+import designPhoto from '../assets/images/docs_visual_design_1798542809395.jpg';
 
 export function DesignSystemsPage() {
   const { user, projects, navigate, patchProjectLocal } = useApp();
@@ -170,6 +172,15 @@ export function DesignSystemsPage() {
         </div>
       }
     >
+      <PageMediaBanner
+        compact
+        eyebrow="Design Tokens"
+        title="Reusable monochrome systems"
+        description="Dial in dark and light surface tokens, typography scales, radii, and CSS variables, then sync design-tokens.css directly into any project."
+        imageSrc={designPhoto}
+        imageAlt="Architectural monochrome acrylic color swatches and steel drafting ruler"
+        logos={['figma', 'tailwind', 'react', 'typescript']}
+      />
       {statusMsg && (
         <div
           role="status"
