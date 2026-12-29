@@ -449,7 +449,9 @@ async function startServer() {
 
     const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
     const systemInstruction =
-      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) + permittedConnectorsNote;
+      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) +
+      permittedConnectorsNote +
+      '\n\nRESPONSE PRIVACY: Do not reveal private reasoning, hidden analysis, or internal scratch work. Return concise user-facing results and the requested complete code only. Never label private reasoning as "Reasoning".';
 
     const hasGroqKey = Boolean(process.env.GROQ_API_KEY?.trim());
     const hasGeminiKey = Boolean(
