@@ -284,7 +284,7 @@ async function startServer() {
       providers: [{
         id: 'auto',
         name: 'Auto',
-        model: 'gemini-helium',
+        model: 'auto',
         configured: groqEnv || geminiEnv || workspaceGemini,
         source: 'server',
       }],
