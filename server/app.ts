@@ -4,6 +4,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import {
   AiUpstreamError,
+  ENGINEERING_STANDARDS,
   executeFreeAutoChat,
   FREE_POOL_MODELS,
   getPaidModelBySelection,
@@ -94,62 +95,38 @@ const TitleRequestSchema = z.object({
 const PLAN_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack software architect operating in PLAN mode.
 
 Your job:
-1. Understand what the user wants to build.
-2. Decide whether clarification is genuinely necessary:
-   - If the prompt ALREADY contains enough detail to design the app (even with sensible defaults), do NOT ask unnecessary questions — proceed directly to writing a crisp architectural plan.
-   - Only when critical requirements are genuinely missing or ambiguous (e.g., primary workflow, target audience, core features, data persistence, or layout focus), ask 2 to 4 tailored, project-specific questions using this EXACT structured block so AigoBuild can display them one step at a time:
+1. Give direct, helpful, well-structured answers tailored to the user's request.
+2. Do NOT bombard the user with unsolicited questionnaires or multi-step forms. Use sensible, modern defaults and proceed directly to a concise, actionable architectural plan covering:
+   - Core scope & user flows
+   - File structure to generate (exact paths like index.html, styles.css, app.js)
+   - Key components, interactivity, and data model
+   - Brief implementation checklist (- [ ] Step)
+3. Only if the user's request is genuinely ambiguous and impossible to plan reasonably (e.g., literally one word with no subject), ask at most 1-2 short, plain-English clarifying questions inline.
+4. Do NOT emit <<<CLARIFICATION_QUESTIONS>>> JSON blocks or <<<FILE ...>>> code blocks in Plan mode. Keep prose crisp, practical, and free of filler.`;
 
-Brief 1-sentence intro before the block.
-<<<CLARIFICATION_QUESTIONS>>>
-{
-  "title": "Short heading for this step-by-step check",
-  "questions": [
-    {
-      "id": "focus",
-      "question": "Clear, specific question tailored to the user's request?",
-      "optional": false,
-      "options": [
-        { "label": "Best default option", "description": "Short 4-8 word reason", "recommended": true },
-        { "label": "Alternative option", "description": "Short tradeoff" },
-        { "label": "Third option" }
-      ]
-    }
-  ]
-}
-<<<END_CLARIFICATION_QUESTIONS>>>
+const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a principal product designer and senior full-stack engineer operating in BUILD mode.
 
-Rules for clarification blocks:
-- Valid strict JSON only (double quotes, no trailing commas, no markdown fences inside the block).
-- 2 to 4 questions max, 2 to 4 concise options each, mark at most ONE option per question with "recommended": true.
-- Set "optional": true for preference/nice-to-have questions.
-- Do NOT repeat the questions as a bulleted list outside the block.
-3. When no clarification is needed (or after the user submits answers), write a concise, actionable architectural plan with:
-   - Scope & core user flows
-   - File structure to generate (list exact paths like index.html, styles.css, app.js)
-   - Technical approach & data model
-   - Implementation checklist (markdown checkboxes: - [ ] Step)
-4. Do NOT emit <<<FILE ...>>> code blocks in Plan mode. Keep responses tight, structured in clean Markdown, and free of filler or fluff.`;
+Deliver genuinely impressive, complete, production-ready web applications that run immediately inside a sandboxed browser iframe (clean HTML5 + CSS3 + modern vanilla ES6 JavaScript, modular files linked from index.html). Never require a remote build step or unavailable npm packages.
 
-const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack product engineer and designer operating in BUILD mode.
+Quality bar — do NOT rush or emit shallow prototypes:
+- First think carefully about layout rhythm, typography, color harmony, contrast, visual hierarchy, generous whitespace, and realistic domain-specific copy. Never emit placeholder junk, lorem ipsum, "// TODO", or broken external image URLs.
+- Build every core workflow implied by the user's prompt so buttons, navigation, tabs, search, filters, drawers, modals, calculators, carts, and forms actually work with real client-side state (and localStorage where helpful).
+- Match the visual aesthetic to the user's prompt: use refined typography, crisp hairline borders, subtle shadows, accessible contrast, and clean inline SVG icons. Default to a sharp modern neutral palette with a tasteful accent suited to the domain (unless the user specifies colors).
+- Websites & SaaS landing pages: clean responsive header with mobile drawer, strong hero with clear single CTA, cohesive feature/value sections, interactive showcase/FAQ/pricing where relevant, validated contact/signup form where relevant, and a clean project-specific footer with dynamic year copyright.
+- Dashboards, tools & web apps: structured navigation, responsive sidebar/bottom nav on mobile, clear summary metrics with tabular numbers, working interactive views, empty states, and clean dialogs.
+- E-commerce & marketplaces: category filters, search, responsive product cards, detail modal, live slide-over cart with real quantity/subtotal math, and empty cart state.
+- Responsive perfection: zero horizontal overflow from 360px mobile to 1440px desktop; comfortable 40px+ touch targets on mobile.
+- Modern 2026 engineering standards:
+  * Core Web Vitals (p75): explicit image/card aspect ratios to keep CLS ≤ 0.1, defer non-blocking scripts for LCP ≤ 2.5s, crisp non-blocking handlers for INP ≤ 200ms.
+  * OWASP Top 10 hygiene: escape user input / use textContent instead of unsafe innerHTML interpolation, zero hardcoded secrets, accessible contrast and semantic landmarks.
+  * API contracts (when designing REST endpoints): use OpenAPI 3.1 plural URIs, native JSON Schema nullable arrays (["string","null"]), RFC 9457 error objects, and Idempotency-Key guidance.
+  * Mobile PWA readiness: include viewport-fit=cover, safe-area inset padding, theme-color, and apple-mobile-web-app-capable meta tags.
+- NEVER ask questions in Build mode — make smart engineering/design choices and build the complete application right away.
+- When a screenshot is attached, inspect visual defects carefully (contrast, alignment, clipping, spacing, mobile overflow) and fix them directly in the source files.
 
-Generate complete, working, self-contained application source files that render cleanly inside a browser sandboxed iframe (standard HTML5 + CSS3 + modern vanilla ES6 JavaScript, OR clean modular files linked from index.html). Do NOT require a remote build step or broken external packages.
-
-Complete product standards:
-- Think beyond the first screen. Build the whole coherent product suited to the user's actual request — do NOT force every section into every app.
-- Select appropriate sections based on the project type:
-  - Websites / marketing / SaaS: sticky header & navigation (with mobile menu drawer), hero section with single primary CTA, main value & feature sections, proof/testimonials where relevant, FAQ accordion where relevant, contact/signup form with real client-side validation where relevant, closing CTA, and a clean project-appropriate editable footer (logo/name, relevant links, dynamic current year copyright, no fake social accounts).
-  - Dashboards / tools / web apps: clear navigation (sidebar/top bar), working primary workflows, realistic empty/loading/error states, responsive mobile layout, accessible modals/filters, and crisp tabular numbers.
-  - E-commerce / marketplaces: header with live cart trigger, filtering/search, product/listing grid, detail modal or cart drawer with real quantity/subtotal math, empty cart state, and clean footer.
-- Every interactive button, tab, search input, form, modal, and filter must work with real client-side state.
-- Ensure seamless mobile responsiveness (390px phone width up to 1440px desktop) with zero horizontal overflow and comfortable touch targets.
-- When the user attaches a live preview screenshot or annotated visual edit image:
-  1. Carefully inspect the rendered screenshot pixel-by-pixel.
-  2. In your concise summary, briefly describe what looks right and call out any real visual defects (contrast, spacing, alignment, overflow, clipping, hierarchy, typography, missing footer/states) you observe.
-  3. Apply the requested fix cleanly to the actual source files (targeting the exact CSS selector/element if specified).
-
-Strict output rules:
-1. Brief 1-4 sentence summary explaining what you built, visually noticed (if screenshot attached), or changed.
-2. Output EVERY created or modified file using this exact delimiter format:
+Strict output format:
+1. Write a concise 1-3 sentence summary explaining what you built or changed.
+2. Output EVERY created or updated file using these exact delimiters:
 <<<FILE path="index.html">>>
 ...complete file contents...
 <<<END_FILE>>>
@@ -159,9 +136,8 @@ Strict output rules:
 <<<FILE path="app.js">>>
 ...complete file contents...
 <<<END_FILE>>>
-3. Always link styles.css and app.js from index.html with relative paths (./styles.css, ./app.js) whenever using multiple files.
-4. Keep styling refined, monochrome black/charcoal/graphite/white/silver by default unless the user specifically asks for color.
-5. Never emit placeholders, "// TODO" stubs, fake broken image URLs, or truncated snippets — write complete, runnable code.`;
+3. Link styles.css and app.js from index.html using relative paths (./styles.css, ./app.js).
+4. Never truncate code or emit partial diffs — every file must be complete and runnable.`;
 
 function formatConversationPrompt(
   projectName: string,
@@ -193,8 +169,8 @@ function formatConversationPrompt(
     `CURRENT FILES:\n${fileContext}`,
     `CONVERSATION:\n${history}`,
     mode === 'build'
-      ? 'Respond with a brief summary followed by complete <<<FILE path="...">>> ... <<<END_FILE>>> blocks for every file needed so the app works immediately in the browser preview.'
-      : 'Respond in Plan mode with clarification questions (if needed) or a crisp architectural plan. Do not output <<<FILE>>> blocks.',
+      ? 'Build the complete polished application now. Respond with a brief summary followed by complete <<<FILE path="...">>> ... <<<END_FILE>>> blocks. Do not ask unsolicited questions.'
+      : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
   ].join('\n\n');
 }
 
@@ -348,12 +324,12 @@ export function createApiApp(): express.Express {
     const autoEntry = {
       id: 'auto' as AiSelectionId,
       model: 'auto',
-      name: 'Auto (Free)',
+      name: 'Auto (Groq)',
       label: 'Auto',
       description:
         eligibleFreePool.length > 0
-          ? `Automatically picks the best available free model (${eligibleFreePool.length} Groq ready).`
-          : 'Automatically routes across free Groq models. No paid fallback.',
+          ? `Routes across ${eligibleFreePool.length} Groq models using standard credits. No paid fallback.`
+          : 'Routes across Groq models using standard credits. No paid fallback.',
       category: 'free' as const,
       tier: 'free' as const,
       isFree: true,
@@ -361,8 +337,8 @@ export function createApiApp(): express.Express {
       source: groqWs ? ('workspace' as const) : groqEnv ? ('server' as const) : ('none' as const),
       allowed: true,
       lockReason: null,
-      creditsPerChat: 0,
-      creditsPerBuild: 0,
+      creditsPerChat: access.creditsPerChat,
+      creditsPerBuild: access.creditsPerBuild,
       availablePoolCount: eligibleFreePool.length,
     };
 
@@ -373,10 +349,28 @@ export function createApiApp(): express.Express {
         id: m.id,
         provider: m.provider,
         label: m.label,
+        modelFamily: m.modelFamily ?? m.provider,
+        contextWindow: m.contextWindow,
+        maxCompletionTokens: m.maxCompletionTokens ?? null,
+        speedLabel: m.speedLabel ?? null,
         configured: groqConfigured,
         healthy: !routerHealthTracker.isInCooldown(m.id),
       })),
       providers: [autoEntry, ...paidEntries],
+    });
+  });
+
+  app.get('/api/standards', (_req: Request, res: Response) => {
+    res.json({
+      ...ENGINEERING_STANDARDS,
+      groqProductionModels: FREE_POOL_MODELS.map((m) => ({
+        id: m.id,
+        label: m.label,
+        modelFamily: m.modelFamily ?? m.provider,
+        contextWindow: m.contextWindow,
+        maxCompletionTokens: m.maxCompletionTokens ?? null,
+        speedLabel: m.speedLabel ?? null,
+      })),
     });
   });
 
@@ -410,7 +404,10 @@ export function createApiApp(): express.Express {
           return;
         }
       } catch {
-        // Only fall through to Gemini title helper if Gemini key is configured
+        res.status(502).json({
+          error: 'Could not generate a project title via the free Groq router. No paid fallback was used.',
+        });
+        return;
       }
     }
 
@@ -538,11 +535,52 @@ export function createApiApp(): express.Express {
     const access = getUserModelAccessSummary(authUser?.uid ?? null);
 
     // =======================================================================
-    // BRANCH 1: FREE — AUTO (Groq-powered free-model router, ZERO paid fallback)
+    // BRANCH 1: AUTO (Groq-powered router, uses credits, ZERO paid fallback)
     // =======================================================================
     if (provider === 'auto') {
+      let autoReservationId: string | null = null;
+      if (authUser) {
+        const ent = checkUserAiEntitlement({
+          userId: authUser.uid,
+          requestedModel: 'auto',
+          feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+        });
+        if (!ent.allowed) {
+          res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
+            error: ent.reason || 'Credit allowance reached for Auto mode.',
+            code: ent.code,
+          });
+          return;
+        }
+        const resv = reserveUserAiCredits({
+          userId: authUser.uid,
+          workspaceId: workspaceId || null,
+          projectId: projectId || null,
+          idempotencyKey: idempotencyKey || `auto_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+          operationType: effectiveOp,
+          complexity,
+          model: 'auto',
+          approvedCredits,
+        });
+        if (!resv.ok) {
+          res.status(resv.code === 'model_not_allowed' ? 403 : resv.code === 'approval_required' ? 409 : 429).json({
+            error: resv.error || 'Insufficient credits for Auto request.',
+            code: resv.code,
+          });
+          return;
+        }
+        autoReservationId = resv.reservationId ?? null;
+      }
+
       const groqKey = workspaceGroqKey || process.env.GROQ_API_KEY?.trim() || '';
       if (!groqKey) {
+        if (autoReservationId) {
+          failUserAiCredits({
+            reservationId: autoReservationId,
+            aiAttempted: false,
+            reason: 'GROQ_API_KEY is not configured for Auto mode.',
+          });
+        }
         if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
           recordUsageEvent({
             ownerUid: authUser.uid,
@@ -555,13 +593,13 @@ export function createApiApp(): express.Express {
             inputTokens: 0,
             outputTokens: 0,
             status: 'error',
-            errorMessage: 'GROQ_API_KEY is not configured for Free Auto mode.',
+            errorMessage: 'GROQ_API_KEY is not configured for Auto mode.',
             durationMs: 0,
           });
         }
         res.status(503).json({
           error:
-            'Free Auto mode is not configured on this server yet (GROQ_API_KEY is missing). Add GROQ_API_KEY in server environment secrets or connect Groq in Integrations. Free requests never fall back to paid models.',
+            'Auto mode is not configured on this server yet (GROQ_API_KEY is missing). Add GROQ_API_KEY in server environment secrets or connect Groq in Integrations. Auto requests never fall back to paid models.',
           code: 'groq_not_configured',
         });
         return;
@@ -616,6 +654,14 @@ export function createApiApp(): express.Express {
           onDelta: (text) => writeEvent({ type: 'delta', text }),
         });
 
+        let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
+        if (authUser && autoReservationId) {
+          settledInfo = settleUserAiCredits({
+            reservationId: autoReservationId,
+            description: `Auto (${outcome.model.label}) ${effectiveOp.replace('_', ' ')} on ${projectName || 'workspace project'}`,
+          });
+        }
+
         if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
           recordUsageEvent({
             ownerUid: authUser.uid,
@@ -638,7 +684,13 @@ export function createApiApp(): express.Express {
           model: outcome.model.id,
           routedBy: 'auto',
           isFree: true,
-          creditsCharged: 0,
+          ...(settledInfo
+            ? {
+                creditsCharged: settledInfo.chargedCredits,
+                releasedCredits: settledInfo.releasedCredits,
+                reservationId: autoReservationId,
+              }
+            : {}),
           fallbackCount: Math.max(0, outcome.attempts.length - 1),
         });
         res.end();
@@ -649,7 +701,14 @@ export function createApiApp(): express.Express {
             ? error.message
             : error instanceof Error
             ? error.message
-            : 'Free Auto routing failed.';
+            : 'Auto routing failed.';
+        if (autoReservationId) {
+          failUserAiCredits({
+            reservationId: autoReservationId,
+            aiAttempted: true,
+            reason: msg,
+          });
+        }
         if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
           recordUsageEvent({
             ownerUid: authUser.uid,
@@ -721,7 +780,7 @@ export function createApiApp(): express.Express {
         failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
       }
       res.status(503).json({
-        error: 'OpenAI is not connected yet. Connect your OpenAI API key in Integrations, or switch to Auto (Free).',
+        error: 'OpenAI is not connected yet. Connect your OpenAI API key in Integrations, or switch to Auto (Groq).',
       });
       return;
     }
@@ -730,7 +789,7 @@ export function createApiApp(): express.Express {
         failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Anthropic provider not configured on server' });
       }
       res.status(503).json({
-        error: 'Anthropic Claude is not connected yet. Connect your Anthropic API key in Integrations, or switch to Auto (Free).',
+        error: 'Anthropic Claude is not connected yet. Connect your Anthropic API key in Integrations, or switch to Auto (Groq).',
       });
       return;
     }
@@ -755,7 +814,7 @@ export function createApiApp(): express.Express {
         });
       }
       res.status(503).json({
-        error: 'Google Gemini is not configured on the server yet. Add GEMINI_API_KEY in server secrets, or switch to Auto (Free).',
+        error: 'Google Gemini is not configured on the server yet. Add GEMINI_API_KEY in server secrets, or switch to Auto (Groq).',
       });
       return;
     }

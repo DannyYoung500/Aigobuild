@@ -28,7 +28,7 @@ import {
 import { AppShell } from '../components/AppShell';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ReasoningDepthSelector } from '../components/RichSelect';
-import settingsPhoto from '../assets/images/landing_hero_monolith_1798392391317.jpg';
+import settingsPhoto from '../assets/images/ai_router_monolith_1798626020667.jpg';
 import { useApp } from '../context/AppContext';
 import type { AiMode, ReasoningLevel } from '../types';
 
@@ -268,7 +268,7 @@ export function SettingsPage() {
           description="Tune AI defaults, appearance, team permissions, connected integrations, security posture, and billing preferences from one console."
           imageSrc={settingsPhoto}
           imageAlt="Architectural brushed dark monolith studio artwork"
-          logos={['google', 'supabase', 'github', 'vercel', 'stripe']}
+          logos={['groq', 'google', 'supabase', 'github', 'vercel', 'stripe']}
         />
         {/* Search header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-6">

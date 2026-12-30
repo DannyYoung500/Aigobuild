@@ -4,9 +4,13 @@ import { AppShell } from '../components/AppShell';
 import { PageMediaBanner, StudioCardCover } from '../components/PageMediaBanner';
 import { displayBrandLabel, ProviderLogo } from '../components/ProviderLogo';
 import { SiteFooter } from '../components/SiteFooter';
+import {
+  GroqProductionModelsPanel,
+  WebVitalsReferencePanel,
+} from '../components/StandardsCard';
 import { useApp } from '../context/AppContext';
 import type { RoutePath } from '../types';
-import heroMonolithImg from '../assets/images/landing_hero_monolith_1798392391317.jpg';
+import aiRouterImg from '../assets/images/ai_router_monolith_1798626020667.jpg';
 import docsWorkflowImg from '../assets/images/docs_workflow_studio_1798542810657.jpg';
 import docsVisualImg from '../assets/images/docs_visual_design_1798542809395.jpg';
 import docsQualityImg from '../assets/images/docs_quality_testing_1798542809830.jpg';
@@ -50,12 +54,12 @@ const DOC_SECTIONS: readonly DocSection[] = [
     title: 'Plan vs. Build mode',
     body: 'Use Plan mode when you want AigoBuild to clarify requirements and outline file architecture before modifying code. Switch to Build mode to generate complete, runnable source files inside your workspace.',
     highlights: [
-      'Inline post-build summary cards show health status, Preview live, and one-tap Undo.',
-      'Toggle between Simple view (focused chat + preview) and Full view (files, diffs, console).',
+      'Auto routes strictly across Groq models using standard credits with zero paid fallback.',
+      'Individual paid models (Gemini, GPT-4o mini, Claude) apply plan entitlements server-side.',
     ],
     imageSrc: docsWorkflowImg,
     imageAlt: 'Minimalist dark workstation showing monochrome app architecture wireframes',
-    logos: ['gemini', 'openai', 'anthropic'],
+    logos: ['groq', 'gemini', 'openai', 'anthropic'],
     actionLabel: 'Open Workspace',
     actionRoute: '/workspace',
   },
@@ -136,7 +140,7 @@ const DOC_SECTIONS: readonly DocSection[] = [
     body: 'Server-side AI keys remain strictly inside server environment variables and are never sent to the browser. Projects, code files, and screenshots stay private unless intentionally published.',
     highlights: [
       'Restore earlier states anytime from saved workspace checkpoints.',
-      'Zero invented demo templates or hidden public exposure of private projects.',
+      'Private projects stay scoped to your account unless intentionally published.',
     ],
     imageSrc: docsSecurityImg,
     imageAlt: 'Precision milled matte black titanium interlocking security block on basalt',
@@ -183,7 +187,7 @@ const KEYBOARD_SHORTCUTS = [
   { keys: '/', description: 'Open slash command menu inside the AI prompt composer.' },
 ] as const;
 
-const SUPPORTED_STACK = ['gemini', 'openai', 'anthropic', 'supabase', 'github', 'vercel', 'stripe', 'paystack'] as const;
+const SUPPORTED_STACK = ['groq', 'gemini', 'openai', 'anthropic', 'supabase', 'github', 'vercel', 'stripe', 'paystack'] as const;
 
 export function DocsPage() {
   const { navigate } = useApp();
@@ -234,13 +238,18 @@ export function DocsPage() {
       <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-8 py-6 lg:py-10 space-y-8">
         {/* Hero Media Banner with real photo and stack logos */}
         <PageMediaBanner
-          imageSrc={heroMonolithImg}
-          imageAlt="AigoBuild monochrome design and development architecture"
+          imageSrc={aiRouterImg}
+          imageAlt="Monochrome architectural AI routing prism representing AigoBuild model orchestration"
           eyebrow="Reference Guide"
           title="AigoBuild documentation"
-          description="Structured guides for planning, visual editing, automated diagnostics, database security, and production deployments—paired with your live connected stack."
-          logos={['gemini', 'openai', 'anthropic', 'supabase', 'github', 'vercel']}
+          description="Structured guides for Auto (Groq) routing, Plan vs. Build workflows, visual editing, automated diagnostics, database security, and production deployments."
+          logos={['groq', 'llama', 'gemini', 'openai', 'anthropic', 'supabase', 'github', 'vercel']}
         />
+
+        <div className="space-y-4">
+          <GroqProductionModelsPanel />
+          <WebVitalsReferencePanel />
+        </div>
 
         {/* Well-Arranged Search + Category Filter Row */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800 min-w-0">
@@ -458,6 +467,7 @@ export function DocsPage() {
               <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex items-center -space-x-1.5 shrink-0">
+                    <ProviderLogo providerId="groq" size={26} />
                     <ProviderLogo providerId="gemini" size={26} />
                     <ProviderLogo providerId="openai" size={26} />
                     <ProviderLogo providerId="anthropic" size={26} />

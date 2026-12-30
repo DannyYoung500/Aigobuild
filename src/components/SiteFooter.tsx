@@ -253,6 +253,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
           <div className="flex flex-wrap items-center gap-4">
             <p className="tabular-nums">&copy; {year} AigoBuild. All rights reserved.</p>
             <div className="flex items-center gap-2.5 opacity-80" aria-label="Supported platforms">
+              <ProviderLogo providerId="groq" size={13} bare />
               <ProviderLogo providerId="gemini" size={13} bare />
               <ProviderLogo providerId="openai" size={13} bare />
               <ProviderLogo providerId="anthropic" size={13} bare />

@@ -27,12 +27,9 @@ import type { AiMode, PromptAttachment } from '../types';
 import {
   ALLOWED_IMAGE_TYPES,
   formatFileSize,
-  HERO_ROTATING_PROMPTS,
   PROMPT_CATEGORY_SUGGESTIONS,
-  stepTypewriter,
   validateAttachmentFile,
   type PromptCategorySuggestion,
-  type TypewriterState,
 } from '../utils/heroPrompts';
 import {
   applySlashCommand,
@@ -73,6 +70,7 @@ interface WindowWithSpeech extends Window {
 interface HeroPromptComposerProps {
   id?: string;
   initialMode?: AiMode;
+  onModeChange?: (mode: AiMode) => void;
   prompts?: string[];
   suggestions?: PromptCategorySuggestion[];
   focusedPlaceholder?: string;
@@ -135,7 +133,7 @@ function readFileAsAttachment(file: File): Promise<PromptAttachment> {
 export function HeroPromptComposer({
   id = 'hero-prompt-composer',
   initialMode = 'build',
-  prompts = HERO_ROTATING_PROMPTS,
+  onModeChange,
   suggestions = PROMPT_CATEGORY_SUGGESTIONS,
   focusedPlaceholder = 'Describe what you want to build...',
   theme = 'dark',
@@ -152,12 +150,6 @@ export function HeroPromptComposer({
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [isFocused, setIsFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [typedText, setTypedText] = useState('');
-  const [twState, setTwState] = useState<TypewriterState>({
-    promptIndex: 0,
-    charIndex: 0,
-    phase: 'typing',
-  });
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -182,27 +174,23 @@ export function HeroPromptComposer({
         (window as WindowWithSpeech).webkitSpeechRecognition
     );
 
-  const animationPaused = isFocused || prompt.length > 0 || listening;
   const adaptive = theme === 'adaptive';
 
-  // Typewriter animation — pauses immediately on focus, user text, or voice capture
-  useEffect(() => {
-    if (animationPaused) return;
-    const step = stepTypewriter(twState, prompts);
-    const timer = window.setTimeout(() => {
-      setTypedText(step.text);
-      setTwState(step.next);
-    }, step.delayMs);
-    return () => window.clearTimeout(timer);
-  }, [animationPaused, prompts, twState]);
-
-  // Auto-grow textarea cleanly from compact height up to 200px
+  // Auto-grow textarea smoothly with internal scroll past maxHeight (no layout collapse jump)
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const nextHeight = Math.min(200, Math.max(58, el.scrollHeight));
-    el.style.height = `${nextHeight}px`;
+    if (!prompt) {
+      el.style.height = '56px';
+      return;
+    }
+    const prevHeight = el.style.height;
+    el.style.height = '56px';
+    const nextHeight = Math.min(184, Math.max(56, el.scrollHeight));
+    const nextPx = `${nextHeight}px`;
+    if (prevHeight !== nextPx) {
+      el.style.height = nextPx;
+    }
   }, [prompt]);
 
   // Close menus on outside click / Escape
@@ -415,7 +403,6 @@ export function HeroPromptComposer({
   };
 
   const displayedError = error ?? externalError;
-  const showAnimatedPlaceholder = prompt.length === 0 && !isFocused && !listening;
 
   const surfaceClass = adaptive
     ? isFocused
@@ -441,7 +428,7 @@ export function HeroPromptComposer({
         <form
           data-composer-root
           onSubmit={handleFormSubmit}
-          className={`relative rounded-[26px] border backdrop-blur-xl transition-all duration-200 ${surfaceClass}`}
+          className={`relative rounded-[22px] border backdrop-blur-xl transition-colors duration-150 ${surfaceClass}`}
         >
         {/* Hidden real file inputs */}
         <input
@@ -523,27 +510,11 @@ export function HeroPromptComposer({
           </div>
         )}
 
-        {/* Compact Prompt Input + Animated Placeholder */}
-        <div className="relative px-5 pt-4 pb-1.5">
+        {/* Calm Static Prompt Input */}
+        <div className="px-4 pt-3.5 pb-1.5">
           <label htmlFor={id} className="sr-only">
             Describe the application you want to build
           </label>
-
-          {showAnimatedPlaceholder && (
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none select-none absolute inset-x-5 top-4 text-[15px] sm:text-base leading-relaxed flex items-center overflow-hidden ${
-                adaptive ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-500'
-              }`}
-            >
-              <span className="truncate">{typedText}</span>
-              <span
-                className={`aigo-cursor shrink-0 ${
-                  adaptive ? 'text-zinc-500 dark:text-zinc-300' : 'text-zinc-300'
-                }`}
-              />
-            </div>
-          )}
 
           <textarea
             ref={textareaRef}
@@ -562,12 +533,11 @@ export function HeroPromptComposer({
             rows={2}
             placeholder={
               listening
-                ? 'Listening… speak your app idea clearly.'
-                : isFocused
-                  ? focusedPlaceholder
-                  : ''
+                ? 'Listening... speak your app idea.'
+                : focusedPlaceholder
             }
-            className={`relative z-10 w-full min-h-[56px] max-h-[200px] bg-transparent text-[15px] sm:text-base leading-relaxed resize-none outline-none disabled:opacity-60 ${
+            style={{ height: '56px' }}
+            className={`w-full min-h-[56px] max-h-[184px] overflow-y-auto bg-transparent text-[15px] leading-relaxed resize-none outline-none disabled:opacity-60 ${
               adaptive
                 ? 'text-[#09090b] dark:text-[#fafafa] placeholder:text-zinc-400 dark:placeholder:text-zinc-500'
                 : 'text-[#fafafa] placeholder:text-zinc-500'
@@ -590,11 +560,11 @@ export function HeroPromptComposer({
           </div>
         )}
 
-        {/* Sleek Bottom Toolbar */}
-        <div className="px-3 pb-3 pt-1 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1 min-w-0">
+        {/* Organized Single-Row Bottom Toolbar */}
+        <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-1 flex flex-nowrap items-center justify-between gap-1.5">
+          <div className="flex flex-nowrap items-center gap-1 min-w-0">
             {/* + Attachment Popover */}
-            <div ref={attachMenuRef} className="relative">
+            <div ref={attachMenuRef} className="relative shrink-0">
               <button
                 type="button"
                 disabled={submitting}
@@ -604,10 +574,10 @@ export function HeroPromptComposer({
                   setAttachMenuOpen((v) => !v);
                   setModeMenuOpen(false);
                 }}
-                className={`h-9 w-9 rounded-full inline-flex items-center justify-center transition-colors disabled:opacity-40 ${iconBtnClass}`}
+                className={`h-8 w-8 sm:h-9 sm:w-9 rounded-full inline-flex items-center justify-center transition-colors disabled:opacity-40 ${iconBtnClass}`}
               >
                 <Plus
-                  className={`w-4.5 h-4.5 transition-transform duration-150 ${
+                  className={`w-4 h-4 transition-transform duration-150 ${
                     attachMenuOpen ? 'rotate-45' : ''
                   }`}
                 />
@@ -661,7 +631,7 @@ export function HeroPromptComposer({
             </div>
 
             {/* Clean Mode Selector Dropdown */}
-            <div ref={modeMenuRef} className="relative">
+            <div ref={modeMenuRef} className="relative shrink-0">
               <button
                 type="button"
                 disabled={submitting}
@@ -671,14 +641,14 @@ export function HeroPromptComposer({
                   setModeMenuOpen((v) => !v);
                   setAttachMenuOpen(false);
                 }}
-                className={`h-8 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-40 whitespace-nowrap ${
+                className={`h-8 px-2 rounded-lg text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-40 whitespace-nowrap ${
                   adaptive
                     ? 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.08]'
                     : 'text-zinc-200 hover:bg-white/[0.08]'
                 }`}
               >
                 <span className="capitalize">{mode}</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-60" />
+                <ChevronDown className="w-3 h-3 opacity-60" />
               </button>
 
               {modeMenuOpen && (
@@ -706,6 +676,7 @@ export function HeroPromptComposer({
                       role="menuitem"
                       onClick={() => {
                         setMode(opt.id);
+                        onModeChange?.(opt.id);
                         setModeMenuOpen(false);
                       }}
                       className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors flex items-start justify-between gap-2"
@@ -722,7 +693,7 @@ export function HeroPromptComposer({
             </div>
 
             {modelSelector && (
-              <div className="inline-flex items-center ml-0.5">{modelSelector}</div>
+              <div className="inline-flex items-center min-w-0 shrink-0">{modelSelector}</div>
             )}
 
             <button
@@ -730,7 +701,8 @@ export function HeroPromptComposer({
               disabled={submitting}
               onClick={() => setLibraryOpen(true)}
               aria-label="Open prompt library"
-              className={`h-8 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap ${iconBtnClass}`}
+              title="Prompt library"
+              className={`h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 ${iconBtnClass}`}
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Prompts</span>
@@ -742,15 +714,16 @@ export function HeroPromptComposer({
                 disabled={submitting}
                 onClick={clearPrompt}
                 aria-label="Clear prompt"
-                className={`h-8 px-2 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-40 ${iconBtnClass}`}
+                title="Clear prompt"
+                className={`hidden sm:inline-flex h-8 px-2 rounded-lg text-[11px] font-medium items-center gap-1 transition-colors disabled:opacity-40 shrink-0 ${iconBtnClass}`}
               >
                 <X className="w-3 h-3" />
-                <span className="hidden sm:inline">Clear</span>
+                <span>Clear</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-nowrap items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={submitting}
@@ -763,7 +736,7 @@ export function HeroPromptComposer({
                     : 'Voice input'
                   : 'Voice input not supported in this browser'
               }
-              className={`h-9 w-9 rounded-full inline-flex items-center justify-center transition-colors disabled:opacity-40 ${
+              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-full inline-flex items-center justify-center transition-colors disabled:opacity-40 shrink-0 ${
                 listening
                   ? 'bg-[#fafafa] text-[#09090b]'
                   : iconBtnClass
@@ -776,7 +749,7 @@ export function HeroPromptComposer({
               type="submit"
               disabled={submitting || !prompt.trim()}
               aria-label={mode === 'plan' ? 'Start planning prompt' : 'Send prompt to build'}
-              className={`h-9 w-9 rounded-full inline-flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed shrink-0 ${
+              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-full inline-flex items-center justify-center transition-opacity disabled:opacity-30 disabled:cursor-not-allowed shrink-0 ${
                 adaptive
                   ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] hover:opacity-90'
                   : 'bg-[#fafafa] text-[#09090b] hover:bg-zinc-200'

@@ -25,7 +25,7 @@ import { AppShell } from '../components/AppShell';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { RichSelect } from '../components/RichSelect';
-import projectsPhoto from '../assets/images/build_portals_mono_1798392392623.jpg';
+import projectsPhoto from '../assets/images/code_studio_monolith_1798626022677.jpg';
 import { useApp } from '../context/AppContext';
 import { listProjectMessages } from '../services/storage';
 import type { Project, ProjectMessage, ProjectType } from '../types';

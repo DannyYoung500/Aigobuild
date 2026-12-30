@@ -36,6 +36,12 @@ export interface AiCatalogModel {
   contextWindow: number;
   /** Default relative credit cost display hint (owner rules override for billing) */
   baseCreditHint: number;
+  /** Maximum completion tokens supported by the model endpoint */
+  maxCompletionTokens?: number;
+  /** Published inference throughput reference label */
+  speedLabel?: string;
+  /** Canonical model family logo key for UI display */
+  modelFamily?: string;
 }
 
 export const FREE_POOL_MODELS: readonly AiCatalogModel[] = [
@@ -45,13 +51,16 @@ export const FREE_POOL_MODELS: readonly AiCatalogModel[] = [
     selectionId: 'auto',
     label: 'Llama 3.3 70B',
     fullLabel: 'Meta Llama 3.3 70B (Groq)',
-    description: 'Strongest free model for coding, planning, and structured builds.',
+    description: 'Strongest Groq production model for coding, planning, and structured builds.',
     tier: 'free',
     category: 'free',
     isFree: true,
     tasks: ['build', 'plan', 'fix_error', 'chat'],
     taskPriority: { build: 100, plan: 100, fix_error: 98, chat: 88, title: 40 },
     contextWindow: 131072,
+    maxCompletionTokens: 32768,
+    speedLabel: '~280 tok/s',
+    modelFamily: 'llama',
     baseCreditHint: 0,
   },
   {
@@ -67,6 +76,9 @@ export const FREE_POOL_MODELS: readonly AiCatalogModel[] = [
     tasks: ['plan', 'build', 'fix_error', 'chat'],
     taskPriority: { plan: 96, build: 95, fix_error: 100, chat: 84, title: 35 },
     contextWindow: 131072,
+    maxCompletionTokens: 65536,
+    speedLabel: '~500 tok/s',
+    modelFamily: 'openai',
     baseCreditHint: 0,
   },
   {
@@ -75,13 +87,16 @@ export const FREE_POOL_MODELS: readonly AiCatalogModel[] = [
     selectionId: 'auto',
     label: 'GPT-OSS 20B',
     fullLabel: 'OpenAI GPT-OSS 20B (Groq)',
-    description: 'Fast open-weight model for rapid chat, edits, and lightweight builds.',
+    description: 'Ultra-fast MoE open-weight model for rapid chat, edits, and lightweight builds.',
     tier: 'free',
     category: 'free',
     isFree: true,
     tasks: ['chat', 'fix_error', 'plan', 'build'],
     taskPriority: { chat: 95, fix_error: 78, plan: 74, build: 70, title: 75 },
     contextWindow: 131072,
+    maxCompletionTokens: 65536,
+    speedLabel: '~1000 tok/s',
+    modelFamily: 'openai',
     baseCreditHint: 0,
   },
   {
@@ -97,6 +112,9 @@ export const FREE_POOL_MODELS: readonly AiCatalogModel[] = [
     tasks: ['chat', 'title'],
     taskPriority: { title: 100, chat: 90, plan: 45, fix_error: 45, build: 30 },
     contextWindow: 131072,
+    maxCompletionTokens: 8192,
+    speedLabel: '~560 tok/s',
+    modelFamily: 'llama',
     baseCreditHint: 0,
   },
 ] as const;
@@ -115,6 +133,7 @@ export const PAID_INDIVIDUAL_MODELS: readonly AiCatalogModel[] = [
     tasks: ['build', 'plan', 'chat', 'fix_error', 'title'],
     taskPriority: { build: 95, plan: 92, chat: 90, fix_error: 90, title: 80 },
     contextWindow: 1000000,
+    modelFamily: 'gemini',
     baseCreditHint: 1,
   },
   {
@@ -130,6 +149,7 @@ export const PAID_INDIVIDUAL_MODELS: readonly AiCatalogModel[] = [
     tasks: ['build', 'plan', 'chat', 'fix_error', 'title'],
     taskPriority: { build: 88, plan: 86, chat: 88, fix_error: 85, title: 75 },
     contextWindow: 128000,
+    modelFamily: 'openai',
     baseCreditHint: 1,
   },
   {
@@ -145,9 +165,68 @@ export const PAID_INDIVIDUAL_MODELS: readonly AiCatalogModel[] = [
     tasks: ['build', 'plan', 'chat', 'fix_error'],
     taskPriority: { build: 99, plan: 98, chat: 92, fix_error: 98 },
     contextWindow: 200000,
+    modelFamily: 'anthropic',
     baseCreditHint: 2,
   },
 ] as const;
+
+export const ENGINEERING_STANDARDS = {
+  updatedYear: 2026,
+  coreWebVitals: [
+    {
+      metric: 'LCP',
+      name: 'Largest Contentful Paint',
+      good: '≤ 2.5s',
+      needsWork: '2.5s – 4.0s',
+      poor: '> 4.0s',
+      tip: 'Use WebP/AVIF, preload the hero image, and avoid render-blocking scripts.',
+    },
+    {
+      metric: 'INP',
+      name: 'Interaction to Next Paint',
+      good: '≤ 200ms',
+      needsWork: '200ms – 500ms',
+      poor: '> 500ms',
+      tip: 'Split heavy JS tasks, defer non-critical scripts, and keep event handlers snappy.',
+    },
+    {
+      metric: 'CLS',
+      name: 'Cumulative Layout Shift',
+      good: '≤ 0.1',
+      needsWork: '0.1 – 0.25',
+      poor: '> 0.25',
+      tip: 'Reserve explicit width/height or aspect-ratio on every image, embed, and card slot.',
+    },
+  ],
+  owaspTop10: [
+    { code: 'A01', title: 'Broken Access Control', check: 'Enforce server-side role & ownership checks on every route.' },
+    { code: 'A02', title: 'Cryptographic Failures', check: 'HTTPS everywhere, secrets in env vars, encrypted storage.' },
+    { code: 'A03', title: 'Injection (SQLi / XSS)', check: 'Parameterized queries, escaped output, strict CSP.' },
+    { code: 'A04', title: 'Insecure Design', check: 'Rate limits, threat modeling, and safe defaults.' },
+    { code: 'A05', title: 'Security Misconfiguration', check: 'Disable debug stacks, harden security response headers.' },
+    { code: 'A06', title: 'Vulnerable Components', check: 'Keep dependencies audited and pinned.' },
+    { code: 'A07', title: 'Auth & Session Failures', check: 'HttpOnly SameSite cookies, MFA for admins, strong passwords.' },
+    { code: 'A08', title: 'Data Integrity Failures', check: 'Verify third-party scripts (SRI) and validate deserialization.' },
+    { code: 'A09', title: 'Logging & Monitoring', check: 'Audit auth failures, permission errors, and anomalies.' },
+    { code: 'A10', title: 'SSRF Protection', check: 'Allowlist outbound hosts and block internal metadata IPs.' },
+  ],
+  openApi31: [
+    { rule: 'JSON Schema 2020-12', detail: 'Use type: ["string", "null"] instead of legacy nullable: true.' },
+    { rule: 'Resource-Oriented URIs', detail: 'Use plural nouns like /v1/tasks — never verbs like /getTasks.' },
+    { rule: 'RFC 9457 Problem Details', detail: 'Return { type, title, status, detail, instance } on 4xx/5xx.' },
+    { rule: 'Idempotency-Key Header', detail: 'Protect POST/PATCH mutations against mobile retry duplicates.' },
+  ],
+  pwaChecklist: [
+    { platform: 'Android', logo: 'android', detail: 'HTTPS + manifest.json (192 & 512 maskable PNG icons) + Service Worker fetch handler triggers install prompt.' },
+    { platform: 'iOS', logo: 'apple', detail: 'Add apple-mobile-web-app-capable & black-translucent status bar meta tags for Safari Home Screen standalone mode.' },
+  ],
+  sources: [
+    { label: 'Groq Models Docs', url: 'https://console.groq.com/docs/models' },
+    { label: 'web.dev Core Web Vitals', url: 'https://web.dev/articles/vitals' },
+    { label: 'OWASP Top 10', url: 'https://owasp.org/Top10/' },
+    { label: 'OpenAPI 3.1 Spec', url: 'https://spec.openapis.org/oas/v3.1.0.html' },
+  ],
+} as const;
 
 export const PAID_ONLY_MODEL_IDS = new Set(PAID_INDIVIDUAL_MODELS.map((m) => m.id));
 export const FREE_MODEL_IDS = new Set(FREE_POOL_MODELS.map((m) => m.id));

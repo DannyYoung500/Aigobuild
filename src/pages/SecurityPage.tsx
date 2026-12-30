@@ -15,6 +15,7 @@ import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import { scanProjectSecurity, type SecurityScanReport } from '../utils/securityScanner';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
+import { OwaspReferencePanel } from '../components/StandardsCard';
 import securityPhoto from '../assets/images/docs_security_vault_1798542810929.jpg';
 
 interface EnvCheckResponse {
@@ -116,7 +117,7 @@ export function SecurityPage() {
         description="Inspect project files for exposed credentials, XSS vectors, missing database policies, and server environment health before shipping."
         imageSrc={securityPhoto}
         imageAlt="Matte-black machined titanium vault block representing application security"
-        logos={['supabase', 'firebase', 'sentry', 'cloudflare', 'auth']}
+        logos={['owasp', 'supabase', 'firebase', 'sentry', 'cloudflare', 'auth']}
       />
       <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="flex-1 sm:max-w-xs min-w-0">
@@ -263,6 +264,9 @@ export function SecurityPage() {
           <p className="text-xs text-zinc-500">Checking server environment...</p>
         )}
       </section>
+      <div className="mt-6">
+        <OwaspReferencePanel />
+      </div>
     </AppShell>
   );
 }

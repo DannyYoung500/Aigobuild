@@ -667,7 +667,7 @@ export function getUserModelAccessSummary(userId: string | null) {
         if (isFreeModel || modelId === 'auto') return { allowed: true as const };
         return {
           allowed: false as const,
-          reason: 'Sign in and choose a paid plan to unlock individual premium models. Auto (Free) is available now.',
+          reason: 'Sign in and choose a paid plan to unlock individual premium models. Auto (Groq) is available now.',
         };
       },
     };

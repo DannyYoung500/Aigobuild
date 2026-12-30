@@ -14,7 +14,8 @@ import { saveProjectSnapshot } from '../utils/snapshots';
 import { downloadProjectZip } from '../utils/zipExporter';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
-import mobilePhoto from '../assets/images/build_productivity_mono_1798392393637.jpg';
+import { PwaPlatformReferencePanel } from '../components/StandardsCard';
+import mobilePhoto from '../assets/images/mobile_frame_monolith_1798626021493.jpg';
 
 export function MobileBuilderPage() {
   const { user, projects, patchProjectLocal, navigate } = useApp();
@@ -107,7 +108,7 @@ export function MobileBuilderPage() {
           description="Audit viewport ergonomics, preview in Android and iOS device frames, and generate PWA manifest, service worker, and Capacitor-ready assets."
           imageSrc={mobilePhoto}
           imageAlt="Minimal monochrome mobile studio workstation"
-          logos={['react', 'typescript', 'tailwind', 'vite']}
+          logos={['apple', 'android', 'react', 'typescript', 'tailwind', 'vite']}
         />
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-6">
@@ -270,6 +271,9 @@ export function MobileBuilderPage() {
             />
           </div>
         </div>
+      </div>
+      <div className="mt-6">
+        <PwaPlatformReferencePanel />
       </div>
     </AppShell>
   );

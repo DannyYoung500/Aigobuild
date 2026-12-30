@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Eye, LayoutGrid, Search, Settings2, X } from 'lucide-react';
+import { ArrowRight, Eye, Search, Settings2, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
 import { PageMediaBanner, StudioCardCover } from '../components/PageMediaBanner';
@@ -10,47 +10,13 @@ import { TemplateVisual } from '../components/TemplateVisual';
 import { useApp } from '../context/AppContext';
 import { listPublishedTemplates } from '../services/templatesService';
 import type { TemplateCategory, TemplateItem } from '../types';
+import {
+  APP_BLUEPRINTS,
+  BLUEPRINT_CATEGORIES,
+  type BlueprintCategory,
+} from '../utils/appBlueprints';
 import { filterTemplates, TEMPLATE_CATEGORIES } from '../utils/templates';
 import heroStudioImg from '../assets/images/hero_studio_monochrome_1798229343318.jpg';
-import websitesMonoImg from '../assets/images/build_websites_mono_1798392391236.jpg';
-import saasMonoImg from '../assets/images/template_saas_mono_1798229344716.jpg';
-import analyticsMonoImg from '../assets/images/template_analytics_mono_1798229342857.jpg';
-import commerceMonoImg from '../assets/images/template_commerce_mono_1798229343221.jpg';
-
-const STARTER_IDEAS = [
-  {
-    title: 'Websites & Marketing',
-    detail: 'High-contrast landing pages, product showcases, and editorial portfolios.',
-    imageSrc: websitesMonoImg,
-    imageAlt: 'Minimalist website showcase aesthetic',
-    logos: ['react', 'tailwind'] as const,
-    prompt: 'Create a modern high-contrast business website with hero, features, pricing, and contact section.',
-  },
-  {
-    title: 'SaaS Platforms',
-    detail: 'Multi-page apps with workspaces, authentication, settings, and billing.',
-    imageSrc: saasMonoImg,
-    imageAlt: 'SaaS workspace interface photography',
-    logos: ['supabase', 'stripe'] as const,
-    prompt: 'Build a SaaS application with sidebar navigation, settings, team management, and subscription tiers.',
-  },
-  {
-    title: 'Analytics Dashboards',
-    detail: 'Interactive charts, sortable tables, KPI rows, and date-range filters.',
-    imageSrc: analyticsMonoImg,
-    imageAlt: 'Minimalist analytics dashboard artwork',
-    logos: ['typescript', 'vite'] as const,
-    prompt: 'Design an analytics dashboard with interactive charts, KPI metrics, filters, and data tables.',
-  },
-  {
-    title: 'Commerce & Storefronts',
-    detail: 'Catalog filtering, product variants, slide-out bags, and checkout flows.',
-    imageSrc: commerceMonoImg,
-    imageAlt: 'Minimalist monochrome commerce storefront photography',
-    logos: ['stripe', 'paystack'] as const,
-    prompt: 'Build a responsive e-commerce storefront with product catalog, variant picker, and cart drawer.',
-  },
-] as const;
 
 export function TemplatesPage() {
   const { navigate, isPlatformOwner, createFromTemplate } = useApp();
@@ -59,6 +25,7 @@ export function TemplatesPage() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<TemplateCategory>('All');
+  const [blueprintCategory, setBlueprintCategory] = useState<BlueprintCategory>('All');
   const [previewTemplate, setPreviewTemplate] = useState<TemplateItem | null>(null);
   const [forkingId, setForkingId] = useState<string | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -84,6 +51,14 @@ export function TemplatesPage() {
   const filtered = useMemo(
     () => filterTemplates(templates, query, category),
     [templates, query, category]
+  );
+
+  const visibleBlueprints = useMemo(
+    () =>
+      blueprintCategory === 'All'
+        ? APP_BLUEPRINTS
+        : APP_BLUEPRINTS.filter((bp) => bp.category === blueprintCategory),
+    [blueprintCategory]
   );
 
   const handleUse = async (tpl: TemplateItem) => {
@@ -120,10 +95,10 @@ export function TemplatesPage() {
         <PageMediaBanner
           imageSrc={heroStudioImg}
           imageAlt="AigoBuild monochrome template studio showcase"
-          eyebrow="Published Foundations"
+          eyebrow="App Blueprints & Foundations"
           title="Template Gallery"
-          description="Real starter templates intentionally published inside AigoBuild. Preview live or copy any foundation into your own private workspace."
-          logos={['react', 'typescript', 'tailwind', 'vite', 'nextjs', 'supabase']}
+          description="Launch structured app blueprints directly in AI Workspace or clone owner-published foundations into your private studio."
+          logos={['auto', 'groq', 'gemini', 'openai', 'react', 'typescript', 'supabase', 'stripe', 'paystack']}
         />
 
         {templates.length > 0 && (
@@ -186,18 +161,17 @@ export function TemplatesPage() {
             </button>
           </div>
         ) : templates.length === 0 ? (
-          <div className="space-y-8">
-            <div className="border border-dashed border-zinc-300 dark:border-zinc-800 bg-white/50 dark:bg-[#111113]/50 rounded-2xl px-6 py-10 text-center space-y-3">
-              <div className="w-10 h-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] mx-auto flex items-center justify-center">
-                <LayoutGrid className="w-4 h-4 text-zinc-500" />
-              </div>
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div className="space-y-1">
-                <p className="font-display text-base font-semibold">No templates published yet</p>
-                <p className="text-xs text-zinc-500 max-w-md mx-auto leading-relaxed">
-                  Only owner-published templates appear here. You can still start right away in Workspace using one of the prompt blueprints below.
+                <h2 className="font-display text-lg font-semibold tracking-tight">
+                  Start with an app blueprint
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Real prompt launchpads that open directly inside AI Workspace.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => navigate('/workspace')}
@@ -210,51 +184,75 @@ export function TemplatesPage() {
                   <button
                     type="button"
                     onClick={() => setManagerOpen(true)}
-                    className="h-9 px-4 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap"
+                    className="h-9 px-3.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors whitespace-nowrap"
                   >
                     <Settings2 className="w-3.5 h-3.5" />
-                    Create &amp; publish template
+                    Publish template
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-base font-semibold">Start with a prompt blueprint</h3>
-                <span className="text-xs text-zinc-500">Opens directly in AI Workspace</span>
-              </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {STARTER_IDEAS.map((idea) => (
-                  <article
-                    key={idea.title}
-                    className="group rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden flex flex-col hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
-                  >
-                    <StudioCardCover
-                      imageSrc={idea.imageSrc}
-                      imageAlt={idea.imageAlt}
-                      logos={idea.logos}
-                    />
-                    <div className="p-4 flex flex-col flex-1 gap-2">
-                      <h4 className="font-display text-sm font-semibold">{idea.title}</h4>
-                      <p className="text-xs text-zinc-500 leading-relaxed flex-1">{idea.detail}</p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate('/workspace', {
-                            pendingPrompt: idea.prompt,
-                            pendingMode: 'build',
-                          })
-                        }
-                        className="self-start pt-1 text-xs font-medium text-[#09090b] dark:text-[#fafafa] inline-flex items-center gap-1 hover:underline underline-offset-4"
-                      >
-                        Build this
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
+            <div
+              role="tablist"
+              aria-label="Blueprint categories"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {BLUEPRINT_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={blueprintCategory === cat}
+                  onClick={() => setBlueprintCategory(cat)}
+                  className={`h-8 px-3.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    blueprintCategory === cat
+                      ? 'bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b]'
+                      : 'border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {visibleBlueprints.map((bp) => (
+                <article
+                  key={bp.id}
+                  className="group aigo-surface-hover rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden flex flex-col hover:border-zinc-400 dark:hover:border-zinc-500 transition-colors"
+                >
+                  <StudioCardCover
+                    imageSrc={bp.imageSrc}
+                    imageAlt={bp.imageAlt}
+                    logos={bp.logos}
+                  />
+                  <div className="p-5 flex flex-col flex-1 gap-2">
+                    <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                      <span>{bp.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{bp.stackLabel}</span>
                     </div>
-                  </article>
-                ))}
-              </div>
+                    <h3 className="font-display text-base font-semibold tracking-tight">{bp.title}</h3>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed flex-1">
+                      {bp.description}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/workspace', {
+                          pendingPrompt: bp.prompt,
+                          pendingMode: 'build',
+                        })
+                      }
+                      className="self-start mt-2 h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap"
+                    >
+                      Build this
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </article>
+              ))}
             </div>
           </div>
         ) : filtered.length === 0 ? (

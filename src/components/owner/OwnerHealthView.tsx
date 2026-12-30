@@ -194,7 +194,7 @@ export function OwnerHealthView({
               <div className="flex items-center gap-2 min-w-0">
                 <Activity className="w-4 h-4 text-zinc-500 shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold">AI Router &amp; Free Auto Diagnostics</h3>
+                  <h3 className="text-sm font-semibold">AI Router &amp; Auto (Groq) Diagnostics</h3>
                   <p className="text-[11px] text-zinc-500">
                     Zero-cost metadata check against Groq models API. Never spends tokens, credits, or exposes secrets.
                   </p>
@@ -286,7 +286,7 @@ export function OwnerHealthView({
               {aiDiag && (
                 <div className="space-y-3">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                    Free Auto Pool (Groq · Zero Paid Fallback)
+                    Auto Pool (Groq · Zero Paid Fallback)
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {aiDiag.freePoolModels.map((m) => {

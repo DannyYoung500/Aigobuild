@@ -14,6 +14,7 @@ import {
 import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { PreviewPane } from '../components/PreviewPane';
+import { ProviderLogo } from '../components/ProviderLogo';
 import { useApp } from '../context/AppContext';
 import {
   deleteProjectFile,
@@ -144,7 +145,7 @@ export function EditorPage() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
+    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
       <header className="h-14 px-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -295,7 +296,26 @@ export function EditorPage() {
                         onClick={() => openFile(f.id)}
                         className="min-w-0 flex-1 inline-flex items-center gap-2 font-mono truncate text-left"
                       >
-                        <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                        {(() => {
+                          const p = f.path.toLowerCase();
+                          const logoId =
+                            p.endsWith('.tsx') || p.endsWith('.jsx')
+                              ? 'react'
+                              : p.endsWith('.ts')
+                              ? 'typescript'
+                              : p.endsWith('.css')
+                              ? 'tailwind'
+                              : p.endsWith('.sql')
+                              ? 'postgresql'
+                              : p.endsWith('.mjs') || p.endsWith('.cjs') || p.endsWith('.js')
+                              ? 'nodejs'
+                              : null;
+                          return logoId ? (
+                            <ProviderLogo providerId={logoId} size={13} bare />
+                          ) : (
+                            <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                          );
+                        })()}
                         <span className="truncate">{f.path}</span>
                       </button>
                       <button

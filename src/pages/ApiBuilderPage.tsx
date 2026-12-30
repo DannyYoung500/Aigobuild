@@ -13,6 +13,7 @@ import {
   type HttpMethod,
 } from '../utils/apiBuilder';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { OpenApiReferencePanel } from '../components/StandardsCard';
 import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
 import apiPhoto from '../assets/images/docs_database_schema_1798542810952.jpg';
 
@@ -213,7 +214,7 @@ export function ApiBuilderPage() {
           description="Define endpoints once and generate OpenAPI 3.1 specifications, Express TypeScript routers, and typed fetch clients saved right into your project."
           imageSrc={apiPhoto}
           imageAlt="Stacked smoked glass layers with machined silver spacers representing structured API schemas"
-          logos={['nodejs', 'typescript', 'supabase', 'postgresql', 'cloudflare']}
+          logos={['openapi', 'nodejs', 'typescript', 'supabase', 'postgresql', 'cloudflare']}
         />
         <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
@@ -466,6 +467,7 @@ export function ApiBuilderPage() {
             </pre>
           </div>
         </div>
+        <OpenApiReferencePanel />
       </div>
     </AppShell>
   );

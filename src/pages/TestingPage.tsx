@@ -230,7 +230,7 @@ export function TestingPage() {
           description="Verify build integrity, mobile responsiveness, links, forms, accessibility, and sandboxed runtime behavior with snapshot-safe auto-fixes."
           imageSrc={testingPhoto}
           imageAlt="Anodized aluminum precision gauge and glass prism representing automated testing"
-          logos={['typescript', 'react', 'vite', 'sentry']}
+          logos={['playwright', 'typescript', 'react', 'vite', 'sentry']}
         />
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="flex-1 sm:max-w-xs min-w-0">

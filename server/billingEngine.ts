@@ -1596,8 +1596,8 @@ export function isModelAllowedForPlan(input: {
   policy: CreditPolicyRulesRecord;
 }): { allowed: boolean; tier: ModelTier; reason?: string } {
   const flags = getPlanEntitlementFlags(input.plan);
-  if (!input.plan) {
-    return { allowed: true, tier: 'free' };
+  if (!input.plan || input.requestedModel === 'auto') {
+    return { allowed: true, tier: flags.modelTier };
   }
 
   const tier = flags.modelTier;
@@ -2297,7 +2297,7 @@ export function buildSpecDraftPlans(
       id: makeId('plan'),
       slug: 'free',
       name: 'Free',
-      description: 'Baseline free allowance: 20 credits/month, no daily cap, no rollover. Free models only.',
+      description: 'Baseline free allowance: 20 credits/month, no daily cap, no rollover. Auto (Groq) uses credits with no paid fallback.',
       sortOrder: 0,
       isFree: true,
       isCustomPricing: false,

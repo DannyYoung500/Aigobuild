@@ -16,7 +16,9 @@ export function resolveProviderLogoId(input: string | null | undefined): string 
   if (s.includes('amex') || s.includes('american express')) return 'amex';
   if (s.includes('verve')) return 'verve';
   if (s === 'auto' || s.startsWith('auto ')) return 'auto';
-  if (s.includes('groq') || s.includes('llama') || s.includes('gpt-oss') || s.includes('qwen') || s.includes('mixtral')) return 'groq';
+  if (s === 'llama' || s.includes('meta-llama') || s.includes('llama-')) return 'llama';
+  if (s.includes('deepseek')) return 'deepseek';
+  if (s.includes('groq') || s.includes('gpt-oss') || s.includes('qwen') || s.includes('mixtral')) return 'groq';
   if (s.includes('gemini') || s.includes('google-ai')) return 'gemini';
   if (s.includes('openai') || s.startsWith('gpt-') || s.startsWith('o1') || s.startsWith('o3')) return 'openai';
   if (s.includes('anthropic') || s.includes('claude')) return 'anthropic';
@@ -50,6 +52,12 @@ export function resolveProviderLogoId(input: string | null | undefined): string 
   if (s.includes('aws') || s.includes('amazon')) return 'aws';
   if (s.includes('posthog') || s.includes('analytics')) return 'analytics';
   if (s.includes('clerk') || s.includes('auth')) return 'auth';
+  if (s.includes('openapi') || s.includes('swagger')) return 'openapi';
+  if (s.includes('owasp')) return 'owasp';
+  if (s.includes('lighthouse') || s.includes('webvitals') || s.includes('vitals')) return 'lighthouse';
+  if (s.includes('apple') || s === 'ios' || s.includes('safari')) return 'apple';
+  if (s.includes('android')) return 'android';
+  if (s.includes('playwright')) return 'playwright';
   if (s.includes('next')) return 'nextjs';
   if (s.includes('react')) return 'react';
   if (s.includes('typescript') || s === 'ts') return 'typescript';
@@ -62,7 +70,7 @@ export function resolveProviderLogoId(input: string | null | undefined): string 
 export function displayBrandLabel(input: string): string {
   const key = resolveProviderLogoId(input);
   switch (key) {
-    case 'auto': return 'Auto (Free)';
+    case 'auto': return 'Auto (Groq)';
     case 'groq': return 'Groq';
     case 'gemini': return 'Google Gemini';
     case 'openai': return 'OpenAI';
@@ -108,6 +116,14 @@ export function displayBrandLabel(input: string): string {
     case 'tailwind': return 'Tailwind CSS';
     case 'vite': return 'Vite';
     case 'nodejs': return 'Node.js';
+    case 'openapi': return 'OpenAPI 3.1';
+    case 'owasp': return 'OWASP';
+    case 'lighthouse': return 'Core Web Vitals';
+    case 'apple': return 'iOS / Apple';
+    case 'android': return 'Android';
+    case 'playwright': return 'Playwright';
+    case 'llama': return 'Meta Llama';
+    case 'deepseek': return 'DeepSeek';
     case 'auth': return 'Auth';
     default: return input;
   }
@@ -517,6 +533,66 @@ export function ProviderLogo({
         return (
           <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="#6C47FF" aria-hidden="true">
             <path d="M12 2a10 10 0 1 0 7.07 17.07l-2.83-2.83A6 6 0 1 1 16.24 7.76l2.83-2.83A9.97 9.97 0 0 0 12 2Zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+          </svg>
+        );
+      case 'openapi':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="#85EA2D" />
+            <path d="M8.5 8.5c-1.2 0-1.6.7-1.6 1.7 0 .9-.3 1.4-1.1 1.6v.4c.8.2 1.1.7 1.1 1.6 0 1 .4 1.7 1.6 1.7h.7v-1.2h-.4c-.5 0-.6-.3-.6-.9 0-.8-.3-1.2-.8-1.4.5-.2.8-.6.8-1.4 0-.6.1-.9.6-.9h.4V8.5h-.7Zm7 0h-.7v1.2h.4c.5 0 .6.3.6.9 0 .8.3 1.2.8 1.4-.5.2-.8.6-.8 1.4 0 .6-.1.9-.6.9h-.4v1.2h.7c1.2 0 1.6-.7 1.6-1.7 0-.9.3-1.4 1.1-1.6v-.4c-.8-.2-1.1-.7-1.1-1.6 0-1-.4-1.7-1.6-1.7Zm-4.8 2.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm2.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z" fill="#173647" />
+          </svg>
+        );
+      case 'owasp':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 4 5.5v6c0 5 3.4 9.5 8 10.8 4.6-1.3 8-5.8 8-10.8v-6L12 2Z" fill="#0093E9" />
+            <path d="M12 5.2 6.8 7.5v4c0 3.5 2.2 6.7 5.2 7.7 3-1 5.2-4.2 5.2-7.7v-4L12 5.2Zm0 3.1a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z" fill="#ffffff" />
+          </svg>
+        );
+      case 'lighthouse':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 8.2 5.5V9h7.6V5.5L12 2Z" fill="#F44B21" />
+            <path d="M8.5 9.5 7 21h10l-1.5-11.5h-7Z" fill="#E34F26" />
+            <path d="M12 9.5v11.5h5l-1.5-11.5H12Z" fill="#F97316" />
+            <path d="M8 13.5 16 12v2.4L7.7 16l.3-2.5Z" fill="#ffffff" />
+            <path d="M10.2 5.8h3.6v2.2h-3.6z" fill="#FEF08A" />
+          </svg>
+        );
+      case 'apple':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" className="text-[#18181b] dark:text-[#fafafa]" fill="currentColor" aria-hidden="true">
+            <path d="M16.36 12.69c-.02-2.1 1.72-3.12 1.8-3.17-.98-1.44-2.51-1.63-3.05-1.65-1.3-.13-2.54.77-3.2.77-.66 0-1.68-.75-2.76-.73-1.42.02-2.73.83-3.46 2.1-1.48 2.57-.38 6.37 1.06 8.46.7 1.02 1.54 2.16 2.64 2.12 1.06-.04 1.46-.68 2.74-.68 1.28 0 1.64.68 2.76.66 1.14-.02 1.86-1.04 2.56-2.06.8-1.18 1.13-2.32 1.15-2.38-.03-.01-2.22-.85-2.24-3.37ZM14.27 6.49c.59-.71.98-1.7.87-2.69-.84.03-1.87.56-2.47 1.27-.54.63-1.02 1.64-.89 2.6.94.07 1.9-.48 2.49-1.18Z" />
+          </svg>
+        );
+      case 'android':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" fill="#3DDC84" aria-hidden="true">
+            <path d="M16.53 8.05 17.8 5.86a.4.4 0 1 0-.7-.4l-1.3 2.24a7.7 7.7 0 0 0-7.6 0L6.9 5.46a.4.4 0 1 0-.7.4l1.27 2.19A6.95 6.95 0 0 0 4 14h16a6.95 6.95 0 0 0-3.47-5.95ZM9 12a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm6 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z" />
+            <rect x="4" y="15.2" width="16" height="3.2" rx="1.6" fill="#3DDC84" opacity="0.3" />
+          </svg>
+        );
+      case 'playwright':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6.5c3.5-.8 6.5-.8 10 0v5.3c0 3.7-2.3 6.4-5 7.2-2.7-.8-5-3.5-5-7.2V6.5Z" fill="#2EAD33" />
+            <path d="M11 8.5c3.5-.8 6.5-.8 10 0v5.3c0 3.7-2.3 6.4-5 7.2-2.7-.8-5-3.5-5-7.2V8.5Z" fill="#E2574C" />
+            <path d="M13.3 13.5c.7 0 1.2.4 1.2.9m3.8-.9c.7 0 1.2.4 1.2.9M14.2 16.5c1.1.9 2.7.9 3.8 0" stroke="#fff" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+          </svg>
+        );
+      case 'llama':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6.6 17.5c-2.5 0-4.1-2-4.1-5.1 0-3.5 1.8-6.4 4.2-6.4 1.9 0 3.1 1.5 4.4 3.7l.9 1.6.9-1.6c1.3-2.2 2.5-3.7 4.4-3.7 2.4 0 4.2 2.9 4.2 6.4 0 3.1-1.6 5.1-4.1 5.1-1.8 0-3-1.3-4.3-3.5l-1.1-1.8-1.1 1.8c-1.3 2.2-2.5 3.5-4.3 3.5Zm0-2.1c.8 0 1.4-.6 2.4-2.2l1.6-2.7-.4-.7c-.9-1.4-1.6-1.9-2.4-1.9-1.2 0-2.2 1.7-2.2 4.1 0 2.1.7 3.4 1 3.4Zm10.8 0c.3 0 1-1.3 1-3.4 0-2.4-1-4.1-2.2-4.1-.8 0-1.5.5-2.4 1.9l-.4.7 1.6 2.7c1 1.6 1.6 2.2 2.4 2.2Z" fill="#0668E1" />
+          </svg>
+        );
+      case 'deepseek':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3C7 3 3 6.8 3 11.4c0 3.3 2.1 6.2 5.2 7.5l-.4 2.3 3-1.4c.4 0 .8.1 1.2.1 5 0 9-3.8 9-8.5S17 3 12 3Z" fill="#4D6BFE" />
+            <circle cx="9.2" cy="11" r="1.2" fill="#fff" />
+            <circle cx="14.8" cy="11" r="1.2" fill="#fff" />
+            <path d="M9.5 14.3c1.4 1 3.6 1 5 0" stroke="#fff" strokeWidth="1.2" strokeLinecap="round" fill="none" />
           </svg>
         );
       default:

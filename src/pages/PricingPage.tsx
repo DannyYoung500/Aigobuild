@@ -18,6 +18,7 @@ import { AppShell } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { BrandChip, displayBrandLabel, ProviderLogo } from '../components/ProviderLogo';
+import { GroqProductionModelsPanel } from '../components/StandardsCard';
 import pricingPhoto from '../assets/images/landing_hero_monolith_1798392391317.jpg';
 import { SiteFooter } from '../components/SiteFooter';
 import { useApp } from '../context/AppContext';
@@ -195,7 +196,7 @@ export function PricingPage() {
             description="Every plan allowance, tax calculation, and credit rule is synced directly from the Owner Console across Stripe and Paystack."
             imageSrc={pricingPhoto}
             imageAlt="Monochrome architectural studio monolith artwork"
-            logos={['stripe', 'paystack', 'visa', 'mastercard', 'gemini', 'openai', 'anthropic']}
+            logos={['stripe', 'paystack', 'visa', 'mastercard', 'auto', 'groq', 'gemini', 'openai', 'anthropic']}
           />
           {/* Header */}
           <div className="max-w-3xl mx-auto text-center space-y-5">
@@ -251,6 +252,7 @@ export function PricingPage() {
                 <BrandChip brand="visa" label="Visa" size={13} />
                 <BrandChip brand="mastercard" label="Mastercard" size={13} />
                 <BrandChip brand="verve" label="Verve" size={13} />
+                <BrandChip brand="groq" label="Groq" size={14} />
                 <BrandChip brand="gemini" label="Gemini" size={14} />
                 <BrandChip brand="openai" label="OpenAI" size={14} />
                 <BrandChip brand="anthropic" label="Claude" size={14} />
@@ -736,6 +738,8 @@ export function PricingPage() {
               })}
             </div>
           </section>
+
+          <GroqProductionModelsPanel />
         </div>
       </div>
     </AppShell>

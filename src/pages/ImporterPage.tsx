@@ -18,7 +18,7 @@ import {
 } from '../utils/projectImporter';
 import { detectLanguage, encodeFileId } from '../utils/fileParser';
 import { PageMediaBanner } from '../components/PageMediaBanner';
-import importPhoto from '../assets/images/build_webapps_mono_1798392393060.jpg';
+import importPhoto from '../assets/images/import_bridge_monolith_1798626021525.jpg';
 
 type ImportTab = 'zip' | 'url' | 'html';
 

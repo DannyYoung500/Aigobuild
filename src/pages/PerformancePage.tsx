@@ -10,6 +10,7 @@ import {
 } from '../utils/performanceMonitor';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProjectBrandIcon, RichSelect } from '../components/RichSelect';
+import { WebVitalsReferencePanel } from '../components/StandardsCard';
 import perfPhoto from '../assets/images/template_analytics_mono_1798229342857.jpg';
 
 function formatBytes(bytes: number): string {
@@ -99,7 +100,7 @@ export function PerformancePage() {
           description="Break down HTML, CSS, and JS footprints, flag render-blocking scripts, check lazy-loaded images, and inspect DOM complexity per project."
           imageSrc={perfPhoto}
           imageAlt="Monochrome architectural analytics grid artwork"
-          logos={['vite', 'nextjs', 'vercel', 'cloudflare', 'analytics']}
+          logos={['lighthouse', 'vite', 'nextjs', 'vercel', 'cloudflare', 'analytics']}
         />
         <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5 flex-1 max-w-md">
@@ -230,6 +231,7 @@ export function PerformancePage() {
             )}
           </div>
         )}
+        <WebVitalsReferencePanel />
       </div>
     </AppShell>
   );

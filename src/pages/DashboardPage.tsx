@@ -19,10 +19,12 @@ import { AppShell } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { HeroPromptComposer } from '../components/HeroPromptComposer';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
+import { StudioCardCover } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
 import { ProviderModelSelector } from '../components/RichSelect';
 import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
+import { APP_BLUEPRINTS } from '../utils/appBlueprints';
 import { useApp } from '../context/AppContext';
 import { fetchAiProviders, type AiProviderStatus } from '../services/aiClient';
 import { apiRequest } from '../services/apiClient';
@@ -36,7 +38,7 @@ import type {
   RoutePath,
   TemplateItem,
 } from '../types';
-import { DASHBOARD_ROTATING_PROMPTS, deriveProjectName } from '../utils/heroPrompts';
+import { deriveProjectName } from '../utils/heroPrompts';
 import { formatRelativeDate, isValidProjectIconUrl } from '../utils/projectIdentity';
 
 interface EcosystemItem {
@@ -221,6 +223,10 @@ export function DashboardPage() {
       // ignore storage failures
     }
   };
+  const [composerMode, setComposerMode] = useState<AiMode>(preferences.defaultMode);
+  useEffect(() => {
+    setComposerMode(preferences.defaultMode);
+  }, [preferences.defaultMode]);
   const [appQuery, setAppQuery] = useState('');
 
   // Live server-backed AI providers, credits, status announcements, and workspace connections
@@ -574,11 +580,11 @@ export function DashboardPage() {
               theme="adaptive"
               showScreenshotControl
               initialMode={preferences.defaultMode}
-              prompts={DASHBOARD_ROTATING_PROMPTS}
+              onModeChange={setComposerMode}
               focusedPlaceholder={
                 selectedTargetProject
-                  ? `Describe what to change or add in ${selectedTargetProject.name}...`
-                  : 'Describe the website, app, or dashboard you want to build...'
+                  ? `Describe changes for ${selectedTargetProject.name}...`
+                  : 'Describe the app you want to build...'
               }
               submitting={submitting}
               externalError={submitError}
@@ -605,6 +611,7 @@ export function DashboardPage() {
                   value={selectedProvider}
                   onChange={handleSelectProvider}
                   providers={aiProviders}
+                  mode={composerMode}
                   size="xs"
                   direction="up"
                   align="left"
@@ -1011,26 +1018,72 @@ export function DashboardPage() {
                   </button>
                 </div>
               ) : galleryTemplates.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 px-6 py-12 text-center space-y-3">
-                  <div className="w-10 h-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] mx-auto flex items-center justify-center">
-                    <BrandMark size={18} />
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold">App Blueprints</p>
+                      <p className="text-xs text-zinc-500">
+                        Opens directly in AI Workspace with a structured brief.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/templates')}
+                        className="h-8 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
+                      >
+                        Browse all
+                      </button>
+                      {isPlatformOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setManagerOpen(true)}
+                          className="h-8 px-3 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <Settings2 className="w-3.5 h-3.5" />
+                          Manage templates
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold">No templates published yet</p>
-                    <p className="text-xs text-zinc-500 max-w-sm mx-auto leading-relaxed">
-                      Only templates intentionally created and published for AigoBuild appear in the Gallery.
-                    </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {APP_BLUEPRINTS.slice(0, 4).map((bp) => (
+                      <article
+                        key={bp.id}
+                        className="group rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden flex flex-col hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                      >
+                        <StudioCardCover
+                          imageSrc={bp.imageSrc}
+                          imageAlt={bp.imageAlt}
+                          logos={bp.logos}
+                        />
+                        <div className="p-4 flex-1 flex flex-col gap-1.5">
+                          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+                            <span>{bp.category}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{bp.stackLabel}</span>
+                          </div>
+                          <h3 className="font-display text-sm font-semibold truncate">{bp.title}</h3>
+                          <p className="text-xs text-zinc-500 line-clamp-2 flex-1">
+                            {bp.description}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate('/workspace', {
+                                pendingPrompt: bp.prompt,
+                                pendingMode: 'build',
+                              })
+                            }
+                            className="self-start mt-2 h-8 px-3 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium inline-flex items-center gap-1 hover:opacity-90 transition-opacity whitespace-nowrap"
+                          >
+                            Build this
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </article>
+                    ))}
                   </div>
-                  {isPlatformOwner && (
-                    <button
-                      type="button"
-                      onClick={() => setManagerOpen(true)}
-                      className="h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <Settings2 className="w-3.5 h-3.5" />
-                      Manage templates
-                    </button>
-                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

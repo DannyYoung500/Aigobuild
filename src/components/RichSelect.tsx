@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 import type { AiProvider, ReasoningLevel } from '../types';
 import type { AiProviderStatus } from '../services/aiClient';
+import {
+  AUTO_MODEL_SPEC,
+  PAID_MODEL_SPECS,
+  formatFreePoolDescription,
+  getModelPricingLabel,
+  getModelShortLabel,
+} from '../utils/aiModels';
 import { BrandMark } from './BrandMark';
 import { ProviderLogo } from './ProviderLogo';
 
@@ -165,24 +172,31 @@ export function RichSelect<T extends string = string>({
     );
   }, [options, query]);
 
+  const lastStyleRef = useRef<string>('');
   const reposition = useCallback(() => {
     if (!triggerRef.current) return;
     const tWidth = Math.round(triggerRef.current.getBoundingClientRect().width);
     const inComposer = Boolean(triggerRef.current.closest('[data-composer-root]'));
-    setMenuStyle(
-      computeSmartMenuStyle({
-        trigger: triggerRef.current,
-        preferredDirection: direction,
-        align,
-        desiredWidth: Math.max(240, Math.min(340, tWidth)),
-        minWidth: 220,
-        anchorComposer: inComposer && direction === 'up',
-      })
-    );
+    const nextStyle = computeSmartMenuStyle({
+      trigger: triggerRef.current,
+      preferredDirection: direction,
+      align,
+      desiredWidth: Math.max(240, Math.min(340, tWidth)),
+      minWidth: 220,
+      anchorComposer: inComposer && direction === 'up',
+    });
+    const sig = JSON.stringify(nextStyle);
+    if (sig !== lastStyleRef.current) {
+      lastStyleRef.current = sig;
+      setMenuStyle(nextStyle);
+    }
   }, [align, direction]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastStyleRef.current = '';
+      return;
+    }
     reposition();
   }, [open, reposition]);
 
@@ -208,19 +222,32 @@ export function RichSelect<T extends string = string>({
         setQuery('');
       }
     };
-    const onReposition = () => reposition();
+    let rafId = 0;
+    const scheduleReposition = (e: Event) => {
+      if (e.type === 'scroll') {
+        const target = e.target;
+        if (target instanceof Node && menuRef.current?.contains(target)) return;
+        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+      }
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        reposition();
+      });
+    };
 
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown, { passive: true });
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onReposition);
-    window.addEventListener('scroll', onReposition, true);
+    window.addEventListener('resize', scheduleReposition);
+    window.addEventListener('scroll', scheduleReposition, true);
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onReposition);
-      window.removeEventListener('scroll', onReposition, true);
+      window.removeEventListener('resize', scheduleReposition);
+      window.removeEventListener('scroll', scheduleReposition, true);
     };
   }, [open, searchable, reposition]);
 
@@ -235,19 +262,8 @@ export function RichSelect<T extends string = string>({
     if (opt?.icon) return <span className="shrink-0 inline-flex items-center">{opt.icon}</span>;
     if (opt?.logoId) {
       return (
-        <span className="relative shrink-0 inline-flex items-center">
+        <span className="shrink-0 inline-flex items-center">
           <ProviderLogo providerId={opt.logoId} size={iconSize} bare />
-          {opt.statusDot && (
-            <span
-              className={`w-1.5 h-1.5 rounded-full ring-1 ring-white dark:ring-[#141418] absolute -top-0.5 -right-0.5 ${
-                opt.statusDot === 'online'
-                  ? 'bg-emerald-500'
-                  : opt.statusDot === 'offline'
-                  ? 'bg-zinc-400'
-                  : 'bg-zinc-500/60'
-              }`}
-            />
-          )}
         </span>
       );
     }
@@ -365,43 +381,9 @@ export function RichSelect<T extends string = string>({
   );
 }
 
-const DEFAULT_PAID_MODELS: Array<{
-  id: Exclude<AiProvider, 'auto'>;
-  label: string;
-  fullLabel: string;
-  tagline: string;
-  tier: 'standard' | 'advanced';
-  creditHint: number;
-}> = [
-  {
-    id: 'gemini',
-    label: 'Gemini',
-    fullLabel: 'Google Gemini',
-    tagline: 'Fast multimodal builds & live previews',
-    tier: 'standard',
-    creditHint: 1,
-  },
-  {
-    id: 'openai',
-    label: 'GPT-4o mini',
-    fullLabel: 'OpenAI GPT-4o mini',
-    tagline: 'Structured code & full-stack edits',
-    tier: 'standard',
-    creditHint: 1,
-  },
-  {
-    id: 'anthropic',
-    label: 'Claude 3.5 Sonnet',
-    fullLabel: 'Anthropic Claude 3.5 Sonnet',
-    tagline: 'Complex refactors & polished UI craft',
-    tier: 'advanced',
-    creditHint: 2,
-  },
-];
-
 /**
  * Shared two-category AI model selector rendered via viewport-safe portal.
- * - Anchors outside [data-composer-root] when opening above so it NEVER overlaps the textarea.
+ * - Anchors outside [data-composer-root] so it never covers the message input.
  * - Category 1: FREE — Auto (server-side Groq free-model router, zero paid fallback).
  * - Category 2: PAID — Individual premium models with plan lock/upgrade states and credit costs.
  */
@@ -414,7 +396,7 @@ export function ProviderModelSelector({
   align = 'left',
   compactLabel = true,
   ariaLabel = 'AI model selector',
-  mode = 'chat',
+  mode = 'build',
   onUpgradeClick,
   id,
 }: {
@@ -434,56 +416,65 @@ export function ProviderModelSelector({
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const lastStyleRef = useRef<string>('');
 
   const autoInfo = providers.find((p) => p.id === 'auto');
-  const paidItems = DEFAULT_PAID_MODELS.map((spec) => {
-    const info = providers.find((p) => p.id === spec.id);
-    const configured = info ? info.configured : undefined;
-    const allowed = info?.allowed ?? true;
-    const credits =
-      mode === 'build'
-        ? info?.creditsPerBuild ?? spec.creditHint
-        : info?.creditsPerChat ?? spec.creditHint;
-    return {
-      ...spec,
-      modelId: info?.model,
-      fullLabel: info?.name || spec.fullLabel,
-      description: info?.description || spec.tagline,
-      configured,
-      allowed,
-      lockReason: info?.lockReason ?? null,
-      credits,
-    };
-  });
+  const paidItems = useMemo(
+    () =>
+      PAID_MODEL_SPECS.map((spec) => {
+        const info = providers.find((p) => p.id === spec.id);
+        const configured = info ? info.configured : undefined;
+        const allowed = info?.allowed ?? true;
+        const credits =
+          mode === 'build'
+            ? info?.creditsPerBuild ?? spec.defaultBuildCredits
+            : info?.creditsPerChat ?? spec.defaultChatCredits;
+        return {
+          ...spec,
+          modelId: info?.model,
+          fullLabel: info?.name || spec.fullLabel,
+          description: info?.description || spec.tagline,
+          configured,
+          allowed,
+          lockReason: info?.lockReason ?? null,
+          credits,
+        };
+      }),
+    [mode, providers]
+  );
 
   const activePaid = paidItems.find((p) => p.id === value);
   const triggerLabel =
     value === 'auto'
-      ? 'Auto'
+      ? AUTO_MODEL_SPEC.label
       : compactLabel
-      ? activePaid?.label || (value === 'anthropic' ? 'Claude' : value === 'openai' ? 'OpenAI' : 'Gemini')
+      ? activePaid?.label || getModelShortLabel(value)
       : activePaid?.fullLabel || value;
 
   const triggerLogoId = value === 'auto' ? 'auto' : value;
-  const triggerOnline =
-    value === 'auto' ? autoInfo?.configured : activePaid?.configured;
 
   const reposition = useCallback(() => {
     if (!triggerRef.current) return;
-    setMenuStyle(
-      computeSmartMenuStyle({
-        trigger: triggerRef.current,
-        preferredDirection: direction,
-        align,
-        desiredWidth: 348,
-        minWidth: 260,
-        anchorComposer: true,
-      })
-    );
+    const nextStyle = computeSmartMenuStyle({
+      trigger: triggerRef.current,
+      preferredDirection: direction,
+      align,
+      desiredWidth: 348,
+      minWidth: 264,
+      anchorComposer: true,
+    });
+    const sig = JSON.stringify(nextStyle);
+    if (sig !== lastStyleRef.current) {
+      lastStyleRef.current = sig;
+      setMenuStyle(nextStyle);
+    }
   }, [align, direction]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastStyleRef.current = '';
+      return;
+    }
     reposition();
   }, [open, reposition]);
 
@@ -497,19 +488,32 @@ export function ProviderModelSelector({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    const onReposition = () => reposition();
+    let rafId = 0;
+    const scheduleReposition = (e: Event) => {
+      if (e.type === 'scroll') {
+        const target = e.target;
+        if (target instanceof Node && menuRef.current?.contains(target)) return;
+        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+      }
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        reposition();
+      });
+    };
 
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown, { passive: true });
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onReposition);
-    window.addEventListener('scroll', onReposition, true);
+    window.addEventListener('resize', scheduleReposition);
+    window.addEventListener('scroll', scheduleReposition, true);
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onReposition);
-      window.removeEventListener('scroll', onReposition, true);
+      window.removeEventListener('resize', scheduleReposition);
+      window.removeEventListener('scroll', scheduleReposition, true);
     };
   }, [open, reposition]);
 
@@ -520,11 +524,18 @@ export function ProviderModelSelector({
       ? 'h-10 px-3 text-xs rounded-xl gap-2'
       : 'h-9 px-3 text-xs rounded-lg gap-2';
 
-  const autoReady = autoInfo?.configured;
-  const poolCount = autoInfo?.availablePoolCount ?? 0;
+  const autoCredits =
+    mode === 'build'
+      ? autoInfo?.creditsPerBuild ?? AUTO_MODEL_SPEC.defaultBuildCredits
+      : autoInfo?.creditsPerChat ?? AUTO_MODEL_SPEC.defaultChatCredits;
+
+  const autoDescription = formatFreePoolDescription({
+    configured: autoInfo?.configured,
+    availablePoolCount: autoInfo?.availablePoolCount ?? 0,
+  });
 
   return (
-    <div className="inline-block shrink-0">
+    <div className="inline-block shrink-0 max-w-full">
       <button
         ref={triggerRef}
         id={id}
@@ -533,28 +544,21 @@ export function ProviderModelSelector({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex items-center justify-between border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] text-[#09090b] dark:text-[#fafafa] font-medium hover:border-zinc-400 dark:hover:border-zinc-600 focus:outline-none focus:border-violet-500 transition-colors ${heightCls}`}
+        className={`inline-flex items-center justify-between border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] text-[#09090b] dark:text-[#fafafa] font-medium hover:border-zinc-400 dark:hover:border-zinc-600 focus:outline-none focus:border-violet-500 transition-colors max-w-[144px] sm:max-w-none ${heightCls}`}
       >
         <span className="inline-flex items-center gap-1.5 min-w-0">
-          <span className="relative shrink-0 inline-flex items-center">
+          <span className="shrink-0 inline-flex items-center">
             <ProviderLogo providerId={triggerLogoId} size={size === 'xs' ? 14 : 15} bare />
-            {triggerOnline !== undefined && (
-              <span
-                className={`w-1.5 h-1.5 rounded-full ring-1 ring-white dark:ring-[#111115] absolute -top-0.5 -right-0.5 ${
-                  triggerOnline ? 'bg-emerald-500' : 'bg-zinc-400'
-                }`}
-              />
-            )}
           </span>
           <span className="truncate">{triggerLabel}</span>
           {value === 'auto' && (
-            <span className="hidden sm:inline text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
-              Free
+            <span className="hidden sm:inline text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+              {autoCredits} cr
             </span>
           )}
         </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
+          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -568,16 +572,16 @@ export function ProviderModelSelector({
             role="listbox"
             aria-label={ariaLabel}
             style={menuStyle}
-            className="flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141418] text-[#09090b] dark:text-[#fafafa] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.45)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92)] overflow-hidden"
+            className="flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141418] text-[#09090b] dark:text-[#fafafa] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.45)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.92)] overflow-hidden overscroll-contain"
           >
-            <div className="overflow-y-auto p-2 space-y-2.5 flex-1 min-h-0">
-              {/* SECTION 1: FREE — AUTO */}
+            <div className="overflow-y-auto overscroll-contain p-2 space-y-2.5 flex-1 min-h-0">
+              {/* SECTION 1: AUTO (GROQ — STANDARD CREDITS, NO PAID FALLBACK) */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between px-2 pt-0.5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold">
-                    Free
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">
+                    Auto router
                   </span>
-                  <span className="text-[10px] text-zinc-500">No paid fallback</span>
+                  <span className="text-[10px] text-zinc-500">{AUTO_MODEL_SPEC.noPaidFallbackNote}</span>
                 </div>
 
                 <button
@@ -588,38 +592,34 @@ export function ProviderModelSelector({
                     onChange('auto');
                     setOpen(false);
                   }}
-                  className={`w-full px-3 py-2.5 rounded-xl text-left flex items-start justify-between gap-3 transition-colors border ${
+                  className={`w-full px-3 py-2.5 rounded-xl text-left flex items-start gap-2.5 transition-colors border ${
                     value === 'auto'
                       ? 'bg-zinc-100 dark:bg-white/[0.08] border-zinc-300 dark:border-zinc-700'
                       : 'border-transparent hover:bg-zinc-100/80 dark:hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span className="inline-flex items-start gap-2.5 min-w-0">
-                    <span className="mt-0.5 shrink-0 inline-flex items-center gap-1">
-                      <ProviderLogo providerId="auto" size={18} bare />
-                    </span>
-                    <span className="min-w-0 flex flex-col gap-0.5">
-                      <span className="text-xs font-semibold flex flex-wrap items-center gap-1.5">
-                        <span>Auto</span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
-                          0 cr
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 dark:text-zinc-400">
-                          <ProviderLogo providerId="groq" size={12} bare />
-                          Groq
-                        </span>
-                      </span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-                        {autoReady === true
-                          ? `Automatically routes across ${poolCount || 4} free Groq models.`
-                          : autoReady === false
-                          ? 'Groq key required on server. Never routes to paid models.'
-                          : 'Automatically picks the best available free model.'}
-                      </span>
-                    </span>
+                  <span className="mt-0.5 shrink-0 inline-flex items-center">
+                    <ProviderLogo providerId="auto" size={18} bare />
                   </span>
-                  <span className="mt-0.5 shrink-0 inline-flex items-center gap-1.5">
-                    {value === 'auto' && <Check className="w-4 h-4 text-[#09090b] dark:text-[#fafafa]" />}
+                  <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold inline-flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{AUTO_MODEL_SPEC.label}</span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-normal text-zinc-500 dark:text-zinc-400 shrink-0">
+                          <ProviderLogo providerId="groq" size={11} bare />
+                          {AUTO_MODEL_SPEC.providerLabel}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-mono tabular-nums whitespace-nowrap px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200">
+                          {autoCredits} cr
+                        </span>
+                        {value === 'auto' && <Check className="w-3.5 h-3.5 text-[#09090b] dark:text-[#fafafa]" />}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                      {autoDescription}
+                    </span>
                   </span>
                 </button>
               </div>
@@ -632,8 +632,8 @@ export function ProviderModelSelector({
                   <span className="text-[10px] font-mono uppercase tracking-wider text-violet-600 dark:text-violet-400 font-semibold">
                     Paid · Individual models
                   </span>
-                  <span className="text-[10px] text-zinc-500">
-                    {mode === 'build' ? 'Per build' : 'Per response'}
+                  <span className="text-[10px] text-zinc-500 whitespace-nowrap">
+                    {getModelPricingLabel(mode)}
                   </span>
                 </div>
 
@@ -655,53 +655,47 @@ export function ProviderModelSelector({
                         onChange(item.id);
                         setOpen(false);
                       }}
-                      className={`w-full px-3 py-2.5 rounded-xl text-left flex items-start justify-between gap-3 transition-colors border ${
+                      className={`w-full px-3 py-2.5 rounded-xl text-left flex items-start gap-2.5 transition-colors border ${
                         isSelected
                           ? 'bg-zinc-100 dark:bg-white/[0.08] border-zinc-300 dark:border-zinc-700'
                           : isLocked
-                          ? 'border-transparent hover:bg-violet-500/[0.06] opacity-80'
+                          ? 'border-transparent hover:bg-violet-500/[0.06] opacity-85'
                           : 'border-transparent hover:bg-zinc-100/80 dark:hover:bg-white/[0.05]'
                       }`}
                     >
-                      <span className="inline-flex items-start gap-2.5 min-w-0">
-                        <span className="mt-0.5 relative shrink-0">
-                          <ProviderLogo providerId={item.id} size={18} bare />
-                          {item.configured !== undefined && !isLocked && (
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ring-1 ring-white dark:ring-[#141418] absolute -top-0.5 -right-0.5 ${
-                                item.configured ? 'bg-emerald-500' : 'bg-zinc-400'
-                              }`}
-                            />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex flex-col gap-0.5">
-                          <span className="text-xs font-semibold flex flex-wrap items-center gap-1.5">
-                            <span className="truncate">{item.fullLabel}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                      <span className="mt-0.5 shrink-0 inline-flex items-center">
+                        <ProviderLogo providerId={item.id} size={18} bare />
+                      </span>
+                      <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold truncate">{item.fullLabel}</span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] font-mono tabular-nums whitespace-nowrap px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                               {item.credits} cr
                             </span>
                             {isLocked ? (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-violet-600 dark:text-violet-400">
-                                <Lock className="w-2.5 h-2.5" />
-                                Upgrade
-                              </span>
-                            ) : item.configured === false ? (
-                              <span className="text-[10px] font-mono text-zinc-400">Key req.</span>
-                            ) : item.tier === 'advanced' ? (
-                              <span className="text-[10px] font-mono text-violet-600 dark:text-violet-300">Pro</span>
+                              <Lock className="w-3.5 h-3.5 text-violet-500" />
+                            ) : isSelected ? (
+                              <Check className="w-3.5 h-3.5 text-[#09090b] dark:text-[#fafafa]" />
                             ) : null}
                           </span>
-                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-                            {isLocked && item.lockReason ? item.lockReason : item.description}
-                          </span>
                         </span>
-                      </span>
-                      <span className="mt-0.5 shrink-0">
-                        {isLocked ? (
-                          <Lock className="w-3.5 h-3.5 text-violet-500" />
-                        ) : isSelected ? (
-                          <Check className="w-4 h-4 text-[#09090b] dark:text-[#fafafa]" />
-                        ) : null}
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                          {isLocked ? (
+                            <span className="text-violet-600 dark:text-violet-400 font-medium">
+                              Upgrade required ·{' '}
+                            </span>
+                          ) : item.configured === false ? (
+                            <span className="font-mono text-[10px] text-zinc-400">
+                              Server key required ·{' '}
+                            </span>
+                          ) : item.tier === 'advanced' ? (
+                            <span className="font-mono text-[10px] text-violet-600 dark:text-violet-300">
+                              Pro ·{' '}
+                            </span>
+                          ) : null}
+                          {isLocked && item.lockReason ? item.lockReason : item.description}
+                        </span>
                       </span>
                     </button>
                   );

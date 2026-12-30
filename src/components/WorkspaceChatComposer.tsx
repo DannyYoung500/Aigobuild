@@ -122,9 +122,17 @@ export function WorkspaceChatComposer({
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const next = Math.min(180, Math.max(48, el.scrollHeight));
-    el.style.height = `${next}px`;
+    if (!value) {
+      el.style.height = '48px';
+      return;
+    }
+    const prevHeight = el.style.height;
+    el.style.height = '48px';
+    const next = Math.min(168, Math.max(48, el.scrollHeight));
+    const nextPx = `${next}px`;
+    if (prevHeight !== nextPx) {
+      el.style.height = nextPx;
+    }
   }, [value]);
 
   useEffect(() => {
@@ -333,7 +341,7 @@ export function WorkspaceChatComposer({
       )}
 
       <div
-        className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition-all bg-zinc-50 dark:bg-[#121215] ${
+        className={`rounded-2xl border p-2.5 flex flex-col gap-2 transition-colors duration-150 bg-zinc-50 dark:bg-[#121215] ${
           focused
             ? 'border-zinc-500 dark:border-zinc-500 shadow-[0_0_0_1px_rgba(9,9,11,0.06)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]'
             : 'border-zinc-300/90 dark:border-zinc-800'
@@ -408,20 +416,21 @@ export function WorkspaceChatComposer({
           rows={2}
           placeholder={
             mode === 'plan'
-              ? 'Ask questions, type / for commands, or describe what to plan...'
-              : 'Ask Aigo to build or change anything... (type / for commands)'
+              ? 'Describe what to plan...'
+              : 'Ask Aigo to build or edit...'
           }
-          className="w-full bg-transparent text-sm leading-relaxed resize-none outline-none placeholder:text-zinc-400 dark:placeholder:text-zinc-600 px-1"
+          style={{ height: '48px' }}
+          className="w-full min-h-[48px] max-h-[168px] overflow-y-auto bg-transparent text-sm leading-relaxed resize-none outline-none placeholder:text-zinc-400 dark:placeholder:text-zinc-600 px-1"
         />
 
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="flex items-center gap-1 flex-wrap min-w-0">
+        <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-0.5">
+          <div className="flex flex-nowrap items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Attach image or file"
               aria-label="Attach image or file"
-              className="h-8 w-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="h-8 w-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -430,7 +439,7 @@ export function WorkspaceChatComposer({
               onClick={() => setLibraryOpen(true)}
               title="Open Prompt Library"
               aria-label="Open Prompt Library"
-              className="h-8 px-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center gap-1 text-[11px] font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="h-8 w-8 sm:w-auto sm:px-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center gap-1 text-[11px] font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Prompts</span>
@@ -485,7 +494,7 @@ export function WorkspaceChatComposer({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-nowrap items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={toggleVoice}

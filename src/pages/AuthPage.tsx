@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { ProviderLogo } from '../components/ProviderLogo';
 import { useApp } from '../context/AppContext';
 import { getAuthErrorMessage, validateLoginForm, validateSignUpForm } from '../utils/validation';
+import landingHeroMonolith from '../assets/images/landing_hero_monolith_1798392391317.jpg';
 
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { navigate, loginWithGoogle, loginWithEmail, signUpWithEmail } = useApp();
@@ -71,7 +73,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative flex-col justify-between p-10 xl:p-14 border-r border-zinc-800/90 bg-black overflow-hidden">
         {!heroImgFailed && (
           <img
-            src="/src/assets/images/landing_hero_monolith_1798392391317.jpg"
+            src={landingHeroMonolith}
             alt="Sculptural monochrome obsidian and brushed aluminum architecture"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}
@@ -126,6 +128,24 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
               <span>App Doctor diagnostics, Preview Testing, and ZIP export</span>
             </li>
           </ul>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 pt-2 text-xs text-zinc-400">
+            {[
+              { id: 'groq', label: 'Groq' },
+              { id: 'llama', label: 'Llama' },
+              { id: 'gemini', label: 'Gemini' },
+              { id: 'openai', label: 'OpenAI' },
+              { id: 'anthropic', label: 'Claude' },
+              { id: 'supabase', label: 'Supabase' },
+              { id: 'github', label: 'GitHub' },
+              { id: 'vercel', label: 'Vercel' },
+            ].map((b) => (
+              <span key={b.id} className="inline-flex items-center gap-1.5 opacity-85">
+                <ProviderLogo providerId={b.id} size={14} bare />
+                <span>{b.label}</span>
+              </span>
+            ))}
+          </div>
         </div>
       </aside>
 

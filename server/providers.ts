@@ -601,7 +601,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     id: 'groq',
     name: 'Groq',
     category: 'AI',
-    description: 'Powers AigoBuild Free Auto mode with ultra-fast open-weight models (Llama 3.3, GPT-OSS, Llama 3.1).',
+    description: 'Powers AigoBuild Auto mode with ultra-fast open-weight models (Llama 3.3, GPT-OSS, Llama 3.1).',
     setupInstructions: [
       'Open console.groq.com → API Keys and create a key.',
       'Paste it below or configure GROQ_API_KEY in server environment secrets.',
@@ -610,7 +610,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     scopes: ['models:read', 'chat:completions'],
     docsUrl: 'https://console.groq.com/docs/models',
     authMethod: 'API Key',
-    aiCapabilities: ['Powers Free Auto mode (no paid fallback)', 'Fast planning, chat, and builds'],
+    aiCapabilities: ['Powers Auto mode (no paid fallback)', 'Fast planning, chat, and builds'],
     highlights: [
       'Live API key verification against Groq models endpoint',
       'Supports automatic rate-limit cooldown & multi-model fallback',

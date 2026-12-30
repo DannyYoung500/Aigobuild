@@ -13,6 +13,7 @@ import {
   Columns2,
   Copy,
   CreditCard,
+  Database,
   Download,
   Eye,
   FileCode2,
@@ -20,6 +21,7 @@ import {
   FolderOpen,
   GitCompare,
   History,
+  Home,
   Image as ImageIcon,
   Loader2,
   Menu,
@@ -41,7 +43,6 @@ import { SidebarNavBody } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { DiffReviewModal } from '../components/DiffReviewModal';
-import { GuidedQuestionsCard } from '../components/GuidedQuestionsCard';
 import { PlanChecklistCard } from '../components/PlanChecklistCard';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
@@ -242,6 +243,7 @@ export function WorkspacePage() {
   const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [expandedBuildIds, setExpandedBuildIds] = useState<Set<string>>(new Set());
+  const [stepsExpanded, setStepsExpanded] = useState(true);
   const [latestDeployment, setLatestDeployment] = useState<{
     url: string | null;
     status: 'draft' | 'deploying' | 'ready' | 'error';
@@ -523,9 +525,17 @@ export function WorkspacePage() {
     setSnapshots(activeProjectId ? listProjectSnapshots(activeProjectId) : []);
   }, [activeProjectId]);
 
-  // Scroll chat to bottom during updates
+  // Keep chat scrolled strictly inside its own container so mobile header tabs never shift
+  const lastMsgCountRef = useRef(messages.length);
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const isNewMessage = messages.length > lastMsgCountRef.current;
+    lastMsgCountRef.current = messages.length;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (isNewMessage || distanceFromBottom < 180) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages.length, streamingText]);
 
   const issues = useMemo(() => analyzeProjectHealth(files), [files]);
@@ -1192,7 +1202,7 @@ export function WorkspacePage() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
+    <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden flex flex-col bg-[#fafafa] dark:bg-[#09090b] text-[#09090b] dark:text-[#fafafa]">
       {/* Slide-in navigation drawer (no app list inside) */}
       {navDrawerOpen && (
         <div
@@ -1215,14 +1225,15 @@ export function WorkspacePage() {
         </div>
       )}
 
-      {/* Full-screen Workspace Top Bar */}
-      <header className="h-14 px-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Full-screen Workspace Top Bar — minimal on mobile, full toolbar on desktop */}
+      <header className="h-12 lg:h-14 px-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#09090b] lg:dark:bg-[#0d0d10] flex items-center justify-between gap-2 shrink-0">
+        {/* Left group */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 lg:flex-initial">
           <button
             type="button"
             onClick={() => setNavDrawerOpen(true)}
             aria-label="Open navigation menu"
-            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+            className="hidden lg:inline-flex h-8 w-8 rounded-lg items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
@@ -1230,18 +1241,29 @@ export function WorkspacePage() {
             type="button"
             onClick={() => navigate('/dashboard')}
             aria-label="Back to Home"
-            className="h-8 px-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 transition-colors shrink-0"
+            className="lg:hidden h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+          >
+            <Home className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            aria-label="Back to Home"
+            className="hidden lg:inline-flex h-8 px-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 items-center gap-1.5 transition-colors shrink-0"
           >
             <BrandMark size={16} />
           </button>
-          <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">/</span>
-          {activeProject && <ProjectThumbnail project={activeProject} size="xs" />}
+          <span className="hidden lg:inline text-zinc-300 dark:text-zinc-700" aria-hidden="true">/</span>
+          <span className="hidden lg:inline-flex">
+            {activeProject && <ProjectThumbnail project={activeProject} size="xs" />}
+          </span>
           {editingTitle ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleTitleSave();
               }}
+              className="hidden lg:block"
             >
               <input
                 type="text"
@@ -1260,7 +1282,7 @@ export function WorkspacePage() {
                 onClick={() => setProjectMenuOpen((v) => !v)}
                 aria-expanded={projectMenuOpen}
                 aria-haspopup="menu"
-                className="h-8 px-2 rounded-lg inline-flex items-center gap-1.5 text-sm font-medium max-w-[160px] sm:max-w-[270px] hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors min-w-0"
+                className="hidden lg:inline-flex h-8 px-2 rounded-lg items-center gap-1.5 text-sm font-medium max-w-[270px] hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors min-w-0"
               >
                 <span className="truncate">{activeProject?.name ?? 'New Workspace'}</span>
                 <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`} />
@@ -1463,11 +1485,55 @@ export function WorkspacePage() {
           )}
         </div>
 
+        {/* Mobile centered project title dropdown */}
+        <div className="lg:hidden flex-1 min-w-0 flex items-center justify-center">
+          {editingTitle ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleTitleSave();
+              }}
+              className="w-full max-w-[210px]"
+            >
+              <input
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => void handleTitleSave()}
+                autoFocus
+                aria-label="Project title"
+                className="h-7 px-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-medium w-full text-center"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setProjectMenuOpen((v) => !v)}
+              aria-expanded={projectMenuOpen}
+              aria-haspopup="menu"
+              className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1 text-sm font-medium max-w-[220px] hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors min-w-0"
+            >
+              <span className="truncate text-[#09090b] dark:text-[#fafafa]">
+                {activeProject?.name ?? 'New Workspace'}
+              </span>
+              <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            aria-label="Workspace settings"
+            className="lg:hidden h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
           <div
             role="group"
             aria-label="Workspace mode"
-            className="inline-flex p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
+            className="hidden lg:inline-flex p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
           >
             {(['plan', 'build'] as const).map((m) => (
               <button
@@ -1584,52 +1650,6 @@ export function WorkspacePage() {
         </div>
       </header>
 
-      {/* Persistent Mobile Pane Switcher — smooth switching between Chat, Code, and Preview */}
-      <div
-        role="tablist"
-        aria-label="Workspace view"
-        className="lg:hidden grid grid-cols-3 gap-1 p-1.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c10] shrink-0"
-      >
-        {([
-          { id: 'chat', label: 'Chat', icon: MessageSquare },
-          { id: 'preview', label: 'Preview', icon: Eye },
-          { id: 'code', label: 'Code', icon: Code2 },
-        ] as const).map((tab) => {
-          const Icon = tab.icon;
-          const active = mobilePane === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                setMobilePane(tab.id);
-                if (tab.id === 'preview') setRightTab('preview');
-                if (tab.id === 'code') {
-                  if (workspaceViewMode === 'simple') setViewMode('full');
-                  setRightTab('code');
-                }
-              }}
-              className={`h-9 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.98] ${
-                active
-                  ? 'bg-white dark:bg-[#191922] text-[#09090b] dark:text-[#fafafa] shadow-sm border border-zinc-200/80 dark:border-zinc-700/80'
-                  : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200 border border-transparent'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 ${active && tab.id === 'preview' ? 'text-violet-500' : ''}`} />
-              <span>{tab.label}</span>
-              {tab.id === 'chat' && streaming && !active && (
-                <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse" aria-label="AI generating" />
-              )}
-              {tab.id === 'preview' && files.length > 0 && !active && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              )}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Main Split-Pane Workspace */}
       <div ref={splitContainerRef} className="flex-1 min-h-0 flex overflow-hidden">
         {/* LEFT PANE: AI Chat */}
@@ -1657,63 +1677,87 @@ export function WorkspacePage() {
               : null;
             const lowBalance = remaining !== null && remaining <= 10;
             return (
-              <div className="px-3.5 sm:px-4 h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-[11px] shrink-0">
+              <div className="px-3 sm:px-4 h-10 lg:h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#09090b] lg:dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-xs shrink-0">
                 <div className="inline-flex items-center gap-2 min-w-0 text-zinc-600 dark:text-zinc-400">
                   <ProviderLogo
                     providerId={
                       aiProvider === 'auto'
-                        ? activeRoutedMeta?.isFree && activeRoutedMeta.provider
-                          ? activeRoutedMeta.provider
-                          : 'auto'
+                        ? activeRoutedMeta?.provider || 'auto'
                         : aiProvider
                     }
-                    size={13}
+                    size={15}
                     bare
                   />
-                  <span className="font-medium text-[#09090b] dark:text-[#fafafa] shrink-0 truncate max-w-[170px]">
+                  <span className="font-medium text-[#09090b] dark:text-[#fafafa] shrink-0 truncate max-w-[140px] sm:max-w-[190px]">
                     {aiProvider === 'auto'
-                      ? activeRoutedMeta?.isFree && activeRoutedMeta.label
+                      ? activeRoutedMeta?.label
                         ? `Auto · ${activeRoutedMeta.label}`
-                        : 'Auto (Free)'
+                        : 'Auto (Groq)'
                       : aiProvider === 'anthropic'
                       ? 'Claude'
                       : aiProvider === 'openai'
                       ? 'OpenAI'
                       : 'Gemini'}
                   </span>
-                  <span className="text-zinc-400">·</span>
-                  <span className="capitalize truncate">{mode} mode</span>
-                  {aiProvider === 'auto' ? (
-                    <span className="hidden sm:inline text-emerald-600 dark:text-emerald-400 font-mono">
-                      (0 cr · Free)
+                  {estCost !== null && (
+                    <span className="text-[11px] text-zinc-500 font-mono tabular-nums whitespace-nowrap">
+                      · {estCost} cr
                     </span>
-                  ) : (
-                    estCost !== null && (
-                      <span className="hidden sm:inline text-zinc-500 font-mono">
-                        (est. {estCost} cr)
-                      </span>
-                    )
                   )}
+                  <span className="hidden lg:inline text-zinc-400">·</span>
+                  <span className="hidden lg:inline capitalize text-[11px] truncate">{mode} mode</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setProjectMenuOpen((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors ${
-                    lowBalance
-                      ? 'border-violet-500/60 text-violet-600 dark:text-violet-300 bg-violet-500/10'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-violet-500/40 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-                  }`}
-                  title="View plan, credits, and project actions"
-                >
-                  <Coins className={`w-3 h-3 shrink-0 ${lowBalance ? 'text-violet-400' : 'text-zinc-500'}`} />
-                  {remaining !== null
-                    ? `${remaining.toLocaleString()} credits${lowBalance ? ' · Low' : ''}`
-                    : bal && bal.bonusCredits > 0
-                    ? `${bal.bonusCredits.toLocaleString()} credits`
-                    : user
-                    ? 'Billing & credits'
-                    : 'Sign in for credits'}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div
+                    role="group"
+                    aria-label="Mobile workspace mode"
+                    className="lg:hidden inline-flex p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
+                  >
+                    {(['plan', 'build'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMode(m)}
+                        aria-pressed={mode === m}
+                        className={`h-6 px-2 rounded-md text-[11px] font-medium capitalize transition-colors whitespace-nowrap ${
+                          mode === m
+                            ? 'bg-violet-600 text-white'
+                            : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleStartNewProject()}
+                    aria-label="New conversation"
+                    title="New conversation"
+                    className="lg:hidden h-7 w-7 rounded-lg inline-flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProjectMenuOpen((v) => !v)}
+                    className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                      lowBalance
+                        ? 'border-violet-500/60 text-violet-600 dark:text-violet-300 bg-violet-500/10'
+                        : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:border-violet-500/40 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                    }`}
+                    title="View plan, credits, and project actions"
+                  >
+                    <Coins className={`w-3 h-3 shrink-0 ${lowBalance ? 'text-violet-400' : 'text-zinc-500'}`} />
+                    {remaining !== null
+                      ? `${remaining.toLocaleString()} credits${lowBalance ? ' · Low' : ''}`
+                      : bal && bal.bonusCredits > 0
+                      ? `${bal.bonusCredits.toLocaleString()} credits`
+                      : user
+                      ? 'Billing & credits'
+                      : 'Sign in for credits'}
+                  </button>
+                </div>
               </div>
             );
           })()}
@@ -2113,17 +2157,6 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {parsedPlan?.flow && (
-                          <GuidedQuestionsCard
-                            flow={parsedPlan.flow}
-                            busy={streaming}
-                            submitted={hasFollowupUserMessage}
-                            onSubmitAnswers={(summary, intent) => {
-                              void sendPrompt(summary, intent);
-                            }}
-                          />
-                        )}
-
                         {!isUser && msg.mode === 'plan' && !msg.errorMessage && (() => {
                           const planSteps = extractPlanSteps(msg.content);
                           if (planSteps.length === 0) return null;
@@ -2197,68 +2230,126 @@ export function WorkspacePage() {
               </div>
             )}
 
-            {streaming && (
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111113] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-                  <span className="inline-flex items-center gap-2 font-medium text-[#09090b] dark:text-zinc-200">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    {previewAiStatusText || (mode === 'build' ? 'Generating files...' : 'Thinking...')}
-                  </span>
-                  <span className="font-mono text-[10px] uppercase tracking-wider">{mode}</span>
-                </div>
-                {streamingText && (() => {
-                  if (mode === 'build') {
-                    const liveFiles = parsedStreamingBuild?.files ?? [];
-                    const liveSummary = parsedStreamingBuild?.summary;
-                    return (
-                      <div className="space-y-2">
-                        {liveSummary && (
-                          <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm">
-                            {liveSummary}
-                          </div>
-                        )}
-                        {liveFiles.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-0.5">
-                            {liveFiles.map((f, i) => (
-                              <span
-                                key={`${f.path}-${i}`}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 font-mono text-[10px] text-zinc-700 dark:text-zinc-300"
-                              >
-                                <FileCode2 className="w-3 h-3 text-zinc-500" />
-                                {f.path}
+            {streaming && (() => {
+              const liveFiles = mode === 'build' ? parsedStreamingBuild?.files ?? [] : [];
+              const liveSummary = mode === 'build' ? parsedStreamingBuild?.summary : '';
+              const parsedStream = mode !== 'build' && streamingText ? parsePlanMessage(streamingText) : null;
+              const activeProviderLabel =
+                aiProvider === 'auto'
+                  ? activeRoutedMeta?.label || 'Auto (Groq)'
+                  : aiProvider === 'anthropic'
+                  ? 'Claude'
+                  : aiProvider === 'openai'
+                  ? 'OpenAI'
+                  : 'Gemini';
+              const stepItems: Array<{ label: string; status: 'done' | 'active' }> =
+                mode === 'build'
+                  ? [
+                      {
+                        label: 'Reviewing your request',
+                        status: streamingText.length > 0 ? 'done' : 'active',
+                      },
+                      {
+                        label: 'Designing layout and styling',
+                        status: liveFiles.length > 0 ? 'done' : streamingText.length > 0 ? 'active' : 'active',
+                      },
+                      ...liveFiles.map((f, idx) => ({
+                        label: `Writing ${f.path}`,
+                        status: (idx < liveFiles.length - 1 ? 'done' : 'active') as 'done' | 'active',
+                      })),
+                      ...(liveFiles.length > 0
+                        ? [{ label: 'Updating live preview', status: 'active' as const }]
+                        : []),
+                    ]
+                  : [
+                      {
+                        label: 'Reviewing your request',
+                        status: streamingText.length > 0 ? 'done' : 'active',
+                      },
+                      {
+                        label: 'Drafting implementation plan',
+                        status: 'active',
+                      },
+                    ];
+
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                      {activeProviderLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">
+                      {previewAiStatusText || (mode === 'build' ? 'Building your app...' : 'Drafting plan...')}
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111115] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setStepsExpanded((v) => !v)}
+                      aria-expanded={stepsExpanded}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-[#09090b] dark:text-zinc-200 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/40 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
+                        Working through steps
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                          stepsExpanded ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {stepsExpanded && (
+                      <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-zinc-200/70 dark:border-zinc-800/80">
+                        {stepItems.map((step, idx) => (
+                          <div
+                            key={`${step.label}-${idx}`}
+                            className={`flex items-center gap-2.5 text-xs ${
+                              step.status === 'done'
+                                ? 'text-zinc-500 dark:text-zinc-500'
+                                : 'text-[#09090b] dark:text-zinc-100 font-medium'
+                            }`}
+                          >
+                            {step.status === 'done' ? (
+                              <span className="h-4 w-4 rounded-full border border-zinc-300 dark:border-zinc-700 inline-flex items-center justify-center shrink-0">
+                                <Check className="w-2.5 h-2.5 text-zinc-500 dark:text-zinc-400" />
                               </span>
-                            ))}
+                            ) : (
+                              <Loader2 className="w-4 h-4 animate-spin text-violet-500 shrink-0" />
+                            )}
+                            <span className="truncate font-mono text-[11px]">{step.label}</span>
                           </div>
-                        )}
+                        ))}
                       </div>
-                    );
-                  }
-                  const parsedStream = parsePlanMessage(streamingText);
-                  return (
-                    <div className="space-y-2">
-                      {parsedStream.cleanText && (
-                        <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm">
-                          {parsedStream.cleanText}
-                        </div>
-                      )}
-                      {parsedStream.hasIncompleteBlock && (
-                        <p className="text-xs text-zinc-500 inline-flex items-center gap-1.5">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          Preparing guided questions...
-                        </p>
-                      )}
+                    )}
+                  </div>
+
+                  {mode === 'build' && liveSummary && (
+                    <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm px-1">
+                      {liveSummary}
                     </div>
-                  );
-                })()}
-              </div>
-            )}
+                  )}
+                  {mode !== 'build' && parsedStream?.cleanText && (
+                    <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-sm px-1">
+                      {parsedStream.cleanText}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             <div ref={bottomRef} />
             </div>
 
             {showScrollBottom && (
               <button
                 type="button"
-                onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => {
+                  const el = chatScrollRef.current;
+                  if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+                }}
                 aria-label="Scroll to latest message"
                 className="absolute right-4 bottom-3 h-8 w-8 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white/95 dark:bg-[#16161a]/95 text-[#09090b] dark:text-[#fafafa] shadow-lg inline-flex items-center justify-center hover:scale-105 transition-transform z-20"
               >
@@ -2505,9 +2596,8 @@ export function WorkspacePage() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-hidden">
-            {/* Show preview when desktop tab is preview OR mobile pane is preview */}
-            {(mobilePane === 'preview' || rightTab === 'preview') && (
-              <div className={`h-full flex flex-col ${mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'} ${rightTab === 'preview' ? 'lg:flex' : 'lg:hidden'}`}>
+            {/* Keep PreviewPane persistently mounted so switching tabs never destroys or reloads the live iframe */}
+            <div className={`h-full flex-col ${mobilePane === 'preview' ? 'flex' : 'hidden'} ${rightTab === 'preview' ? 'lg:flex' : 'lg:hidden'}`}>
                 {visualEditNotice && (
                   <div className="px-3.5 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] text-[11px] text-zinc-700 dark:text-zinc-200 flex items-center justify-between gap-2 shrink-0">
                     <span className="truncate">{visualEditNotice}</span>
@@ -2633,46 +2723,60 @@ export function WorkspacePage() {
                   />
                 </div>
               </div>
-            )}
 
             {/* Show code editor */}
-            {(mobilePane === 'code' || rightTab === 'code') && (
-              <div className={`h-full flex ${mobilePane === 'code' ? 'flex' : 'hidden lg:flex'} ${rightTab === 'code' ? 'lg:flex' : 'lg:hidden'}`}>
-                <div className="hidden sm:flex flex-col w-48 shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] overflow-y-auto p-2 space-y-0.5">
-                  {files.length === 0 ? (
-                    <p className="text-[11px] text-zinc-500 p-2">No files yet.</p>
-                  ) : (
-                    files.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setSelectedFileId(f.id)}
-                        className={`w-full px-2 py-1.5 rounded text-left text-xs font-mono truncate transition-colors ${
-                          selectedFileId === f.id
-                            ? 'bg-zinc-200 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa] font-medium'
-                            : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-                        }`}
-                      >
-                        {f.path}
-                        {dirtyFileIds.has(f.id) ? ' *' : ''}
-                      </button>
-                    ))
-                  )}
+            {((mobilePane === 'code' && rightTab === 'code') || rightTab === 'code') && (
+              <div className={`h-full flex-col ${mobilePane === 'code' && rightTab === 'code' ? 'flex' : 'hidden'} ${rightTab === 'code' ? 'lg:flex' : 'lg:hidden'}`}>
+                <div className="lg:hidden px-3 h-10 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] flex items-center justify-between gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRightTab('files')}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    All files
+                  </button>
+                  <span className="text-xs font-mono text-zinc-500 truncate max-w-[180px]">
+                    {selectedFile?.path ?? 'Code'}
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <CodeEditor
-                    file={selectedFile}
-                    isDirty={selectedFile ? dirtyFileIds.has(selectedFile.id) : false}
-                    onChange={handleFileChange}
-                    onSave={() => void handleSaveFile()}
-                  />
+                <div className="flex-1 min-h-0 flex">
+                  <div className="hidden sm:flex flex-col w-48 shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] overflow-y-auto p-2 space-y-0.5">
+                    {files.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500 p-2">No files yet.</p>
+                    ) : (
+                      files.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setSelectedFileId(f.id)}
+                          className={`w-full px-2 py-1.5 rounded text-left text-xs font-mono truncate transition-colors ${
+                            selectedFileId === f.id
+                              ? 'bg-zinc-200 dark:bg-zinc-800 text-[#09090b] dark:text-[#fafafa] font-medium'
+                              : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                          }`}
+                        >
+                          {f.path}
+                          {dirtyFileIds.has(f.id) ? ' *' : ''}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <CodeEditor
+                      file={selectedFile}
+                      isDirty={selectedFile ? dirtyFileIds.has(selectedFile.id) : false}
+                      onChange={handleFileChange}
+                      onSave={() => void handleSaveFile()}
+                    />
+                  </div>
                 </div>
               </div>
             )}
 
             {/* Files explorer view */}
-            {rightTab === 'files' && (
-              <div className="hidden lg:flex flex-col h-full bg-white dark:bg-[#0b0b0d] p-6 overflow-y-auto space-y-5">
+            {((mobilePane === 'code' && rightTab === 'files') || rightTab === 'files') && (
+              <div className={`flex-col h-full bg-white dark:bg-[#0b0b0d] p-4 sm:p-6 overflow-y-auto space-y-5 ${mobilePane === 'code' && rightTab === 'files' ? 'flex' : 'hidden'} ${rightTab === 'files' ? 'lg:flex' : 'lg:hidden'}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h2 className="font-display text-sm font-semibold">Project files</h2>
@@ -2872,6 +2976,96 @@ export function WorkspacePage() {
           </div>
         </section>
       </div>
+
+      {/* Sleek 5-icon Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Workspace mobile navigation"
+        className="lg:hidden shrink-0 border-t border-zinc-200 dark:border-zinc-800/90 bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-5 h-13">
+          <button
+            type="button"
+            onClick={() => setMobilePane('chat')}
+            aria-label="Chat"
+            aria-current={mobilePane === 'chat' ? 'page' : undefined}
+            className={`relative flex items-center justify-center transition-colors ${
+              mobilePane === 'chat'
+                ? 'text-violet-600 dark:text-violet-400'
+                : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200'
+            }`}
+          >
+            {mobilePane === 'chat' && (
+              <span className="absolute top-0 left-3 right-3 h-[2px] rounded-full bg-violet-600 dark:bg-violet-400" />
+            )}
+            <MessageSquare className="w-5 h-5" strokeWidth={mobilePane === 'chat' ? 2.1 : 1.7} />
+            {streaming && mobilePane !== 'chat' && (
+              <span className="absolute top-2.5 right-[28%] w-1.5 h-1.5 rounded-full bg-violet-500" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobilePane('preview');
+              setRightTab('preview');
+            }}
+            aria-label="Preview"
+            aria-current={mobilePane === 'preview' ? 'page' : undefined}
+            className={`relative flex items-center justify-center transition-colors ${
+              mobilePane === 'preview'
+                ? 'text-violet-600 dark:text-violet-400'
+                : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200'
+            }`}
+          >
+            {mobilePane === 'preview' && (
+              <span className="absolute top-0 left-3 right-3 h-[2px] rounded-full bg-violet-600 dark:bg-violet-400" />
+            )}
+            <Eye className="w-5 h-5" strokeWidth={mobilePane === 'preview' ? 2.1 : 1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (workspaceViewMode === 'simple') setViewMode('full');
+              setMobilePane('code');
+              setRightTab((prev) => (prev === 'code' ? 'code' : 'files'));
+            }}
+            aria-label="Files"
+            aria-current={mobilePane === 'code' ? 'page' : undefined}
+            className={`relative flex items-center justify-center transition-colors ${
+              mobilePane === 'code'
+                ? 'text-violet-600 dark:text-violet-400'
+                : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200'
+            }`}
+          >
+            {mobilePane === 'code' && (
+              <span className="absolute top-0 left-3 right-3 h-[2px] rounded-full bg-violet-600 dark:bg-violet-400" />
+            )}
+            <FolderOpen className="w-5 h-5" strokeWidth={mobilePane === 'code' ? 2.1 : 1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/database')}
+            aria-label="Database"
+            className="relative flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200 transition-colors"
+          >
+            <Database className="w-5 h-5" strokeWidth={1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSyncDeploy(true)}
+            aria-label="Deploy"
+            className="relative flex items-center justify-center text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200 transition-colors"
+          >
+            <Rocket className="w-5 h-5" strokeWidth={1.7} />
+            {files.length > 0 && latestDeployment.status === 'ready' && (
+              <span className="absolute top-2.5 right-[28%] w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            )}
+          </button>
+        </div>
+      </nav>
 
       {showSnapshots && (
         <SnapshotsModal

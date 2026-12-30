@@ -22,62 +22,76 @@ import {
 } from '../components/LandingInteractiveSections';
 import { ScrollReveal } from '../components/ScrollReveal';
 import { SiteFooter } from '../components/SiteFooter';
+import { PageMediaBanner, StudioCardCover } from '../components/PageMediaBanner';
+import { GroqProductionModelsPanel } from '../components/StandardsCard';
 import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
 import { useApp } from '../context/AppContext';
 import { listPublishedTemplates } from '../services/templatesService';
 import type { AiMode, PromptAttachment, RoutePath, TemplateItem } from '../types';
+import { APP_BLUEPRINTS, PLATFORM_BRAND_ECOSYSTEM } from '../utils/appBlueprints';
+import aiRouterImg from '../assets/images/ai_router_monolith_1798626020667.jpg';
+import buildBusinessImg from '../assets/images/build_business_mono_1798392392048.jpg';
+import buildPortalsImg from '../assets/images/build_portals_mono_1798392392623.jpg';
+import buildProductivityImg from '../assets/images/build_productivity_mono_1798392393637.jpg';
+import buildWebappsImg from '../assets/images/build_webapps_mono_1798392393060.jpg';
+import buildWebsitesImg from '../assets/images/build_websites_mono_1798392391236.jpg';
+import heroMonolithImg from '../assets/images/landing_hero_monolith_1798392391317.jpg';
+import studioShowcaseImg from '../assets/images/hero_studio_monochrome_1798229343318.jpg';
+import templateAnalyticsImg from '../assets/images/template_analytics_mono_1798229342857.jpg';
+import templateCommerceImg from '../assets/images/template_commerce_mono_1798229343221.jpg';
+import templateSaasImg from '../assets/images/template_saas_mono_1798229344716.jpg';
 
-const HERO_MONOLITH_IMAGE = '/src/assets/images/landing_hero_monolith_1798392391317.jpg';
-const STUDIO_SHOWCASE_IMAGE = '/src/assets/images/hero_studio_monochrome_1798229343318.jpg';
+const HERO_MONOLITH_IMAGE = heroMonolithImg;
+const STUDIO_SHOWCASE_IMAGE = studioShowcaseImg;
 
 const BUILD_CATEGORIES = [
   {
     title: 'Professional websites',
     description: 'Editorial marketing sites, product launches, portfolios, and company homepages built with clean responsive layouts.',
-    image: '/src/assets/images/build_websites_mono_1798392391236.jpg',
+    image: buildWebsitesImg,
     alt: 'Layered monochrome architectural plates representing professional websites',
   },
   {
     title: 'Web applications',
     description: 'Interactive client-side and full-stack interfaces with multi-file structure, real code editing, and live previews.',
-    image: '/src/assets/images/build_webapps_mono_1798392393060.jpg',
+    image: buildWebappsImg,
     alt: 'Modular anodized graphite blocks representing web applications',
   },
   {
     title: 'Business management systems',
     description: 'Internal workflows, operational trackers, client records, and structured administrative consoles tailored to your team.',
-    image: '/src/assets/images/build_business_mono_1798392392048.jpg',
+    image: buildBusinessImg,
     alt: 'Stacked matte graphite plates representing business management systems',
   },
   {
     title: 'Analytics dashboards',
     description: 'Clear reporting views, structured KPI tables, interactive filters, and tabular data displays built for fast decisions.',
-    image: '/src/assets/images/template_analytics_mono_1798229342857.jpg',
+    image: templateAnalyticsImg,
     alt: 'Brushed monochrome architectural fins representing analytics dashboards',
   },
   {
     title: 'Customer portals',
     description: 'Dedicated self-service spaces for accounts, documentation, project visibility, and authenticated client workflows.',
-    image: '/src/assets/images/build_portals_mono_1798392392623.jpg',
+    image: buildPortalsImg,
     alt: 'Concentric brushed silver and smoked glass arches representing customer portals',
   },
   {
     title: 'SaaS platforms',
     description: 'Multi-page software foundations with workspace navigation, onboarding flows, settings panels, and clean pricing pages.',
-    image: '/src/assets/images/template_saas_mono_1798229344716.jpg',
+    image: templateSaasImg,
     alt: 'Minimalist monochrome software architecture visual representing SaaS platforms',
   },
   {
     title: 'Online stores',
     description: 'Product catalogues, collection browsing, detailed item views, and responsive storefront layouts designed for clarity.',
-    image: '/src/assets/images/template_commerce_mono_1798229343221.jpg',
+    image: templateCommerceImg,
     alt: 'Refined monochrome retail visual representing online stores',
   },
   {
     title: 'Productivity tools',
     description: 'Focused planners, content workspaces, calculators, note systems, and daily utilities that run cleanly in the browser.',
-    image: '/src/assets/images/build_productivity_mono_1798392393637.jpg',
+    image: buildProductivityImg,
     alt: 'Aligned matte black ceramic blocks and titanium sliders representing productivity tools',
   },
 ] as const;
@@ -87,19 +101,22 @@ const PLATFORM_FEATURES = [
     icon: Sparkles,
     title: 'AI-powered application generation',
     body: 'Move from a written brief to a structured, multi-file application with Plan mode for clarifying architecture and Build mode for generating complete files.',
-    availability: 'Available now',
+    availability: 'Auto (Groq) & Paid models',
+    brandLogos: ['groq', 'gemini', 'openai', 'anthropic'] as const,
   },
   {
     icon: Code2,
     title: 'Intelligent code generation and editing',
     body: 'Inspect generated source files directly, review diffs before applying changes, and edit HTML, CSS, JavaScript, and SQL inside the built-in editor.',
     availability: 'Available now',
+    brandLogos: ['react', 'typescript', 'tailwind'] as const,
   },
   {
     icon: SlidersHorizontal,
     title: 'Visual design and editing tools',
     body: 'Select elements directly inside the live preview to refine copy, colours, typography, and layout, or capture and annotate screenshots for targeted AI updates.',
     availability: 'Available now',
+    brandLogos: ['figma', 'vite'] as const,
   },
   {
     icon: Eye,
@@ -471,22 +488,33 @@ export function LandingPage() {
             />
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-zinc-400">
-            <span>Natural-language planning</span>
-            <span aria-hidden="true" className="text-zinc-700">·</span>
-            <span>Real source code generation</span>
-            <span aria-hidden="true" className="text-zinc-700">·</span>
-            <span>Visual editing &amp; live previews</span>
-            <span aria-hidden="true" className="text-zinc-700">·</span>
-            <span>Testing &amp; deployment tools</span>
-            <span aria-hidden="true" className="text-zinc-700">·</span>
-            <button
-              type="button"
-              onClick={() => navigate('/templates')}
-              className="text-zinc-200 hover:text-[#fafafa] underline underline-offset-4 transition-colors"
-            >
-              Explore Gallery
-            </button>
+          <div className="mt-7 pt-6 border-t border-zinc-800/70 flex flex-col items-center gap-4">
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5">
+              {PLATFORM_BRAND_ECOSYSTEM.map((item) => (
+                <span
+                  key={item.id}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
+                >
+                  <ProviderLogo providerId={item.id} size={14} bare />
+                  <span>{item.label}</span>
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs text-zinc-500">
+              <span>Auto router (Groq)</span>
+              <span aria-hidden="true" className="text-zinc-700">·</span>
+              <span>Real multi-file code</span>
+              <span aria-hidden="true" className="text-zinc-700">·</span>
+              <span>Live sandbox preview</span>
+              <span aria-hidden="true" className="text-zinc-700">·</span>
+              <button
+                type="button"
+                onClick={() => navigate('/templates')}
+                className="text-zinc-200 hover:text-[#fafafa] underline underline-offset-4 transition-colors"
+              >
+                Explore Gallery
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -666,11 +694,11 @@ export function LandingPage() {
               </h2>
             </div>
             <p className="text-sm text-zinc-400 max-w-md leading-relaxed">
-              Genuine studio workflows and live templates published inside AigoBuild. No fabricated demos or invented customer projects.
+              Real workspace tools, live AI model routing, and inspectable multi-file builds—from first prompt to production.
             </p>
           </div>
 
-          <div className="grid lg:grid-cols-12 gap-6 items-stretch mb-16">
+          <div className="grid lg:grid-cols-12 gap-6 items-stretch mb-10">
             <div className="lg:col-span-8 rounded-2xl overflow-hidden border border-zinc-800/90 bg-zinc-950 min-h-[280px]">
               <MonochromeMedia
                 src={STUDIO_SHOWCASE_IMAGE}
@@ -699,15 +727,67 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* Live Published Templates — Zero fake or placeholder templates */}
+          {/* Transparent AI Model Routing Showcase */}
+          <div className="mb-16">
+            <PageMediaBanner
+              compact
+              tone="dark"
+              eyebrow="AI Model Routing"
+              title="Auto (Groq) routing & individual paid models"
+              description="Auto routes through fast Groq models using standard credits with zero silent paid fallback. Eligible plans can pick Gemini, OpenAI, or Claude individually with clear credit costs."
+              imageSrc={aiRouterImg}
+              imageAlt="Anodized aluminum routing prism representing AigoBuild AI model selection"
+              logos={['auto', 'groq', 'llama', 'gemini', 'openai', 'anthropic']}
+              actions={
+                <button
+                  type="button"
+                  onClick={() => navigate('/pricing')}
+                  className="h-9 px-4 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  Compare model access
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              }
+            />
+            <div className="mt-5">
+              <GroqProductionModelsPanel />
+            </div>
+            <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                { logo: 'lighthouse', title: 'Core Web Vitals', detail: 'LCP ≤ 2.5s · INP ≤ 200ms · CLS ≤ 0.1', route: '/performance' as RoutePath },
+                { logo: 'owasp', title: 'OWASP Top 10', detail: 'Access control, XSS & secret checks', route: '/security' as RoutePath },
+                { logo: 'openapi', title: 'OpenAPI 3.1', detail: 'RFC 9457 errors & idempotent REST', route: '/api-builder' as RoutePath },
+                { logo: 'playwright', title: 'Automated QA', detail: '390px probes & mobile checks', route: '/testing' as RoutePath },
+              ].map((std) => (
+                <button
+                  key={std.title}
+                  type="button"
+                  onClick={() => navigate(std.route)}
+                  className="text-left rounded-xl border border-zinc-800 bg-[#111113] hover:border-zinc-600 p-3.5 transition-colors flex items-start gap-2.5"
+                >
+                  <ProviderLogo providerId={std.logo} size={26} />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#fafafa] truncate">{std.title}</p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">{std.detail}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Published Templates or Ready-to-Build App Blueprints */}
           <div className="space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4 border-t border-zinc-800/80 pt-10">
               <div>
                 <h3 className="font-display text-xl lg:text-2xl font-semibold tracking-tight">
-                  Published Template Gallery
+                  {publishedTemplates.length > 0
+                    ? 'Published Template Gallery'
+                    : 'Start with an App Blueprint'}
                 </h3>
                 <p className="text-sm text-zinc-400 mt-1.5">
-                  Starter foundations published directly inside AigoBuild. Preview live or create your own independent copy.
+                  {publishedTemplates.length > 0
+                    ? 'Starter foundations published directly inside AigoBuild. Preview live or create your own independent copy.'
+                    : 'Open a real, structured brief straight inside AI Workspace to generate your own private application.'}
                 </p>
               </div>
               <button
@@ -721,14 +801,45 @@ export function LandingPage() {
             </div>
 
             {publishedTemplates.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 bg-[#111113]/50 px-6 py-12 text-center space-y-2.5">
-                <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-[#0d0d10] mx-auto flex items-center justify-center">
-                  <BrandMark size={18} />
-                </div>
-                <p className="text-sm font-medium text-zinc-200">No templates published yet</p>
-                <p className="text-xs text-zinc-500 max-w-md mx-auto">
-                  Only templates intentionally published to the AigoBuild Gallery appear here. Start your own project anytime using the prompt composer above.
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {APP_BLUEPRINTS.slice(0, 6).map((bp) => (
+                  <article
+                    key={bp.id}
+                    className="group aigo-surface-hover border border-zinc-800 rounded-2xl overflow-hidden bg-[#111113] flex flex-col hover:border-zinc-500"
+                  >
+                    <StudioCardCover
+                      imageSrc={bp.imageSrc}
+                      imageAlt={bp.imageAlt}
+                      logos={bp.logos}
+                    />
+                    <div className="p-5 flex-1 flex flex-col">
+                      <div className="flex items-center gap-2 text-xs text-zinc-500 mb-2">
+                        <span>{bp.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{bp.stackLabel}</span>
+                      </div>
+                      <h4 className="font-display text-base font-semibold tracking-tight mb-1.5 text-[#fafafa]">
+                        {bp.title}
+                      </h4>
+                      <p className="text-sm text-zinc-400 leading-relaxed mb-5 flex-1">
+                        {bp.description}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate('/workspace', {
+                            pendingPrompt: bp.prompt,
+                            pendingMode: 'build',
+                          })
+                        }
+                        className="self-start h-9 px-4 rounded-lg bg-[#fafafa] text-[#09090b] text-xs font-semibold hover:bg-zinc-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        Build this
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                ))}
               </div>
             ) : (
               <div className="grid md:grid-cols-3 gap-6">

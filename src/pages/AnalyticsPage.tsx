@@ -114,7 +114,7 @@ export function AnalyticsPage() {
           description="Inspect real server-recorded AI requests, builds, deployments, and token volumes across every workspace project with zero simulated figures."
           imageSrc={analyticsPhoto}
           imageAlt="Monochrome architectural analytics grid artwork"
-          logos={['gemini', 'openai', 'anthropic', 'supabase', 'vercel', 'analytics']}
+          logos={['groq', 'gemini', 'openai', 'anthropic', 'supabase', 'vercel', 'analytics']}
         />
       </div>
       {!user ? (

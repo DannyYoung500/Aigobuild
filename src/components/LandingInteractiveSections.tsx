@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { ArrowRight, ChevronDown, LayoutGrid } from 'lucide-react';
 import type { RoutePath } from '../types';
+import buildPortalsImg from '../assets/images/build_portals_mono_1798392392623.jpg';
+import buildProductivityImg from '../assets/images/build_productivity_mono_1798392393637.jpg';
+import buildWebappsImg from '../assets/images/build_webapps_mono_1798392393060.jpg';
+import buildWebsitesImg from '../assets/images/build_websites_mono_1798392391236.jpg';
 
 export interface WorkflowStep {
   num: string;
@@ -21,7 +25,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     body: 'Explain your project in natural language. AigoBuild understands your requirements and helps turn your concept into a structured project.',
     detail:
       'Start in Plan mode to clarify goals, page structure, and data requirements before generating code. Attach screenshots, PDF briefs, or reference files up to 4 MB each.',
-    image: '/src/assets/images/build_websites_mono_1798392391236.jpg',
+    image: buildWebsitesImg,
     imageAlt: 'Layered monochrome architectural plates representing structured project planning',
     capabilities: [
       'Natural-language brief & Plan mode',
@@ -37,7 +41,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     body: 'Generate application interfaces, functionality and project components using AI.',
     detail:
       'Switch to Build mode to generate clean, multi-file HTML, CSS, JavaScript, or SQL directly into your workspace with readable diffs and inline post-build summary cards.',
-    image: '/src/assets/images/build_webapps_mono_1798392393060.jpg',
+    image: buildWebappsImg,
     imageAlt: 'Modular anodized graphite blocks representing AI-generated web application modules',
     capabilities: [
       'Multi-file source code generation',
@@ -53,7 +57,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     body: 'Edit your application, inspect changes, customise its appearance and improve its functionality.',
     detail:
       'Toggle between Simple and Full workspace views, click directly on elements in Live Preview to adjust copy or layout, and check responsiveness across desktop, tablet, and mobile.',
-    image: '/src/assets/images/build_productivity_mono_1798392393637.jpg',
+    image: buildProductivityImg,
     imageAlt: 'Aligned matte black ceramic blocks and titanium sliders representing precision visual editing',
     capabilities: [
       'Visual element selection in Live Preview',
@@ -69,7 +73,7 @@ const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     body: 'Test your application, resolve issues and prepare it for production deployment.',
     detail:
       'Run App Doctor and Preview Testing to catch broken references, mobile overflows, and runtime errors with checkpoint-backed auto-fixes, then review launch readiness for Supabase, GitHub, or Vercel.',
-    image: '/src/assets/images/build_portals_mono_1798392392623.jpg',
+    image: buildPortalsImg,
     imageAlt: 'Concentric brushed silver and smoked glass arches representing testing and production launch',
     capabilities: [
       'App Doctor & Preview Testing diagnostics',

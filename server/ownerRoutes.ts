@@ -1129,7 +1129,7 @@ ownerRouter.get('/health', (_req: Request, res: Response) => {
   }
 
   const aiProviders = [
-    { id: 'groq', name: 'Groq (Free Auto)', configured: Boolean(process.env.GROQ_API_KEY?.trim()) },
+    { id: 'groq', name: 'Groq (Auto)', configured: Boolean(process.env.GROQ_API_KEY?.trim()) },
     { id: 'gemini', name: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY') },
     { id: 'openai', name: 'OpenAI', configured: Boolean(process.env.OPENAI_API_KEY?.trim()) },
     { id: 'anthropic', name: 'Anthropic Claude', configured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()) },
