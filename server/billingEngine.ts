@@ -602,9 +602,9 @@ export function defaultCreditPolicyRules(): CreditPolicyRulesRecord {
       lowCreditWarningPercent: 80,
     },
     modelTiers: {
-      freeModels: ['gemini-helium'],
-      standardModels: ['gemini-helium', 'gpt-4o-mini'],
-      advancedModels: ['gemini-helium', 'gpt-4o-mini', 'claude-3-5-sonnet-latest'],
+      freeModels: ['gemini-helium', 'openai/gpt-oss-120b'],
+      standardModels: ['gemini-helium', 'openai/gpt-oss-120b', 'gpt-4o-mini'],
+      advancedModels: ['gemini-helium', 'openai/gpt-oss-120b', 'gpt-4o-mini', 'claude-3-5-sonnet-latest'],
       noSilentPaidFallbackForFree: true,
     },
     publishedBadge: {

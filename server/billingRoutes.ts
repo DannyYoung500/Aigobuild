@@ -1050,7 +1050,7 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
     quantity: z.number().int().min(1).max(50).optional(),
     upscale: z.boolean().optional(),
     backgroundRemoval: z.boolean().optional(),
-    model: z.string().trim().min(1).max(80).optional().default('gemini-helium'),
+    model: z.string().trim().min(1).max(80).optional().default('auto'),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -1072,7 +1072,17 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
     upscale: parsed.data.upscale,
     backgroundRemoval: parsed.data.backgroundRemoval,
   });
-  const modelCheck = isModelAllowedForPlan({ plan, requestedModel: parsed.data.model, policy });
+  const modelCheck = parsed.data.model === 'auto'
+    ? (() => {
+        const freeModels = ['gemini-helium', 'openai/gpt-oss-120b'];
+        const checks = freeModels.map((model) => isModelAllowedForPlan({ plan, requestedModel: model, policy }));
+        const allowed = checks.some((check) => check.allowed);
+        return {
+          allowed,
+          reason: allowed ? undefined : 'Your plan does not currently include an approved free Auto model.',
+        };
+      })()
+    : isModelAllowedForPlan({ plan, requestedModel: parsed.data.model, policy });
   const wallet = getWalletBuckets(balance);
   const sufficientCredits = wallet.availableCredits === null || wallet.availableCredits >= est.estimatedCredits;
 

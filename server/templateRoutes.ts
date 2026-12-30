@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getSupabaseAdminConfig as resolveSupabaseAdminConfig } from './supabaseAdminConfig.ts';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireOwner } from './ownerAuth.ts';
@@ -77,10 +78,7 @@ const CreateTemplateSchema = z.object({
 const UpdateTemplateSchema = CreateTemplateSchema.partial();
 
 function getSupabaseAdminConfig(): { url: string; serviceRoleKey: string } | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '') || '';
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
-  if (!url || !serviceRoleKey || !/^https:\/\//i.test(url)) return null;
-  return { url, serviceRoleKey };
+  return resolveSupabaseAdminConfig();
 }
 
 function fromSupabaseRow(row: Record<string, unknown>): PlatformTemplateRecord {

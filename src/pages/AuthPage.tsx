@@ -34,7 +34,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       if (isSignUp) {
         const result = await signUpWithEmail(displayName, email, password);
         if (result.confirmationRequired) {
-          setFormNotice('Your account has been created. Check your inbox for the Supabase confirmation link, then return here to sign in.');
+          setFormNotice('Your account has been created. Check your inbox for the confirmation link, then return here to sign in.');
           setPassword('');
           setConfirmPassword('');
           return;

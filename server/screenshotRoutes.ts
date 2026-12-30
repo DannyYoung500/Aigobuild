@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import { getSupabaseAdminConfig } from './supabaseAdminConfig.ts';
 import { z } from 'zod';
 import { tryExtractAuth } from './auth.ts';
 
@@ -18,12 +19,7 @@ const UploadScreenshotSchema = z.object({
 });
 
 function getSupabaseServerConfig(): { url: string; serviceRoleKey: string } | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '') || '';
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
-  if (!url || !serviceRoleKey || !url.startsWith('https://')) {
-    return null;
-  }
-  return { url, serviceRoleKey };
+  return getSupabaseAdminConfig();
 }
 
 function safeId(raw: string): string | null {
