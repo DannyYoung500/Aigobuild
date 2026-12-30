@@ -241,33 +241,13 @@ export function RichSelect<T extends string = string>({
   );
 }
 
-const PROVIDER_META: Record<
-  AiProvider,
-  { label: string; tagline: string }
-> = {
-  gemini: {
-    label: 'Google Gemini',
-    tagline: 'Fast multimodal builds & previews',
-  },
-  openai: {
-    label: 'OpenAI GPT',
-    tagline: 'Structured code & full-stack apps',
-  },
-  anthropic: {
-    label: 'Anthropic Claude',
-    tagline: 'Complex refactors & UI precision',
-  },
-};
-
 export function ProviderModelSelector({
   value,
   onChange,
-  providers = [],
   size = 'xs',
   direction = 'up',
   align = 'left',
-  compactLabel = true,
-  ariaLabel = 'AI model provider',
+  ariaLabel = 'AI model selection',
   id,
 }: {
   value: AiProvider;
@@ -280,34 +260,19 @@ export function ProviderModelSelector({
   ariaLabel?: string;
   id?: string;
 }) {
-  const options: RichSelectOption<AiProvider>[] = (
-    ['gemini', 'openai', 'anthropic'] as AiProvider[]
-  ).map((pid) => {
-    const info = providers.find((p) => p.id === pid);
-    const meta = PROVIDER_META[pid];
-    const configured = info ? info.configured : undefined;
-    return {
-      value: pid,
-      label: compactLabel
-        ? pid === 'gemini'
-          ? 'Gemini'
-          : pid === 'openai'
-          ? 'OpenAI'
-          : 'Claude'
-        : meta.label,
-      description: meta.tagline,
-      logoId: pid,
-      badge: configured === false ? 'Key req.' : configured === true ? 'Ready' : undefined,
-      statusDot: configured === true ? 'online' : configured === false ? 'offline' : undefined,
-    };
-  });
+  const options: RichSelectOption<AiProvider>[] = [{
+    value: 'auto',
+    label: 'Auto',
+    description: 'Automatically selects the best available free model',
+    icon: <BrandMark size={14} />,
+  }];
 
   return (
     <div className="inline-block shrink-0">
       <RichSelect
         id={id}
-        value={value}
-        onChange={onChange}
+        value="auto"
+        onChange={() => onChange('auto')}
         options={options}
         ariaLabel={ariaLabel}
         size={size}
