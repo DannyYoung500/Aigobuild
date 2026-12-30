@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getSupabaseAdminConfig } from './supabaseAdminConfig.ts';
+import { getSupabaseAdminConfig as resolveSupabaseAdminConfig } from './supabaseAdminConfig.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,7 +64,7 @@ function parseRange(req: Request): DateRangeKey {
 }
 
 function getSupabaseAdminConfig(): { url: string; serviceRoleKey: string } | null {
-  return getSupabaseAdminConfig();
+  return resolveSupabaseAdminConfig();
 }
 
 function getStripeSecretKey(): string | null {
