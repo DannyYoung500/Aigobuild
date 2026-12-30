@@ -650,6 +650,63 @@ export function getUserEntitlementFlags(userId: string) {
   };
 }
 
+export function getUserModelAccessSummary(userId: string | null) {
+  const store = readStore();
+  const billing = getBilling(store);
+  const policy = getCreditPolicy(billing.settings);
+  if (!userId) {
+    return {
+      hasActivePlan: false,
+      planName: null as string | null,
+      modelTier: 'free' as const,
+      creditsPerChat: policy.chat.simple,
+      creditsPerBuild: policy.build.standard,
+      ownerFreeModels: policy.modelTiers.freeModels,
+      noSilentPaidFallbackForFree: policy.modelTiers.noSilentPaidFallbackForFree,
+      canAccessModel: (modelId: string, isFreeModel: boolean) => {
+        if (isFreeModel || modelId === 'auto') return { allowed: true as const };
+        return {
+          allowed: false as const,
+          reason: 'Sign in and choose a paid plan to unlock individual premium models. Auto (Free) is available now.',
+        };
+      },
+    };
+  }
+  const { plan } = getActivePlanAndBalanceForUser(userId);
+  if (!plan) {
+    return {
+      hasActivePlan: false,
+      planName: null as string | null,
+      modelTier: 'free' as const,
+      creditsPerChat: policy.chat.simple,
+      creditsPerBuild: policy.build.standard,
+      ownerFreeModels: policy.modelTiers.freeModels,
+      noSilentPaidFallbackForFree: policy.modelTiers.noSilentPaidFallbackForFree,
+      canAccessModel: (modelId: string, isFreeModel: boolean) => {
+        if (isFreeModel || modelId === 'auto') return { allowed: true as const };
+        return { allowed: true as const };
+      },
+    };
+  }
+  const flags = getPlanEntitlementFlags(plan);
+  return {
+    hasActivePlan: true,
+    planName: plan.name,
+    modelTier: flags.modelTier,
+    creditsPerChat: plan.entitlements.creditsPerChat,
+    creditsPerBuild: plan.entitlements.creditsPerBuild,
+    ownerFreeModels: policy.modelTiers.freeModels,
+    noSilentPaidFallbackForFree: policy.modelTiers.noSilentPaidFallbackForFree,
+    canAccessModel: (modelId: string, isFreeModel: boolean) => {
+      if (isFreeModel || modelId === 'auto') return { allowed: true as const };
+      const check = isModelAllowedForPlan({ plan, requestedModel: modelId, policy });
+      return check.allowed
+        ? { allowed: true as const }
+        : { allowed: false as const, reason: check.reason || `Upgrade from ${plan.name} to unlock ${modelId}.` };
+    },
+  };
+}
+
 export function reserveUserAiCredits(input: {
   userId: string;
   workspaceId: string | null;

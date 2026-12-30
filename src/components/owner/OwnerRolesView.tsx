@@ -3,6 +3,7 @@ import { Check, Lock, Plus, RefreshCw, Shield, Trash2 } from 'lucide-react';
 import type { OwnerRolesResponse, PlatformStaffRoleId } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { RichSelect } from '../RichSelect';
 
 const ROLE_META: Record<PlatformStaffRoleId, { label: string; desc: string }> = {
   owner: { label: 'Owner', desc: 'Immutable full platform control' },
@@ -203,18 +204,19 @@ export function OwnerRolesView() {
                 placeholder="Display name"
                 className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
               />
-              <select
+              <RichSelect
+                ariaLabel="Staff role"
                 value={role}
-                onChange={(e) => setRole(e.target.value as Exclude<PlatformStaffRoleId, 'owner'>)}
-                aria-label="Staff role"
-                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
-              >
-                {EDITABLE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_META[r].label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setRole(val as Exclude<PlatformStaffRoleId, 'owner'>)}
+                size="sm"
+                triggerClassName="min-w-[140px] bg-zinc-50 dark:bg-[#09090b]"
+                menuClassName="min-w-[230px]"
+                options={EDITABLE_ROLES.map((r) => ({
+                  value: r,
+                  label: ROLE_META[r].label,
+                  description: ROLE_META[r].desc,
+                }))}
+              />
               <input
                 type="text"
                 value={note}

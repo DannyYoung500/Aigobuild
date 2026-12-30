@@ -1066,40 +1066,46 @@ export function DeploymentsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium block">AigoBuild project</label>
-                  <select
+                  <RichSelect
+                    ariaLabel="AigoBuild project"
                     value={selectedProjectId}
-                    onChange={(e) => setSelectedProjectId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs"
-                  >
-                    {projects.length === 0 ? (
-                      <option value="">No projects available</option>
-                    ) : (
-                      projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.fileCount} files)
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    onChange={setSelectedProjectId}
+                    size="md"
+                    disabled={projects.length === 0}
+                    placeholder="No projects available"
+                    triggerClassName="w-full"
+                    menuClassName="min-w-full"
+                    options={projects.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                      description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'}`,
+                      icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
+                    }))}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium block">Target repository</label>
                   {repos.length > 0 ? (
-                    <select
+                    <RichSelect
+                      ariaLabel="Target repository"
                       value={targetRepo}
-                      onChange={(e) => {
-                        setTargetRepo(e.target.value);
-                        const match = repos.find((r) => r.fullName === e.target.value);
+                      onChange={(val) => {
+                        setTargetRepo(val);
+                        const match = repos.find((r) => r.fullName === val);
                         if (match) setTargetBranch(match.defaultBranch || 'main');
                       }}
-                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono"
-                    >
-                      {repos.map((r) => (
-                        <option key={r.id} value={r.fullName}>
-                          {r.fullName} {r.private ? '(private)' : '(public)'}
-                        </option>
-                      ))}
-                    </select>
+                      size="md"
+                      searchable={repos.length > 6}
+                      triggerClassName="w-full font-mono"
+                      menuClassName="min-w-full"
+                      options={repos.map((r) => ({
+                        value: r.fullName,
+                        label: r.fullName,
+                        description: r.private ? 'Private repository' : 'Public repository',
+                        logoId: 'github',
+                        badge: r.private ? 'Private' : 'Public',
+                      }))}
+                    />
                   ) : (
                     <input
                       type="text"

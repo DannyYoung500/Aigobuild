@@ -10,6 +10,7 @@ import {
   removeCustomPrompt,
   type PromptBlueprint,
 } from '../utils/promptLibrary';
+import { RichSelect } from './RichSelect';
 
 const CATEGORIES: Array<'All' | PromptBlueprint['category']> = [
   'All',
@@ -130,15 +131,18 @@ export function PromptLibraryModal({
                   aria-label="Prompt title"
                   className="h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#09090b] text-xs"
                 />
-                <select
+                <RichSelect
+                  ariaLabel="Default AI mode"
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as AiMode)}
-                  aria-label="Default AI mode"
-                  className="h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#09090b] text-xs"
-                >
-                  <option value="build">Build mode</option>
-                  <option value="plan">Plan mode</option>
-                </select>
+                  onChange={(val) => setMode(val as AiMode)}
+                  size="sm"
+                  align="right"
+                  triggerClassName="w-full bg-white dark:bg-[#09090b]"
+                  options={[
+                    { value: 'build', label: 'Build mode', description: 'Generate runnable files' },
+                    { value: 'plan', label: 'Plan mode', description: 'Clarify scope first' },
+                  ]}
+                />
               </div>
               <textarea
                 required

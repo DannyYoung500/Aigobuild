@@ -1,7 +1,9 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
 import type { DailySeriesPoint, OwnerOverviewResponse, OwnerSection } from '../../ownerTypes';
 import type { Project } from '../../types';
+import { PageMediaBanner } from '../PageMediaBanner';
 import { ProviderLogo } from '../ProviderLogo';
+import ownerHeroPhoto from '../../assets/images/landing_hero_monolith_1798392391317.jpg';
 import { MonochromeAreaChart, MonochromeBarChart } from './OwnerCharts';
 
 function formatBytes(bytes: number | null): string {
@@ -99,23 +101,27 @@ export function OwnerOverviewView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-semibold tracking-tight">Platform Overview</h2>
-          <p className="text-xs text-zinc-500 mt-1">
-            Live metrics sourced from {data.dataSources.authProvider} auth, Cloud Firestore, and the AigoBuild server store.
-            {data.health.maintenanceMode ? ' Maintenance mode is currently active.' : ''}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="h-8 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-900 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
+      <PageMediaBanner
+        compact
+        eyebrow="Owner Console"
+        title="Platform Overview"
+        description={`Live metrics sourced from ${data.dataSources.authProvider} auth, Cloud Firestore, and the AigoBuild server store.${
+          data.health.maintenanceMode ? ' Maintenance mode is currently active.' : ''
+        }`}
+        imageSrc={ownerHeroPhoto}
+        imageAlt="Monochrome architectural studio monolith artwork"
+        logos={['gemini', 'openai', 'anthropic', 'supabase', 'github', 'vercel', 'stripe', 'paystack']}
+        actions={
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="h-8 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        }
+      />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">

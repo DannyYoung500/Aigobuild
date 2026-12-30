@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { RichSelect } from '../RichSelect';
 import {
   createOwnerTemplate,
   deleteOwnerTemplate,
@@ -294,20 +295,18 @@ export function OwnerTemplatesView({
               <label htmlFor="tpl-cat" className="text-[11px] text-zinc-500">
                 Category
               </label>
-              <select
+              <RichSelect
                 id="tpl-cat"
+                ariaLabel="Template category"
                 value={draft.category}
-                onChange={(e) =>
-                  setDraft({ ...draft, category: e.target.value as TemplateItem['category'] })
+                onChange={(val) =>
+                  setDraft({ ...draft, category: val as TemplateItem['category'] })
                 }
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-              >
-                {PUBLISH_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+                size="sm"
+                triggerClassName="w-full bg-white dark:bg-[#0d0d10]"
+                menuClassName="min-w-full"
+                options={PUBLISH_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+              />
             </div>
 
             <div className="space-y-1">
@@ -356,20 +355,18 @@ export function OwnerTemplatesView({
               <label htmlFor="tpl-schematic" className="text-[11px] text-zinc-500">
                 Fallback wireframe
               </label>
-              <select
+              <RichSelect
                 id="tpl-schematic"
+                ariaLabel="Template schematic"
                 value={draft.schematic}
-                onChange={(e) =>
-                  setDraft({ ...draft, schematic: e.target.value as TemplateItem['schematic'] })
+                onChange={(val) =>
+                  setDraft({ ...draft, schematic: val as TemplateItem['schematic'] })
                 }
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs"
-              >
-                {TEMPLATE_SCHEMATICS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+                size="sm"
+                triggerClassName="w-full bg-white dark:bg-[#0d0d10]"
+                menuClassName="min-w-full"
+                options={TEMPLATE_SCHEMATICS.map((s) => ({ value: s.id, label: s.label }))}
+              />
             </div>
 
             <label className="flex items-center gap-2 text-xs self-end h-9 cursor-pointer">

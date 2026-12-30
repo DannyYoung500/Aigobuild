@@ -5,6 +5,7 @@ import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
 import type { Project } from '../../types';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { RichSelect } from '../RichSelect';
 
 interface UserDetailResponse {
   user: OwnerUserRow;
@@ -261,17 +262,20 @@ export function OwnerUsersView({ projects }: { projects: Project[] }) {
               </button>
             ))}
           </div>
-          <select
-            aria-label="Sort users"
+          <RichSelect
+            ariaLabel="Sort users"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs"
-          >
-            <option value="recent">Newest first</option>
-            <option value="activity">Recent activity</option>
-            <option value="usage">Highest AI usage</option>
-            <option value="email">Email (A–Z)</option>
-          </select>
+            onChange={(val) => setSortBy(val as typeof sortBy)}
+            size="xs"
+            align="right"
+            triggerClassName="min-w-[140px]"
+            options={[
+              { value: 'recent', label: 'Newest first' },
+              { value: 'activity', label: 'Recent activity' },
+              { value: 'usage', label: 'Highest AI usage' },
+              { value: 'email', label: 'Email (A–Z)' },
+            ]}
+          />
         </div>
       </div>
 
@@ -484,17 +488,20 @@ export function OwnerUsersView({ projects }: { projects: Project[] }) {
                       <label htmlFor="owner-user-risk" className="text-[11px] text-zinc-500 block">
                         Risk / review flag
                       </label>
-                      <select
+                      <RichSelect
                         id="owner-user-risk"
+                        ariaLabel="User risk level"
                         value={ctrlRisk}
-                        onChange={(e) => setCtrlRisk(e.target.value as OwnerUserRiskFlag)}
-                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#09090b] text-xs"
-                      >
-                        <option value="normal">Normal</option>
-                        <option value="trusted">Trusted</option>
-                        <option value="watch">Watch</option>
-                        <option value="restricted">Restricted</option>
-                      </select>
+                        onChange={(val) => setCtrlRisk(val as OwnerUserRiskFlag)}
+                        size="xs"
+                        triggerClassName="w-full bg-white dark:bg-[#09090b]"
+                        options={[
+                          { value: 'normal', label: 'Normal', statusDot: 'muted' },
+                          { value: 'trusted', label: 'Trusted', statusDot: 'online' },
+                          { value: 'watch', label: 'Watch', statusDot: 'muted' },
+                          { value: 'restricted', label: 'Restricted', statusDot: 'offline' },
+                        ]}
+                      />
                     </div>
                   </div>
                   <div className="space-y-1">

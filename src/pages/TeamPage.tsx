@@ -12,6 +12,7 @@ import {
 import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
 import { PageMediaBanner } from '../components/PageMediaBanner';
+import { RichSelect } from '../components/RichSelect';
 import teamPhoto from '../assets/images/build_business_mono_1798392392048.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
@@ -422,20 +423,21 @@ export function TeamPage() {
                             {m.role}
                           </span>
                         ) : (
-                          <select
+                          <RichSelect
+                            ariaLabel={`Role for ${m.email}`}
                             value={m.role}
-                            onChange={(e) =>
-                              void handleRoleChange(
-                                m.uid,
-                                e.target.value as 'admin' | 'editor' | 'viewer'
-                              )
+                            onChange={(val) =>
+                              void handleRoleChange(m.uid, val as 'admin' | 'editor' | 'viewer')
                             }
-                            className="h-8 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono"
-                          >
-                            <option value="admin">admin</option>
-                            <option value="editor">editor</option>
-                            <option value="viewer">viewer</option>
-                          </select>
+                            size="xs"
+                            align="right"
+                            triggerClassName="font-mono min-w-[96px]"
+                            options={[
+                              { value: 'admin', label: 'admin', description: 'Manage connectors & team' },
+                              { value: 'editor', label: 'editor', description: 'Build & deploy apps' },
+                              { value: 'viewer', label: 'viewer', description: 'Read-only access' },
+                            ]}
+                          />
                         )}
                         {m.role !== 'owner' && (canManage || m.uid === user.uid) && (
                           <button
@@ -469,18 +471,20 @@ export function TeamPage() {
                     className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs disabled:opacity-40"
                   />
                   <div className="flex gap-2">
-                    <select
+                    <RichSelect
+                      ariaLabel="Invitation role"
                       value={inviteRole}
                       disabled={!canManage}
-                      onChange={(e) =>
-                        setInviteRole(e.target.value as 'admin' | 'editor' | 'viewer')
-                      }
-                      className="flex-1 h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono disabled:opacity-40"
-                    >
-                      <option value="viewer">viewer (read only)</option>
-                      <option value="editor">editor (build & deploy)</option>
-                      <option value="admin">admin (manage connectors & team)</option>
-                    </select>
+                      onChange={(val) => setInviteRole(val as 'admin' | 'editor' | 'viewer')}
+                      size="md"
+                      triggerClassName="flex-1 min-w-0 font-mono"
+                      menuClassName="min-w-[220px]"
+                      options={[
+                        { value: 'viewer', label: 'viewer', description: 'Read only' },
+                        { value: 'editor', label: 'editor', description: 'Build & deploy' },
+                        { value: 'admin', label: 'admin', description: 'Manage connectors & team' },
+                      ]}
+                    />
                     <button
                       type="submit"
                       disabled={!canManage || inviteBusy || !inviteEmail.trim()}
@@ -548,23 +552,23 @@ export function TeamPage() {
                           className="px-5 py-3 flex items-center justify-between gap-3"
                         >
                           <span className="text-xs font-medium truncate">{p.name}</span>
-                          <select
+                          <RichSelect
+                            ariaLabel={`Minimum role for ${p.name}`}
                             disabled={!canManage}
                             value={currentRole}
-                            onChange={(e) =>
-                              void handleProjectAccess(
-                                p.id,
-                                p.name,
-                                e.target.value as WorkspaceRole
-                              )
+                            onChange={(val) =>
+                              void handleProjectAccess(p.id, p.name, val as WorkspaceRole)
                             }
-                            className="h-8 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono disabled:opacity-40"
-                          >
-                            <option value="viewer">viewer+</option>
-                            <option value="editor">editor+</option>
-                            <option value="admin">admin+</option>
-                            <option value="owner">owner only</option>
-                          </select>
+                            size="xs"
+                            align="right"
+                            triggerClassName="font-mono min-w-[104px]"
+                            options={[
+                              { value: 'viewer', label: 'viewer+' },
+                              { value: 'editor', label: 'editor+' },
+                              { value: 'admin', label: 'admin+' },
+                              { value: 'owner', label: 'owner only' },
+                            ]}
+                          />
                         </li>
                       );
                     })}

@@ -3,6 +3,7 @@ import { Columns2, Download, Paperclip, X } from 'lucide-react';
 import type { ScreenshotAttachment } from '../types';
 import { triggerScreenshotDownload } from '../services/screenshotService';
 import { buildScreenshotFilename, formatBytes } from '../utils/screenshotUtils';
+import { RichSelect } from './RichSelect';
 
 export function ScreenshotViewerModal({
   screenshot,
@@ -60,22 +61,25 @@ export function ScreenshotViewerModal({
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {others.length > 0 && (
-              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                <Columns2 className="w-3.5 h-3.5" />
-                <select
-                  aria-label="Compare with previous screenshot"
+              <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                <Columns2 className="w-3.5 h-3.5 shrink-0" />
+                <RichSelect
+                  ariaLabel="Compare with previous screenshot"
                   value={compareId}
-                  onChange={(e) => setCompareId(e.target.value)}
-                  className="h-8 px-2 rounded-lg border border-zinc-700 bg-zinc-900 text-xs text-zinc-100"
-                >
-                  <option value="">Single view</option>
-                  {others.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      Compare: {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setCompareId}
+                  size="xs"
+                  align="right"
+                  triggerClassName="border-zinc-700 bg-zinc-900 text-zinc-100"
+                  menuClassName="min-w-[200px]"
+                  options={[
+                    { value: '', label: 'Single view' },
+                    ...others.map((s) => ({
+                      value: s.id,
+                      label: `Compare: ${s.label}`,
+                    })),
+                  ]}
+                />
+              </div>
             )}
 
             {onAttachToChat && (

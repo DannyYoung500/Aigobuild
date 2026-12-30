@@ -4,6 +4,7 @@ import type { OwnerPlatformSettings, OwnerSettingsResponse } from '../../ownerTy
 import { apiRequest } from '../../services/apiClient';
 import { ProviderLogo } from '../ProviderLogo';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { RichSelect } from '../RichSelect';
 
 const FEATURE_LABELS: Array<{
   key: keyof OwnerPlatformSettings['features'];
@@ -226,46 +227,54 @@ export function OwnerSettingsView({ onSettingsUpdated }: { onSettingsUpdated: ()
                 <label htmlFor="owner-ann-severity" className="text-xs font-medium block">
                   Severity
                 </label>
-                <select
+                <RichSelect
                   id="owner-ann-severity"
+                  ariaLabel="Announcement severity"
                   value={draft.announcement.severity}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setDraft({
                       ...draft,
                       announcement: {
                         ...draft.announcement,
-                        severity: e.target.value as 'info' | 'warning' | 'critical',
+                        severity: val as 'info' | 'warning' | 'critical',
                       },
                     })
                   }
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs"
-                >
-                  <option value="info">Info</option>
-                  <option value="warning">Warning / Degraded</option>
-                  <option value="critical">Critical / Incident</option>
-                </select>
+                  size="sm"
+                  triggerClassName="w-full"
+                  menuClassName="min-w-full"
+                  options={[
+                    { value: 'info', label: 'Info', description: 'General update notice', statusDot: 'online' },
+                    { value: 'warning', label: 'Warning / Degraded', description: 'Partial service impact', statusDot: 'muted' },
+                    { value: 'critical', label: 'Critical / Incident', description: 'Major outage or alert', statusDot: 'offline' },
+                  ]}
+                />
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="owner-ann-target" className="text-xs font-medium block">
                   Audience
                 </label>
-                <select
+                <RichSelect
                   id="owner-ann-target"
+                  ariaLabel="Announcement audience"
                   value={draft.announcement.target}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setDraft({
                       ...draft,
                       announcement: {
                         ...draft.announcement,
-                        target: e.target.value as 'all' | 'owners_only',
+                        target: val as 'all' | 'owners_only',
                       },
                     })
                   }
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs"
-                >
-                  <option value="all">All users (public status bar)</option>
-                  <option value="owners_only">Owners only (internal)</option>
-                </select>
+                  size="sm"
+                  triggerClassName="w-full"
+                  menuClassName="min-w-full"
+                  options={[
+                    { value: 'all', label: 'All users', description: 'Shown on Home & studio bar' },
+                    { value: 'owners_only', label: 'Owners only', description: 'Internal Owner Console notice' },
+                  ]}
+                />
               </div>
             </div>
 

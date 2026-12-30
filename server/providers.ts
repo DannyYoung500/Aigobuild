@@ -598,6 +598,36 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
   // AI
   // =========================================================================
   {
+    id: 'groq',
+    name: 'Groq',
+    category: 'AI',
+    description: 'Powers AigoBuild Free Auto mode with ultra-fast open-weight models (Llama 3.3, GPT-OSS, Llama 3.1).',
+    setupInstructions: [
+      'Open console.groq.com → API Keys and create a key.',
+      'Paste it below or configure GROQ_API_KEY in server environment secrets.',
+      'AigoBuild verifies it live against api.groq.com/openai/v1/models before saving.',
+    ],
+    scopes: ['models:read', 'chat:completions'],
+    docsUrl: 'https://console.groq.com/docs/models',
+    authMethod: 'API Key',
+    aiCapabilities: ['Powers Free Auto mode (no paid fallback)', 'Fast planning, chat, and builds'],
+    highlights: [
+      'Live API key verification against Groq models endpoint',
+      'Supports automatic rate-limit cooldown & multi-model fallback',
+      'Encrypted server-side storage — never exposed in browser code',
+    ],
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'Groq API Key',
+        placeholder: 'gsk_...',
+        type: 'password',
+        required: true,
+        helper: 'Encrypted with AES-256-GCM on the server and never sent to the browser.',
+      },
+    ],
+  },
+  {
     id: 'openai',
     name: 'OpenAI',
     category: 'AI',
@@ -919,6 +949,28 @@ export async function verifyProviderConnection(
 
   try {
     switch (provider) {
+      case 'groq': {
+        if (!clean.apiKey) {
+          return { ok: false, error: 'Groq API key is required.', hint: '••••', scopes: [], accountInfo: {}, normalizedCredentials: clean };
+        }
+        const res = await fetchWithTimeout('https://api.groq.com/openai/v1/models', {
+          headers: { Authorization: `Bearer ${clean.apiKey}` },
+        });
+        if (!res.ok) {
+          return { ok: false, error: `Groq rejected the API key (HTTP ${res.status}).`, hint: getPrimaryHint(clean), scopes: [], accountInfo: {}, normalizedCredentials: clean };
+        }
+        const data = (await res.json()) as { data?: Array<{ id?: string }> };
+        return {
+          ok: true,
+          hint: getPrimaryHint(clean),
+          scopes: ['models:read', 'chat:completions'],
+          accountInfo: {
+            modelsAccessible: String(Array.isArray(data.data) ? data.data.length : 0),
+          },
+          normalizedCredentials: clean,
+        };
+      }
+
       case 'openai': {
         if (!clean.apiKey) {
           return { ok: false, error: 'OpenAI API key is required.', hint: '••••', scopes: [], accountInfo: {}, normalizedCredentials: clean };

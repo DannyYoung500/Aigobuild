@@ -105,7 +105,7 @@ export function PageMediaBanner({
               className={`absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r ${
                 isDark
                   ? 'from-[#0f0f12]/70 via-[#0f0f12]/15 to-transparent'
-                  : 'from-white/55 via-transparent to-transparent dark:from-[#0f0f12]/70 dark:via-[#0f0f12]/15 dark:to-transparent'
+                  : 'from-white/30 via-transparent to-transparent dark:from-[#0f0f12]/70 dark:via-[#0f0f12]/15 dark:to-transparent'
               }`}
             />
           </>

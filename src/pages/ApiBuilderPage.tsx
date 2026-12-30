@@ -292,18 +292,19 @@ export function ApiBuilderPage() {
                   <label htmlFor="ep-method" className="text-[11px] text-zinc-500">
                     Method
                   </label>
-                  <select
+                  <RichSelect
                     id="ep-method"
+                    ariaLabel="HTTP method"
                     value={method}
-                    onChange={(e) => setMethod(e.target.value as HttpMethod)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                  >
-                    {METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setMethod(val as HttpMethod)}
+                    size="sm"
+                    triggerClassName="w-full font-mono"
+                    options={METHODS.map((m) => ({
+                      value: m,
+                      label: m,
+                      badge: m === 'GET' ? 'Read' : m === 'DELETE' ? 'Remove' : 'Write',
+                    }))}
+                  />
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="ep-path" className="text-[11px] text-zinc-500">

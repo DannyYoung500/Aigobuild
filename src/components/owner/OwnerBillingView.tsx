@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { RichSelect } from '../RichSelect';
 import {
   formatBillingMoney,
   type BillingCoupon,
@@ -29,7 +30,16 @@ import { OwnerCreditRulesPanel } from './OwnerCreditRulesPanel';
 
 type TabId = 'revenue' | 'plans' | 'rules' | 'credits' | 'coupons' | 'subscriptions' | 'providers' | 'settings';
 
-const AVAILABLE_MODELS = ['gemini-helium', 'gpt-4o-mini', 'claude-3-5-sonnet-latest'];
+const AVAILABLE_MODELS = [
+  'auto',
+  'llama-3.3-70b-versatile',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+  'llama-3.1-8b-instant',
+  'gemini-helium',
+  'gpt-4o-mini',
+  'claude-3-5-sonnet-latest',
+];
 
 function centsToInput(cents: number | null | undefined): string {
   if (cents === null || cents === undefined) return '';
@@ -882,14 +892,17 @@ export function OwnerBillingView() {
                 placeholder="CODE (e.g. LAUNCH20)"
                 className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-xs font-mono"
               />
-              <select
+              <RichSelect
+                ariaLabel="Coupon discount type"
                 value={newCoupon.discountType}
-                onChange={(e) => setNewCoupon({ ...newCoupon, discountType: e.target.value as 'percentage' | 'fixed' })}
-                className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-[#111113] px-3 py-2 text-xs"
-              >
-                <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed amount</option>
-              </select>
+                onChange={(val) => setNewCoupon({ ...newCoupon, discountType: val as 'percentage' | 'fixed' })}
+                size="sm"
+                triggerClassName="w-full border-zinc-300 dark:border-zinc-700 bg-[#111113]"
+                options={[
+                  { value: 'percentage', label: 'Percentage (%)' },
+                  { value: 'fixed', label: 'Fixed amount' },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-3 gap-2">
               <input
@@ -909,14 +922,17 @@ export function OwnerBillingView() {
                 onChange={(e) => setNewCoupon({ ...newCoupon, currency: e.target.value.toUpperCase() })}
                 className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-xs font-mono"
               />
-              <select
+              <RichSelect
+                ariaLabel="Coupon duration"
                 value={newCoupon.duration}
-                onChange={(e) => setNewCoupon({ ...newCoupon, duration: e.target.value as 'once' | 'recurring' })}
-                className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-[#111113] px-3 py-2 text-xs"
-              >
-                <option value="once">One-time</option>
-                <option value="recurring">Recurring</option>
-              </select>
+                onChange={(val) => setNewCoupon({ ...newCoupon, duration: val as 'once' | 'recurring' })}
+                size="sm"
+                triggerClassName="w-full border-zinc-300 dark:border-zinc-700 bg-[#111113]"
+                options={[
+                  { value: 'once', label: 'One-time' },
+                  { value: 'recurring', label: 'Recurring' },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -1034,25 +1050,23 @@ export function OwnerBillingView() {
                           </span>
                         </td>
                         <td className="py-2.5 pr-3">
-                          <select
+                          <RichSelect
+                            ariaLabel="Subscription status"
                             value={s.status}
-                            onChange={async (e) => {
+                            onChange={async (val) => {
                               await apiRequest(`/api/owner/billing/subscriptions/${encodeURIComponent(s.id)}`, {
                                 method: 'PATCH',
-                                body: { status: e.target.value },
+                                body: { status: val },
                               });
                               await loadAll();
                             }}
-                            className="rounded border border-zinc-300 dark:border-zinc-700 bg-[#111113] px-2 py-1 text-[11px]"
-                          >
-                            {['incomplete', 'trialing', 'active', 'past_due', 'grace_period', 'canceled', 'expired'].map(
-                              (st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              )
+                            size="xs"
+                            align="right"
+                            triggerClassName="border-zinc-300 dark:border-zinc-700 bg-[#111113] min-w-[116px]"
+                            options={['incomplete', 'trialing', 'active', 'past_due', 'grace_period', 'canceled', 'expired'].map(
+                              (st) => ({ value: st, label: st })
                             )}
-                          </select>
+                          />
                         </td>
                         <td className="py-2.5 text-right">
                           {grantState?.subId === s.id ? (
@@ -1157,14 +1171,17 @@ export function OwnerBillingView() {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1">
                   <span className="text-zinc-500 block">Mode</span>
-                  <select
+                  <RichSelect
+                    ariaLabel="Gateway mode"
                     value={p.mode}
-                    onChange={(e) => void handleUpdateProvider(p.provider, { mode: e.target.value as 'test' | 'live' })}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-[#0d0d10] px-2.5 py-2"
-                  >
-                    <option value="test">Test mode</option>
-                    <option value="live">Live mode</option>
-                  </select>
+                    onChange={(val) => void handleUpdateProvider(p.provider, { mode: val as 'test' | 'live' })}
+                    size="sm"
+                    triggerClassName="w-full border-zinc-300 dark:border-zinc-700 bg-[#0d0d10]"
+                    options={[
+                      { value: 'test', label: 'Test mode', statusDot: 'muted' },
+                      { value: 'live', label: 'Live mode', statusDot: 'online' },
+                    ]}
+                  />
                 </label>
                 <label className="space-y-1">
                   <span className="text-zinc-500 block">Default Currency</span>
@@ -1331,33 +1348,39 @@ export function OwnerBillingView() {
             </label>
             <label className="space-y-1">
               <span className="text-zinc-500 block">Cancellation Policy</span>
-              <select
+              <RichSelect
+                ariaLabel="Cancellation policy"
                 value={settings.cancellationPolicy}
-                onChange={(e) =>
-                  setSettings({ ...settings, cancellationPolicy: e.target.value as 'immediate' | 'period_end' })
+                onChange={(val) =>
+                  setSettings({ ...settings, cancellationPolicy: val as 'immediate' | 'period_end' })
                 }
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-[#0d0d10] px-3 py-2"
-              >
-                <option value="period_end">At period end</option>
-                <option value="immediate">Immediate</option>
-              </select>
+                size="sm"
+                triggerClassName="w-full border-zinc-300 dark:border-zinc-700 bg-[#0d0d10]"
+                options={[
+                  { value: 'period_end', label: 'At period end' },
+                  { value: 'immediate', label: 'Immediate' },
+                ]}
+              />
             </label>
             <label className="space-y-1">
               <span className="text-zinc-500 block">Credit Reset Policy</span>
-              <select
+              <RichSelect
+                ariaLabel="Credit reset policy"
                 value={settings.creditResetPolicy}
-                onChange={(e) =>
+                onChange={(val) =>
                   setSettings({
                     ...settings,
-                    creditResetPolicy: e.target.value as 'monthly' | 'billing_cycle' | 'daily',
+                    creditResetPolicy: val as 'monthly' | 'billing_cycle' | 'daily',
                   })
                 }
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-[#0d0d10] px-3 py-2"
-              >
-                <option value="monthly">Monthly</option>
-                <option value="billing_cycle">Billing cycle</option>
-                <option value="daily">Daily</option>
-              </select>
+                size="sm"
+                triggerClassName="w-full border-zinc-300 dark:border-zinc-700 bg-[#0d0d10]"
+                options={[
+                  { value: 'monthly', label: 'Monthly' },
+                  { value: 'billing_cycle', label: 'Billing cycle' },
+                  { value: 'daily', label: 'Daily' },
+                ]}
+              />
             </label>
           </div>
 
@@ -1655,23 +1678,27 @@ export function OwnerBillingView() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="space-y-1">
                   <span className="text-zinc-500 block">Model Tier</span>
-                  <select
+                  <RichSelect
+                    ariaLabel="Plan model tier"
                     value={editingPlan.entitlements?.modelTier ?? (editingPlan.isFree ? 'free' : 'standard')}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditingPlan({
                         ...editingPlan,
                         entitlements: {
                           ...editingPlan.entitlements!,
-                          modelTier: e.target.value as ModelTier,
+                          modelTier: val as ModelTier,
                         },
                       })
                     }
-                    className="w-full rounded-lg border border-zinc-700 bg-[#111113] px-2.5 py-1.5"
-                  >
-                    <option value="free">Free (no paid fallback)</option>
-                    <option value="standard">Free + Standard</option>
-                    <option value="advanced">Free + Standard + Advanced</option>
-                  </select>
+                    size="sm"
+                    triggerClassName="w-full border-zinc-700 bg-[#111113]"
+                    menuClassName="min-w-full"
+                    options={[
+                      { value: 'free', label: 'Free', description: 'No silent paid fallback' },
+                      { value: 'standard', label: 'Free + Standard', description: 'Standard model access' },
+                      { value: 'advanced', label: 'Free + Standard + Advanced', description: 'Full model catalog' },
+                    ]}
+                  />
                 </label>
                 <label className="space-y-1">
                   <span className="text-zinc-500 block">Rollover Months</span>

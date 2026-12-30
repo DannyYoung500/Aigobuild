@@ -81,6 +81,8 @@ interface HeroPromptComposerProps {
   submitting?: boolean;
   externalError?: string | null;
   headerSlot?: ReactNode;
+  modelSelector?: ReactNode;
+  footerMeta?: ReactNode;
   onSubmit: (payload: {
     prompt: string;
     mode: AiMode;
@@ -141,6 +143,8 @@ export function HeroPromptComposer({
   submitting = false,
   externalError = null,
   headerSlot,
+  modelSelector,
+  footerMeta,
   onSubmit,
 }: HeroPromptComposerProps) {
   const [prompt, setPrompt] = useState('');
@@ -435,6 +439,7 @@ export function HeroPromptComposer({
 
       <div className="relative z-30">
         <form
+          data-composer-root
           onSubmit={handleFormSubmit}
           className={`relative rounded-[26px] border backdrop-blur-xl transition-all duration-200 ${surfaceClass}`}
         >
@@ -585,9 +590,9 @@ export function HeroPromptComposer({
           </div>
         )}
 
-        {/* Sleek Single-Row Bottom Toolbar */}
-        <div className="px-3 pb-3 pt-1 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+        {/* Sleek Bottom Toolbar */}
+        <div className="px-3 pb-3 pt-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             {/* + Attachment Popover */}
             <div ref={attachMenuRef} className="relative">
               <button
@@ -715,6 +720,10 @@ export function HeroPromptComposer({
                 </div>
               )}
             </div>
+
+            {modelSelector && (
+              <div className="inline-flex items-center ml-0.5">{modelSelector}</div>
+            )}
 
             <button
               type="button"
@@ -849,9 +858,12 @@ export function HeroPromptComposer({
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-zinc-500 text-center">
-          Type <kbd className="font-mono text-[10px] px-1 py-0.5 rounded border border-zinc-300 dark:border-zinc-800">/</kbd> for commands · Enter to launch in {mode === 'plan' ? 'Plan' : 'Build'} mode
-        </p>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-zinc-500 text-center">
+          <span>
+            Type <kbd className="font-mono text-[10px] px-1 py-0.5 rounded border border-zinc-300 dark:border-zinc-800">/</kbd> for commands · Enter to launch in {mode === 'plan' ? 'Plan' : 'Build'} mode
+          </span>
+          {footerMeta}
+        </div>
       </div>
 
       <PromptLibraryModal

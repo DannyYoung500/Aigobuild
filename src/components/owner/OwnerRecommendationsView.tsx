@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react';
+import { RichSelect } from '../RichSelect';
 import type {
   OwnerAdvisorResponse,
   OwnerRecommendationCategory,
@@ -308,17 +309,20 @@ export function OwnerRecommendationsView({
                     className="h-8 w-48 pl-8 pr-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
                   />
                 </div>
-                <select
+                <RichSelect
+                  ariaLabel="Priority filter"
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value as 'all' | 'critical' | 'warning' | 'info')}
-                  aria-label="Priority filter"
-                  className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-xs"
-                >
-                  <option value="all">All priorities</option>
-                  <option value="critical">Critical</option>
-                  <option value="warning">Warning</option>
-                  <option value="info">Info</option>
-                </select>
+                  onChange={(val) => setPriority(val as 'all' | 'critical' | 'warning' | 'info')}
+                  size="xs"
+                  align="right"
+                  triggerClassName="min-w-[128px]"
+                  options={[
+                    { value: 'all', label: 'All priorities' },
+                    { value: 'critical', label: 'Critical', statusDot: 'offline' },
+                    { value: 'warning', label: 'Warning', statusDot: 'muted' },
+                    { value: 'info', label: 'Info', statusDot: 'online' },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => setShowSnoozed((prev) => !prev)}

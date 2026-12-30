@@ -38,9 +38,11 @@ export const apiRouter = Router();
 
 // --- Public status & catalog (zero secrets) ---
 apiRouter.get('/platform/status', (_req: Request, res: Response) => {
-  const aiConfigured = Boolean(
+  const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const geminiConfigured = Boolean(
     process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'
   );
+  const aiConfigured = groqConfigured || geminiConfigured;
   const settings = readStore().platformSettings;
   const publicAnnouncement =
     settings.announcement?.enabled && settings.announcement.target === 'all' && settings.announcement.message.trim()
@@ -53,7 +55,8 @@ apiRouter.get('/platform/status', (_req: Request, res: Response) => {
   res.json({
     ok: true,
     aiConfigured,
-    model: 'gemini-helium',
+    freeAutoConfigured: groqConfigured,
+    model: groqConfigured ? 'auto' : 'gemini-helium',
     persistentEncryption: isPersistentEncryptionConfigured(),
     authProvider: 'supabase',
     maintenanceMode: settings.maintenanceMode,

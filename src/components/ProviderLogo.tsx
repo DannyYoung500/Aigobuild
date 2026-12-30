@@ -15,6 +15,8 @@ export function resolveProviderLogoId(input: string | null | undefined): string 
   if (s.includes('mastercard') || s.includes('master card')) return 'mastercard';
   if (s.includes('amex') || s.includes('american express')) return 'amex';
   if (s.includes('verve')) return 'verve';
+  if (s === 'auto' || s.startsWith('auto ')) return 'auto';
+  if (s.includes('groq') || s.includes('llama') || s.includes('gpt-oss') || s.includes('qwen') || s.includes('mixtral')) return 'groq';
   if (s.includes('gemini') || s.includes('google-ai')) return 'gemini';
   if (s.includes('openai') || s.startsWith('gpt-') || s.startsWith('o1') || s.startsWith('o3')) return 'openai';
   if (s.includes('anthropic') || s.includes('claude')) return 'anthropic';
@@ -60,6 +62,8 @@ export function resolveProviderLogoId(input: string | null | undefined): string 
 export function displayBrandLabel(input: string): string {
   const key = resolveProviderLogoId(input);
   switch (key) {
+    case 'auto': return 'Auto (Free)';
+    case 'groq': return 'Groq';
     case 'gemini': return 'Google Gemini';
     case 'openai': return 'OpenAI';
     case 'anthropic': return 'Anthropic Claude';
@@ -104,6 +108,7 @@ export function displayBrandLabel(input: string): string {
     case 'tailwind': return 'Tailwind CSS';
     case 'vite': return 'Vite';
     case 'nodejs': return 'Node.js';
+    case 'auth': return 'Auth';
     default: return input;
   }
 }
@@ -281,6 +286,30 @@ export function ProviderLogo({
               </linearGradient>
             </defs>
             <path fill={`url(#gemini-${uid})`} d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12c-5.95.35-10.15 4.55-10.5 10.5-.35-5.95-4.55-10.15-10.5-10.5C7.45 11.65 11.65 7.45 12 1.5Z" />
+          </svg>
+        );
+      case 'auto':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <defs>
+              <linearGradient id={`auto-${uid}`} x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#8B5CF6" />
+                <stop offset="55%" stopColor="#F55036" />
+                <stop offset="100%" stopColor="#FB923C" />
+              </linearGradient>
+            </defs>
+            <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill={`url(#auto-${uid})`} fillOpacity="0.18" stroke={`url(#auto-${uid})`} strokeWidth="1.75" />
+            <path fill={`url(#auto-${uid})`} d="M13.2 5.6 7.5 13h3.9l-.6 5.4 5.7-7.4h-3.9l.6-5.4Z" />
+          </svg>
+        );
+      case 'groq':
+        return (
+          <svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#F55036" />
+            <path
+              d="M12.2 6.8a5.2 5.2 0 1 0 5.2 5.2v-1.2h-2.1V12a3.1 3.1 0 1 1-3.1-3.1c1.1 0 2 .55 2.58 1.38l1.73-1.22A5.18 5.18 0 0 0 12.2 6.8Zm3.1 5.2v3.6a2.3 2.3 0 0 1-2.3 2.3h-1.8V20H13a4.4 4.4 0 0 0 4.4-4.4V12h-2.1Z"
+              fill="#FFFFFF"
+            />
           </svg>
         );
       case 'anthropic':

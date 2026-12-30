@@ -22,6 +22,7 @@ import { AppShell } from '../components/AppShell';
 import { AuthGatePanel } from '../components/AuthGatePanel';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
+import { RichSelect } from '../components/RichSelect';
 import databasePhoto from '../assets/images/docs_database_schema_1798542810952.jpg';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../services/apiClient';
@@ -924,21 +925,21 @@ export function DatabasePage() {
                           </div>
                           <div className="sm:col-span-2 space-y-1">
                             <label className="text-[10px] font-mono text-zinc-500">Type</label>
-                            <select
+                            <RichSelect
+                              ariaLabel={`Column ${idx + 1} type`}
                               value={col.type}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setColumns((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, type: e.target.value } : item))
+                                  prev.map((item, i) => (i === idx ? { ...item, type: val } : item))
                                 )
                               }
-                              className="w-full h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#09090b] text-xs font-mono"
-                            >
-                              {allowedTypes.map((t) => (
-                                <option key={t} value={t}>
-                                  {t}
-                                </option>
-                              ))}
-                            </select>
+                              size="sm"
+                              triggerClassName="w-full font-mono bg-white dark:bg-[#09090b]"
+                              options={allowedTypes.map((t) => ({
+                                value: t,
+                                label: t,
+                              }))}
+                            />
                           </div>
                           <div className="sm:col-span-4 space-y-1">
                             <label className="text-[10px] font-mono text-zinc-500">
@@ -1086,21 +1087,23 @@ export function DatabasePage() {
                         Restrict table access so authenticated users can only read and modify their own rows.
                       </p>
                     </div>
-                    <select
+                    <RichSelect
+                      ariaLabel="Select table for RLS policy"
                       value={selectedTable}
-                      onChange={(e) => setSelectedTable(e.target.value)}
-                      className="h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono"
-                    >
-                      {schema.tables.length === 0 ? (
-                        <option value="items">items</option>
-                      ) : (
-                        schema.tables.map((t) => (
-                          <option key={t.name} value={t.name}>
-                            {t.name}
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      onChange={setSelectedTable}
+                      size="sm"
+                      align="right"
+                      triggerClassName="min-w-[160px] font-mono"
+                      options={
+                        schema.tables.length === 0
+                          ? [{ value: 'items', label: 'items', logoId: 'postgresql' }]
+                          : schema.tables.map((t) => ({
+                              value: t.name,
+                              label: t.name,
+                              logoId: 'postgresql',
+                            }))
+                      }
+                    />
                   </div>
 
                   <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] overflow-hidden">

@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Download, RefreshCw } from 'lucide-react';
-import type { OwnerHealthResponse, OwnerSection } from '../../ownerTypes';
+import { Activity, ArrowRight, CheckCircle2, Download, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import type {
+  OwnerAiDiagnosticsResponse,
+  OwnerAiProbeResponse,
+  OwnerHealthResponse,
+  OwnerSection,
+} from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { downloadOwnerExport } from '../../services/ownerExport';
 import { ProviderLogo } from '../ProviderLogo';
@@ -26,6 +31,10 @@ export function OwnerHealthView({
   onNavigateSection?: (s: OwnerSection) => void;
 }) {
   const [data, setData] = useState<OwnerHealthResponse | null>(null);
+  const [aiDiag, setAiDiag] = useState<OwnerAiDiagnosticsResponse | null>(null);
+  const [probe, setProbe] = useState<OwnerAiProbeResponse | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -34,12 +43,33 @@ export function OwnerHealthView({
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<OwnerHealthResponse>('/api/owner/health');
+      const [res, diag] = await Promise.all([
+        apiRequest<OwnerHealthResponse>('/api/owner/health'),
+        apiRequest<OwnerAiDiagnosticsResponse>('/api/owner/ai/diagnostics').catch(() => null),
+      ]);
       setData(res);
+      if (diag) setAiDiag(diag);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to check system health.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runLiveProbe = async () => {
+    setProbing(true);
+    setProbeError(null);
+    try {
+      const res = await apiRequest<OwnerAiProbeResponse>('/api/owner/ai/diagnostics/probe', {
+        method: 'POST',
+      });
+      setProbe(res);
+      const diag = await apiRequest<OwnerAiDiagnosticsResponse>('/api/owner/ai/diagnostics').catch(() => null);
+      if (diag) setAiDiag(diag);
+    } catch (err) {
+      setProbeError(err instanceof Error ? err.message : 'Live diagnostics probe failed.');
+    } finally {
+      setProbing(false);
     }
   };
 
@@ -158,6 +188,161 @@ export function OwnerHealthView({
               </ul>
             </section>
           </div>
+
+          <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Activity className="w-4 h-4 text-zinc-500 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold">AI Router &amp; Free Auto Diagnostics</h3>
+                  <p className="text-[11px] text-zinc-500">
+                    Zero-cost metadata check against Groq models API. Never spends tokens, credits, or exposes secrets.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={probing}
+                onClick={() => void runLiveProbe()}
+                className="h-8 px-3 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium inline-flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${probing ? 'animate-spin' : ''}`} />
+                {probing ? 'Probing...' : 'Run Live Diagnostics'}
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {probeError && (
+                <div className="rounded-lg border border-red-200 dark:border-red-900/60 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                  {probeError}
+                </div>
+              )}
+
+              {probe && (
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0d0d10] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2 text-xs font-medium">
+                      <ProviderLogo providerId="groq" size={16} bare />
+                      <span>Groq Connectivity Probe</span>
+                      {probe.groq.configured && probe.groq.reachable && probe.groq.authenticated ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[11px]">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Connected
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 text-[11px]">
+                          <XCircle className="w-3.5 h-3.5" />{' '}
+                          {!probe.groq.configured
+                            ? 'Key missing'
+                            : !probe.groq.reachable
+                            ? 'Unreachable'
+                            : 'Auth error'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-500 inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3" /> Zero credits · Secrets redacted
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-2.5">
+                      <span className="text-[10px] text-zinc-500 block">Latency</span>
+                      <span className="font-mono font-medium">
+                        {probe.groq.latencyMs !== null ? `${probe.groq.latencyMs} ms` : '—'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-2.5">
+                      <span className="text-[10px] text-zinc-500 block">Pool Available</span>
+                      <span className="font-mono font-medium">
+                        {probe.groq.availablePoolModels.length} /{' '}
+                        {probe.groq.availablePoolModels.length + probe.groq.unavailablePoolModels.length}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-2.5">
+                      <span className="text-[10px] text-zinc-500 block">Rate Limit Left</span>
+                      <span className="font-mono font-medium">
+                        {probe.groq.rateLimitRemaining !== null
+                          ? probe.groq.rateLimitRemaining.toLocaleString()
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-2.5">
+                      <span className="text-[10px] text-zinc-500 block">Reset Window</span>
+                      <span className="font-mono font-medium truncate block">
+                        {probe.groq.rateLimitReset || '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {probe.groq.error && (
+                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-mono break-words">
+                      {probe.groq.errorCategory ? `[${probe.groq.errorCategory}] ` : ''}
+                      {probe.groq.error}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {aiDiag && (
+                <div className="space-y-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                    Free Auto Pool (Groq · Zero Paid Fallback)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {aiDiag.freePoolModels.map((m) => {
+                      const inCooldown = Boolean(m.health.cooldownUntil && m.health.cooldownUntil > Date.now());
+                      const probeAvailable = probe
+                        ? probe.groq.availablePoolModels.includes(m.id)
+                        : null;
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0d0d10] p-3 flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="mt-0.5 shrink-0">
+                              <ProviderLogo providerId={m.provider} size={15} bare />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-medium truncate">{m.label}</p>
+                              <p className="text-[10px] font-mono text-zinc-500 truncate">{m.id}</p>
+                              <p className="text-[10px] text-zinc-500 mt-1 tabular-nums">
+                                Ok {m.health.successCount} · Fail {m.health.failureCount} · 429s {m.health.rateLimitHits}
+                                {m.health.avgLatencyMs !== null ? ` · ${m.health.avgLatencyMs}ms` : ''}
+                              </p>
+                              {inCooldown && m.health.cooldownReason && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 truncate">
+                                  Cooldown: {m.health.cooldownReason}
+                                </p>
+                              )}
+                              {!inCooldown && m.health.lastError && (
+                                <p className="text-[10px] text-zinc-500 mt-0.5 truncate">
+                                  Last: {m.health.lastErrorCategory || 'error'} — {m.health.lastError}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <span className="font-mono text-[10px] shrink-0 text-right">
+                            {inCooldown ? (
+                              <span className="text-amber-600 dark:text-amber-400">Cooldown</span>
+                            ) : probeAvailable === true ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">Available</span>
+                            ) : probeAvailable === false ? (
+                              <span className="text-zinc-500">Unavailable</span>
+                            ) : aiDiag.configured.groq ? (
+                              <span className="text-zinc-400">Ready</span>
+                            ) : (
+                              <span className="text-zinc-500">Key req.</span>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
 
           {onNavigateSection && (
             <section className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 space-y-3">

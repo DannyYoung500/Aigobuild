@@ -465,6 +465,78 @@ export interface OwnerHealthResponse {
   recentErrorCount: number;
 }
 
+export interface ModelHealthSnapshot {
+  id: string;
+  provider: string;
+  label: string;
+  isFree: boolean;
+  available: boolean;
+  cooldownUntil: number | null;
+  cooldownReason: string | null;
+  consecutiveFailures: number;
+  successCount: number;
+  failureCount: number;
+  rateLimitHits: number;
+  lastLatencyMs: number | null;
+  avgLatencyMs: number | null;
+  lastErrorCategory: string | null;
+  lastError: string | null;
+  lastErrorAt: number | null;
+  lastSuccessAt: number | null;
+}
+
+export interface OwnerAiDiagnosticsResponse {
+  checkedAt: number;
+  configured: {
+    groq: boolean;
+    gemini: boolean;
+    openai: boolean;
+    anthropic: boolean;
+  };
+  freePoolModels: Array<{
+    id: string;
+    provider: string;
+    label: string;
+    tasks: string[];
+    health: ModelHealthSnapshot;
+  }>;
+  paidModels: Array<{
+    id: string;
+    provider: string;
+    label: string;
+    tier: string;
+    health: ModelHealthSnapshot;
+  }>;
+}
+
+export interface OwnerAiProbeResponse {
+  checkedAt: number;
+  zeroCreditCheck: boolean;
+  groq: {
+    provider: 'groq';
+    configured: boolean;
+    reachable: boolean;
+    authenticated: boolean;
+    statusCode: number | null;
+    latencyMs: number | null;
+    rateLimitRemaining: number | null;
+    rateLimitReset: string | null;
+    availablePoolModels: string[];
+    unavailablePoolModels: string[];
+    totalRemoteModels: number;
+    errorCategory: string | null;
+    error: string | null;
+    checkedAt: number;
+  };
+  providers: {
+    groq: { configured: boolean; reachable: boolean; authenticated: boolean };
+    gemini: { configured: boolean };
+    openai: { configured: boolean };
+    anthropic: { configured: boolean };
+  };
+  modelHealth: ModelHealthSnapshot[];
+}
+
 export interface OwnerPlatformSettings {
   maintenanceMode: boolean;
   maintenanceMessage: string;

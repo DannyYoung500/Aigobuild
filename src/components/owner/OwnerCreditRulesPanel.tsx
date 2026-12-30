@@ -21,6 +21,7 @@ import type {
   HostingPricingModel,
 } from '../../billingTypes';
 import { apiRequest } from '../../services/apiClient';
+import { RichSelect } from '../RichSelect';
 
 function StatusBadge({ status }: { status: CreditPolicyStatus }) {
   const styles =
@@ -48,16 +49,19 @@ function StatusSelect({
   ariaLabel: string;
 }) {
   return (
-    <select
-      aria-label={ariaLabel}
+    <RichSelect
+      ariaLabel={ariaLabel}
       value={value}
-      onChange={(e) => onChange(e.target.value as CreditPolicyStatus)}
-      className="rounded-md border border-zinc-700 bg-[#09090b] px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500"
-    >
-      <option value="agreed">AGREED</option>
-      <option value="proposed">PROPOSED</option>
-      <option value="pending">PENDING</option>
-    </select>
+      onChange={(val) => onChange(val as CreditPolicyStatus)}
+      size="xs"
+      align="right"
+      triggerClassName="border-zinc-700 bg-[#09090b] text-zinc-200 min-w-[104px]"
+      options={[
+        { value: 'agreed', label: 'AGREED', statusDot: 'online' },
+        { value: 'proposed', label: 'PROPOSED', statusDot: 'muted' },
+        { value: 'pending', label: 'PENDING', statusDot: 'offline' },
+      ]}
+    />
   );
 }
 
@@ -755,20 +759,24 @@ export function OwnerCreditRulesPanel({ onSeeded }: { onSeeded?: () => void }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
               <span className="text-zinc-400 block">Spending Order</span>
-              <select
+              <RichSelect
+                ariaLabel="Credit spending order"
                 value={policy.wallet.spendingOrder}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPolicy({
                     ...policy,
-                    wallet: { ...policy.wallet, spendingOrder: e.target.value as CreditSpendingOrder },
+                    wallet: { ...policy.wallet, spendingOrder: val as CreditSpendingOrder },
                   })
                 }
-                className="w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3 py-2 text-[#fafafa]"
-              >
-                <option value="subscription_first">Subscription credits first (default)</option>
-                <option value="purchased_first">Purchased credits first</option>
-                <option value="expiring_soonest">Expiring soonest</option>
-              </select>
+                size="md"
+                triggerClassName="w-full border-zinc-700 bg-[#09090b] text-[#fafafa]"
+                menuClassName="min-w-full"
+                options={[
+                  { value: 'subscription_first', label: 'Subscription credits first', description: 'Default monthly bucket priority' },
+                  { value: 'purchased_first', label: 'Purchased credits first', description: 'Use top-up packs first' },
+                  { value: 'expiring_soonest', label: 'Expiring soonest', description: 'Expiry-aware allocation' },
+                ]}
+              />
             </label>
             <NumberField
               label="Paid Rollover Months"
@@ -910,22 +918,25 @@ export function OwnerCreditRulesPanel({ onSeeded }: { onSeeded?: () => void }) {
             </label>
             <label className="space-y-1">
               <span className="text-zinc-400 block">Corner Position</span>
-              <select
+              <RichSelect
+                ariaLabel="Published badge corner position"
                 value={policy.publishedBadge.position}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPolicy({
                     ...policy,
                     publishedBadge: {
                       ...policy.publishedBadge,
-                      position: e.target.value as 'bottom-right' | 'bottom-left',
+                      position: val as 'bottom-right' | 'bottom-left',
                     },
                   })
                 }
-                className="w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3 py-2 text-zinc-100"
-              >
-                <option value="bottom-right">Bottom right</option>
-                <option value="bottom-left">Bottom left</option>
-              </select>
+                size="md"
+                triggerClassName="w-full border-zinc-700 bg-[#09090b] text-zinc-100"
+                options={[
+                  { value: 'bottom-right', label: 'Bottom right' },
+                  { value: 'bottom-left', label: 'Bottom left' },
+                ]}
+              />
             </label>
             <label className="sm:col-span-2 space-y-1">
               <span className="text-zinc-400 block">Destination URL</span>
@@ -964,41 +975,48 @@ export function OwnerCreditRulesPanel({ onSeeded }: { onSeeded?: () => void }) {
               <h4 className="text-sm font-semibold text-[#fafafa]">Hosting &amp; Deployment Pricing</h4>
               <StatusBadge status={policy.hosting.status} />
             </div>
-            <select
-              aria-label="Hosting pricing status"
+            <RichSelect
+              ariaLabel="Hosting pricing status"
               value={policy.hosting.status}
-              onChange={(e) =>
+              onChange={(val) =>
                 setPolicy({
                   ...policy,
-                  hosting: { ...policy.hosting, status: e.target.value as 'pending' | 'agreed' },
+                  hosting: { ...policy.hosting, status: val as 'pending' | 'agreed' },
                 })
               }
-              className="rounded-md border border-zinc-700 bg-[#09090b] px-2 py-1 text-[11px] text-zinc-200"
-            >
-              <option value="pending">PENDING</option>
-              <option value="agreed">AGREED</option>
-            </select>
+              size="xs"
+              align="right"
+              triggerClassName="border-zinc-700 bg-[#09090b] text-zinc-200 min-w-[100px]"
+              options={[
+                { value: 'pending', label: 'PENDING', statusDot: 'offline' },
+                { value: 'agreed', label: 'AGREED', statusDot: 'online' },
+              ]}
+            />
           </div>
           <p className="text-[11px] text-zinc-500">
             Hosting and infrastructure costs remain strictly separate from AI credit balances until a final model is selected.
           </p>
           <label className="block space-y-1 text-xs">
             <span className="text-zinc-400">Pricing Model Candidate</span>
-            <select
+            <RichSelect
+              ariaLabel="Pricing model candidate"
               value={policy.hosting.selectedModel}
-              onChange={(e) =>
+              onChange={(val) =>
                 setPolicy({
                   ...policy,
-                  hosting: { ...policy.hosting, selectedModel: e.target.value as HostingPricingModel },
+                  hosting: { ...policy.hosting, selectedModel: val as HostingPricingModel },
                 })
               }
-              className="w-full rounded-lg border border-zinc-700 bg-[#09090b] px-3 py-2 text-zinc-100"
-            >
-              <option value="hybrid">Hybrid: plan allowance + usage overages (recommended)</option>
-              <option value="included_with_overage">Included in each plan + overage charges</option>
-              <option value="separate_subscription">Separate hosting subscription</option>
-              <option value="pay_as_you_go">Pay as you go (storage, bandwidth, compute)</option>
-            </select>
+              size="md"
+              triggerClassName="w-full border-zinc-700 bg-[#09090b] text-zinc-100"
+              menuClassName="min-w-full"
+              options={[
+                { value: 'hybrid', label: 'Hybrid allowance + overages', description: 'Recommended infrastructure model' },
+                { value: 'included_with_overage', label: 'Included in plan + overages', description: 'Bundled base quota' },
+                { value: 'separate_subscription', label: 'Separate hosting subscription', description: 'Independent billing plan' },
+                { value: 'pay_as_you_go', label: 'Pay as you go', description: 'Storage, bandwidth, compute' },
+              ]}
+            />
           </label>
           <label className="block space-y-1 text-xs">
             <span className="text-zinc-400">Decision Notes</span>

@@ -17,6 +17,7 @@ import { CustomConnectorsPanel } from '../components/CustomConnectorsPanel';
 import { GoogleWorkspacePanel, type GoogleServiceKind } from '../components/GoogleWorkspacePanel';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
+import { RichSelect } from '../components/RichSelect';
 import integrationsPhoto from '../assets/images/build_portals_mono_1798392392623.jpg';
 import { UserAvatar } from '../components/UserAvatar';
 import { useApp } from '../context/AppContext';
@@ -656,16 +657,20 @@ export function IntegrationsPage() {
                 <label htmlFor="scope-select" className="text-xs font-medium block">
                   Where should this connection be used?
                 </label>
-                <select
+                <RichSelect
                   id="scope-select"
+                  ariaLabel="Connection scope"
                   value={scopeType}
-                  onChange={(e) => setScopeType(e.target.value as ConnectorScopeType)}
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] text-xs"
-                >
-                  <option value="workspace">Personal workspace (available to AI across workspace)</option>
-                  <option value="project">Project-specific (restrict to selected projects)</option>
-                  <option value="end_user">End-user app config (isolated from AI builder)</option>
-                </select>
+                  onChange={(val) => setScopeType(val as ConnectorScopeType)}
+                  size="sm"
+                  triggerClassName="w-full"
+                  menuClassName="min-w-full"
+                  options={[
+                    { value: 'workspace', label: 'Personal workspace', description: 'Available to AI across workspace' },
+                    { value: 'project', label: 'Project-specific', description: 'Restrict to selected projects' },
+                    { value: 'end_user', label: 'End-user app config', description: 'Isolated from AI builder' },
+                  ]}
+                />
               </div>
 
               {connectError && (

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { verifySupabaseAccessToken } from './auth.ts';
+import { FREE_POOL_MODELS, PAID_INDIVIDUAL_MODELS, probeGroqConnectivity, routerHealthTracker } from './aiRouter.ts';
 import { encryptJsonObject, isPersistentEncryptionConfigured } from './crypto.ts';
 import {
   OWNER_ALLOWLIST,
@@ -1128,6 +1129,7 @@ ownerRouter.get('/health', (_req: Request, res: Response) => {
   }
 
   const aiProviders = [
+    { id: 'groq', name: 'Groq (Free Auto)', configured: Boolean(process.env.GROQ_API_KEY?.trim()) },
     { id: 'gemini', name: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY') },
     { id: 'openai', name: 'OpenAI', configured: Boolean(process.env.OPENAI_API_KEY?.trim()) },
     { id: 'anthropic', name: 'Anthropic Claude', configured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()) },
@@ -1174,6 +1176,53 @@ ownerRouter.get('/health', (_req: Request, res: Response) => {
     ],
     aiProviders,
     recentErrorCount: store.usageEvents.filter((e) => e.status === 'error' && Date.now() - e.createdAt < 86400000).length,
+  });
+});
+
+// Live secret-free AI router diagnostics (never spends tokens or customer credits)
+ownerRouter.get('/ai/diagnostics', (_req: Request, res: Response) => {
+  const configured = {
+    groq: Boolean(process.env.GROQ_API_KEY?.trim()),
+    gemini: Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'),
+    openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+  };
+  res.json({
+    checkedAt: Date.now(),
+    configured,
+    freePoolModels: FREE_POOL_MODELS.map((m) => ({
+      id: m.id,
+      provider: m.provider,
+      label: m.label,
+      tasks: m.tasks,
+      health: routerHealthTracker.getSnapshot(m),
+    })),
+    paidModels: PAID_INDIVIDUAL_MODELS.map((m) => ({
+      id: m.id,
+      provider: m.provider,
+      label: m.label,
+      tier: m.tier,
+      health: routerHealthTracker.getSnapshot(m),
+    })),
+  });
+});
+
+ownerRouter.post('/ai/diagnostics/probe', async (_req: Request, res: Response) => {
+  const groqKey = process.env.GROQ_API_KEY?.trim() || '';
+  const groqProbe = await probeGroqConnectivity({ apiKey: groqKey });
+  res.json({
+    checkedAt: Date.now(),
+    zeroCreditCheck: true,
+    groq: groqProbe,
+    providers: {
+      groq: { configured: Boolean(groqKey), reachable: groqProbe.reachable, authenticated: groqProbe.authenticated },
+      gemini: {
+        configured: Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY'),
+      },
+      openai: { configured: Boolean(process.env.OPENAI_API_KEY?.trim()) },
+      anthropic: { configured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()) },
+    },
+    modelHealth: routerHealthTracker.getAllSnapshots(),
   });
 });
 

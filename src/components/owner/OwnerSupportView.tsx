@@ -3,6 +3,7 @@ import { AlertTriangle, LifeBuoy, Plus, RefreshCw } from 'lucide-react';
 import type { OwnerIncidentRow, OwnerSupportCaseRow } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { ProviderLogo } from '../ProviderLogo';
+import { RichSelect } from '../RichSelect';
 
 export function OwnerSupportView() {
   const [cases, setCases] = useState<OwnerSupportCaseRow[]>([]);
@@ -178,17 +179,19 @@ export function OwnerSupportView() {
                 placeholder="customer@email.com"
                 className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
               />
-              <select
+              <RichSelect
+                ariaLabel="Case priority"
                 value={casePriority}
-                onChange={(e) => setCasePriority(e.target.value as OwnerSupportCaseRow['priority'])}
-                aria-label="Case priority"
-                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
-              >
-                <option value="low">Low priority</option>
-                <option value="normal">Normal priority</option>
-                <option value="high">High priority</option>
-                <option value="urgent">Urgent</option>
-              </select>
+                onChange={(val) => setCasePriority(val as OwnerSupportCaseRow['priority'])}
+                size="sm"
+                triggerClassName="w-full bg-zinc-50 dark:bg-[#09090b]"
+                options={[
+                  { value: 'low', label: 'Low priority', statusDot: 'muted' },
+                  { value: 'normal', label: 'Normal priority', statusDot: 'online' },
+                  { value: 'high', label: 'High priority', statusDot: 'muted' },
+                  { value: 'urgent', label: 'Urgent', statusDot: 'offline' },
+                ]}
+              />
             </div>
             <input
               type="text"
@@ -231,19 +234,22 @@ export function OwnerSupportView() {
                         {c.userEmail} · {c.priority}
                       </p>
                     </div>
-                    <select
-                      aria-label={`Status for ${c.subject}`}
+                    <RichSelect
+                      ariaLabel={`Status for ${c.subject}`}
                       value={c.status}
-                      onChange={(e) =>
-                        void handleUpdateCaseStatus(c.id, e.target.value as OwnerSupportCaseRow['status'])
+                      onChange={(val) =>
+                        void handleUpdateCaseStatus(c.id, val as OwnerSupportCaseRow['status'])
                       }
-                      className="h-7 px-2 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111113] text-[11px]"
-                    >
-                      <option value="open">Open</option>
-                      <option value="investigating">Investigating</option>
-                      <option value="waiting">Waiting</option>
-                      <option value="resolved">Resolved</option>
-                    </select>
+                      size="xs"
+                      align="right"
+                      triggerClassName="min-w-[116px]"
+                      options={[
+                        { value: 'open', label: 'Open', statusDot: 'muted' },
+                        { value: 'investigating', label: 'Investigating', statusDot: 'offline' },
+                        { value: 'waiting', label: 'Waiting', statusDot: 'muted' },
+                        { value: 'resolved', label: 'Resolved', statusDot: 'online' },
+                      ]}
+                    />
                   </div>
                   {c.internalNote && <p className="text-[11px] text-zinc-500">{c.internalNote}</p>}
                 </div>
@@ -260,30 +266,36 @@ export function OwnerSupportView() {
           </div>
           <form onSubmit={(e) => void handleCreateIncident(e)} className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select
+              <RichSelect
+                ariaLabel="Affected service"
                 value={incService}
-                onChange={(e) => setIncService(e.target.value)}
-                aria-label="Affected service"
-                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
-              >
-                <option value="AI Gateway">AI Gateway</option>
-                <option value="Supabase">Supabase</option>
-                <option value="Firebase">Firebase</option>
-                <option value="Vercel">Vercel</option>
-                <option value="GitHub">GitHub</option>
-                <option value="Stripe">Stripe</option>
-                <option value="Paystack">Paystack</option>
-              </select>
-              <select
+                onChange={setIncService}
+                size="sm"
+                triggerClassName="w-full bg-zinc-50 dark:bg-[#09090b]"
+                menuClassName="min-w-full"
+                options={[
+                  { value: 'AI Gateway', label: 'AI Gateway', logoId: 'gemini' },
+                  { value: 'Supabase', label: 'Supabase', logoId: 'supabase' },
+                  { value: 'Firebase', label: 'Firebase', logoId: 'firebase' },
+                  { value: 'Vercel', label: 'Vercel', logoId: 'vercel' },
+                  { value: 'GitHub', label: 'GitHub', logoId: 'github' },
+                  { value: 'Stripe', label: 'Stripe', logoId: 'stripe' },
+                  { value: 'Paystack', label: 'Paystack', logoId: 'paystack' },
+                ]}
+              />
+              <RichSelect
+                ariaLabel="Incident severity"
                 value={incSeverity}
-                onChange={(e) => setIncSeverity(e.target.value as OwnerIncidentRow['severity'])}
-                aria-label="Incident severity"
-                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
-              >
-                <option value="minor">Minor</option>
-                <option value="major">Major</option>
-                <option value="critical">Critical</option>
-              </select>
+                onChange={(val) => setIncSeverity(val as OwnerIncidentRow['severity'])}
+                size="sm"
+                align="right"
+                triggerClassName="w-full bg-zinc-50 dark:bg-[#09090b]"
+                options={[
+                  { value: 'minor', label: 'Minor', statusDot: 'muted' },
+                  { value: 'major', label: 'Major', statusDot: 'muted' },
+                  { value: 'critical', label: 'Critical', statusDot: 'offline' },
+                ]}
+              />
             </div>
             <input
               type="text"
@@ -329,19 +341,22 @@ export function OwnerSupportView() {
                         </p>
                       </div>
                     </div>
-                    <select
-                      aria-label={`Status for ${inc.title}`}
+                    <RichSelect
+                      ariaLabel={`Status for ${inc.title}`}
                       value={inc.status}
-                      onChange={(e) =>
-                        void handleUpdateIncident(inc.id, e.target.value as OwnerIncidentRow['status'])
+                      onChange={(val) =>
+                        void handleUpdateIncident(inc.id, val as OwnerIncidentRow['status'])
                       }
-                      className="h-7 px-2 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111113] text-[11px]"
-                    >
-                      <option value="investigating">Investigating</option>
-                      <option value="identified">Identified</option>
-                      <option value="monitoring">Monitoring</option>
-                      <option value="resolved">Resolved</option>
-                    </select>
+                      size="xs"
+                      align="right"
+                      triggerClassName="min-w-[116px]"
+                      options={[
+                        { value: 'investigating', label: 'Investigating', statusDot: 'offline' },
+                        { value: 'identified', label: 'Identified', statusDot: 'muted' },
+                        { value: 'monitoring', label: 'Monitoring', statusDot: 'muted' },
+                        { value: 'resolved', label: 'Resolved', statusDot: 'online' },
+                      ]}
+                    />
                   </div>
                   {inc.summary && <p className="text-[11px] text-zinc-500">{inc.summary}</p>}
                 </div>

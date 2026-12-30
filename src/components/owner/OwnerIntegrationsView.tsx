@@ -7,6 +7,7 @@ import type {
 } from '../../ownerTypes';
 import { apiRequest } from '../../services/apiClient';
 import { ProviderLogo } from '../ProviderLogo';
+import { RichSelect } from '../RichSelect';
 
 export function OwnerIntegrationsView() {
   const [connectors, setConnectors] = useState<OwnerConnectorRow[]>([]);
@@ -161,18 +162,15 @@ export function OwnerIntegrationsView() {
                 className="h-8 pl-8 pr-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs w-44"
               />
             </div>
-            <select
+            <RichSelect
+              ariaLabel="Filter provider category"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              aria-label="Filter provider category"
-              className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090b] text-xs"
-            >
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+              onChange={setCategory}
+              size="xs"
+              align="right"
+              triggerClassName="min-w-[140px] bg-zinc-50 dark:bg-[#09090b]"
+              options={categories.map((cat) => ({ value: cat, label: cat }))}
+            />
           </div>
         </div>
         <div className="overflow-x-auto">

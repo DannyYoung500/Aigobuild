@@ -72,6 +72,7 @@ export function WorkspaceChatComposer({
   onOpenDrivePicker,
   onOpenFigmaImport,
   onOpenIntegrations,
+  onUpgradeClick,
   onSubmit,
   onStop,
 }: {
@@ -97,6 +98,7 @@ export function WorkspaceChatComposer({
   onOpenDrivePicker: () => void;
   onOpenFigmaImport: () => void;
   onOpenIntegrations: () => void;
+  onUpgradeClick?: () => void;
   onSubmit: () => void;
   onStop: () => void;
 }) {
@@ -440,7 +442,9 @@ export function WorkspaceChatComposer({
               size="xs"
               direction="up"
               align="left"
-              ariaLabel="AI provider"
+              mode={mode}
+              onUpgradeClick={onUpgradeClick}
+              ariaLabel="AI model"
             />
             <div className="hidden sm:inline-block">
               <ReasoningDepthSelector

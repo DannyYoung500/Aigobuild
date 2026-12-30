@@ -16,6 +16,7 @@ import type {
   Project,
   PublicCustomConnector,
 } from '../types';
+import { RichSelect } from './RichSelect';
 
 export function CustomConnectorsPanel({
   workspaceId,
@@ -202,15 +203,19 @@ export function CustomConnectorsPanel({
               <label htmlFor="cc-kind" className="text-xs font-medium block">
                 Protocol
               </label>
-              <select
+              <RichSelect
                 id="cc-kind"
+                ariaLabel="Connector protocol"
                 value={kind}
-                onChange={(e) => setKind(e.target.value as CustomConnectorKind)}
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] text-xs"
-              >
-                <option value="mcp">MCP Server (JSON-RPC tools/list)</option>
-                <option value="rest">REST API (HTTPS)</option>
-              </select>
+                onChange={(val) => setKind(val as CustomConnectorKind)}
+                size="sm"
+                triggerClassName="w-full"
+                menuClassName="min-w-full"
+                options={[
+                  { value: 'mcp', label: 'MCP Server', description: 'JSON-RPC tools/list protocol' },
+                  { value: 'rest', label: 'REST API', description: 'Standard HTTPS endpoint' },
+                ]}
+              />
             </div>
           </div>
 
@@ -237,17 +242,21 @@ export function CustomConnectorsPanel({
               <label htmlFor="cc-auth" className="text-xs font-medium block">
                 Authentication method
               </label>
-              <select
+              <RichSelect
                 id="cc-auth"
+                ariaLabel="Authentication method"
                 value={authMethod}
-                onChange={(e) => setAuthMethod(e.target.value as CustomConnectorAuthMethod)}
-                className="w-full h-9 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] text-xs"
-              >
-                <option value="bearer">Bearer Token</option>
-                <option value="api_key">Custom API Key Header</option>
-                <option value="basic">Basic Auth (user:pass)</option>
-                <option value="none">No Authentication</option>
-              </select>
+                onChange={(val) => setAuthMethod(val as CustomConnectorAuthMethod)}
+                size="sm"
+                triggerClassName="w-full"
+                menuClassName="min-w-full"
+                options={[
+                  { value: 'bearer', label: 'Bearer Token', description: 'Authorization: Bearer header' },
+                  { value: 'api_key', label: 'Custom API Key Header', description: 'Configurable header name' },
+                  { value: 'basic', label: 'Basic Auth', description: 'Username and password pair' },
+                  { value: 'none', label: 'No Authentication', description: 'Public endpoint access' },
+                ]}
+              />
             </div>
             {authMethod === 'api_key' && (
               <div className="space-y-1">

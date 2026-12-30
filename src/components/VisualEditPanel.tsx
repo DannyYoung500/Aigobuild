@@ -17,6 +17,7 @@ import {
   type ElementStylePatch,
   type VisualElementEdit,
 } from '../utils/visualEdits';
+import { RichSelect } from './RichSelect';
 
 type PanelTab = 'content' | 'style' | 'layout';
 
@@ -238,21 +239,21 @@ export function VisualEditPanel({
                     className="w-full h-8 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-transparent text-xs"
                   />
                 </label>
-                <label className="space-y-1 block">
+                <div className="space-y-1 block">
                   <span className="text-[11px] text-zinc-500">Object fit</span>
-                  <select
+                  <RichSelect
+                    ariaLabel="Object fit"
                     value={objectFit}
-                    onChange={(e) => {
-                      setObjectFit(e.target.value);
-                      updateStyle('objectFit', e.target.value);
+                    onChange={(val) => {
+                      setObjectFit(val);
+                      updateStyle('objectFit', val);
                     }}
-                    className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                  >
-                    {OBJECT_FIT_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </label>
+                    size="xs"
+                    triggerClassName="w-full font-mono bg-white dark:bg-[#0d0d10]"
+                    menuClassName="min-w-full"
+                    options={OBJECT_FIT_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+                  />
+                </div>
               </section>
             ) : (
               <section className="space-y-2">
@@ -339,21 +340,21 @@ export function VisualEditPanel({
           <>
             <section className="space-y-2.5">
               <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Typography</p>
-              <label className="space-y-1 block">
+              <div className="space-y-1 block">
                 <span className="text-[11px] text-zinc-500">Font family</span>
-                <select
+                <RichSelect
+                  ariaLabel="Font family"
                   value={fontFamily}
-                  onChange={(e) => {
-                    setFontFamily(e.target.value);
-                    if (e.target.value) updateStyle('fontFamily', e.target.value);
+                  onChange={(val) => {
+                    setFontFamily(val);
+                    if (val) updateStyle('fontFamily', val);
                   }}
-                  className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs"
-                >
-                  {FONT_FAMILIES.map((f) => (
-                    <option key={f.label} value={f.value}>{f.label}</option>
-                  ))}
-                </select>
-              </label>
+                  size="xs"
+                  triggerClassName="w-full bg-white dark:bg-[#0d0d10]"
+                  menuClassName="min-w-full"
+                  options={FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
+                />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1">
                   <span className="text-[11px] text-zinc-500">Size (px)</span>
@@ -369,21 +370,21 @@ export function VisualEditPanel({
                     className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-transparent text-xs font-mono tabular-nums"
                   />
                 </label>
-                <label className="space-y-1">
+                <div className="space-y-1">
                   <span className="text-[11px] text-zinc-500">Weight</span>
-                  <select
+                  <RichSelect
+                    ariaLabel="Font weight"
                     value={fontWeight}
-                    onChange={(e) => {
-                      setFontWeight(e.target.value);
-                      updateStyle('fontWeight', e.target.value);
+                    onChange={(val) => {
+                      setFontWeight(val);
+                      updateStyle('fontWeight', val);
                     }}
-                    className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs"
-                  >
-                    {FONT_WEIGHTS.map((w) => (
-                      <option key={w.value} value={w.value}>{w.label}</option>
-                    ))}
-                  </select>
-                </label>
+                    size="xs"
+                    align="right"
+                    triggerClassName="w-full bg-white dark:bg-[#0d0d10]"
+                    options={FONT_WEIGHTS.map((w) => ({ value: w.value, label: w.label }))}
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1">
@@ -503,71 +504,71 @@ export function VisualEditPanel({
 
             <section className="space-y-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-900">
               <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Display & Flex</p>
-              <label className="space-y-1 block">
+              <div className="space-y-1 block">
                 <span className="text-[11px] text-zinc-500">Display</span>
-                <select
+                <RichSelect
+                  ariaLabel="CSS display"
                   value={display}
-                  onChange={(e) => {
-                    setDisplay(e.target.value);
-                    updateStyle('display', e.target.value);
+                  onChange={(val) => {
+                    setDisplay(val);
+                    updateStyle('display', val);
                   }}
-                  className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                >
-                  {DISPLAY_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </label>
+                  size="xs"
+                  triggerClassName="w-full font-mono bg-white dark:bg-[#0d0d10]"
+                  menuClassName="min-w-full"
+                  options={DISPLAY_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+                />
+              </div>
 
               {(display === 'flex' || display === 'inline-flex' || display === 'grid') && (
                 <>
                   {display !== 'grid' && (
-                    <label className="space-y-1 block">
+                    <div className="space-y-1 block">
                       <span className="text-[11px] text-zinc-500">Direction</span>
-                      <select
+                      <RichSelect
+                        ariaLabel="Flex direction"
                         value={flexDirection}
-                        onChange={(e) => {
-                          setFlexDirection(e.target.value);
-                          updateStyle('flexDirection', e.target.value);
+                        onChange={(val) => {
+                          setFlexDirection(val);
+                          updateStyle('flexDirection', val);
                         }}
-                        className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                      >
-                        {FLEX_DIR_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>{opt}</option>
-                        ))}
-                      </select>
-                    </label>
+                        size="xs"
+                        triggerClassName="w-full font-mono bg-white dark:bg-[#0d0d10]"
+                        menuClassName="min-w-full"
+                        options={FLEX_DIR_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+                      />
+                    </div>
                   )}
-                  <label className="space-y-1 block">
+                  <div className="space-y-1 block">
                     <span className="text-[11px] text-zinc-500">Justify content</span>
-                    <select
+                    <RichSelect
+                      ariaLabel="Justify content"
                       value={justifyContent}
-                      onChange={(e) => {
-                        setJustifyContent(e.target.value);
-                        updateStyle('justifyContent', e.target.value);
+                      onChange={(val) => {
+                        setJustifyContent(val);
+                        updateStyle('justifyContent', val);
                       }}
-                      className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                    >
-                      {JUSTIFY_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1 block">
+                      size="xs"
+                      triggerClassName="w-full font-mono bg-white dark:bg-[#0d0d10]"
+                      menuClassName="min-w-full"
+                      options={JUSTIFY_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+                    />
+                  </div>
+                  <div className="space-y-1 block">
                     <span className="text-[11px] text-zinc-500">Align items</span>
-                    <select
+                    <RichSelect
+                      ariaLabel="Align items"
                       value={alignItems}
-                      onChange={(e) => {
-                        setAlignItems(e.target.value);
-                        updateStyle('alignItems', e.target.value);
+                      onChange={(val) => {
+                        setAlignItems(val);
+                        updateStyle('alignItems', val);
                       }}
-                      className="w-full h-8 px-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0d0d10] text-xs font-mono"
-                    >
-                      {ALIGN_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </label>
+                      size="xs"
+                      triggerClassName="w-full font-mono bg-white dark:bg-[#0d0d10]"
+                      menuClassName="min-w-full"
+                      options={ALIGN_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+                    />
+                  </div>
                   <label className="space-y-1 block">
                     <span className="text-[11px] text-zinc-500">Gap</span>
                     <input

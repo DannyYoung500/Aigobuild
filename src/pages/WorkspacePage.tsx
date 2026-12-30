@@ -62,6 +62,7 @@ import {
   generateProjectTitle,
   streamAiChat,
   type AiProviderStatus,
+  type AiStreamMeta,
   type ToolContextItem,
 } from '../services/aiClient';
 import { ProviderLogo } from '../components/ProviderLogo';
@@ -175,14 +176,18 @@ export function WorkspacePage() {
   const [aiProvider, setAiProviderState] = useState<AiProvider>(() => {
     try {
       const saved = window.localStorage.getItem('aigobuild.preferred.provider');
-      if (saved === 'gemini' || saved === 'openai' || saved === 'anthropic') return saved;
+      if (saved === 'auto' || saved === 'gemini' || saved === 'openai' || saved === 'anthropic') {
+        return saved;
+      }
     } catch {
       // ignore storage failures
     }
-    return 'gemini';
+    return 'auto';
   });
+  const [activeRoutedMeta, setActiveRoutedMeta] = useState<AiStreamMeta | null>(null);
   const setAiProvider = useCallback((next: AiProvider) => {
     setAiProviderState(next);
+    setActiveRoutedMeta(null);
     try {
       window.localStorage.setItem('aigobuild.preferred.provider', next);
     } catch {
@@ -355,13 +360,13 @@ export function WorkspacePage() {
 
   const activeOperationType: 'build' | 'chat' = mode === 'build' ? 'build' : 'chat';
   const activeComplexity = mode === 'build' ? buildComplexity : chatComplexity;
-  const activeModelId = useMemo(
-    () => aiProviders.find((p) => p.id === aiProvider)?.model || 'gemini-helium',
-    [aiProviders, aiProvider]
-  );
+  const activeModelId = useMemo(() => {
+    if (aiProvider === 'auto') return 'auto';
+    return aiProviders.find((p) => p.id === aiProvider)?.model || 'gemini-helium';
+  }, [aiProviders, aiProvider]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || aiProvider === 'auto') {
       setCreditEstimate(null);
       return;
     }
@@ -383,7 +388,7 @@ export function WorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, [user, activeOperationType, activeComplexity, activeModelId, billingInfo?.usageBalance?.updatedAt]);
+  }, [user, aiProvider, activeOperationType, activeComplexity, activeModelId, billingInfo?.usageBalance?.updatedAt]);
 
   useEffect(() => {
     refreshBillingInfo();
@@ -853,6 +858,9 @@ export function WorkspacePage() {
           idempotencyKey,
           approvedCredits,
           signal: controller.signal,
+          onMeta: (meta) => {
+            setActiveRoutedMeta(meta);
+          },
           onDelta: (chunk) => {
             setStreamingText((prev) => prev + chunk);
           },
@@ -1576,33 +1584,51 @@ export function WorkspacePage() {
         </div>
       </header>
 
-      {/* Mobile Pane Switcher (hidden in Preview mode so the bottom dock gives full-bleed canvas height) */}
-      {mobilePane !== 'preview' && (
-        <div className="lg:hidden grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111113] shrink-0">
-          {([
-            { id: 'chat', label: 'Chat', icon: MessageSquare },
-            { id: 'code', label: 'Code', icon: Code2 },
-            { id: 'preview', label: 'Preview', icon: Eye },
-          ] as const).map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setMobilePane(tab.id)}
-                className={`h-10 text-xs font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
-                  mobilePane === tab.id
-                    ? 'border-violet-500 text-[#09090b] dark:text-[#fafafa]'
-                    : 'border-transparent text-zinc-500'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Persistent Mobile Pane Switcher — smooth switching between Chat, Code, and Preview */}
+      <div
+        role="tablist"
+        aria-label="Workspace view"
+        className="lg:hidden grid grid-cols-3 gap-1 p-1.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c10] shrink-0"
+      >
+        {([
+          { id: 'chat', label: 'Chat', icon: MessageSquare },
+          { id: 'preview', label: 'Preview', icon: Eye },
+          { id: 'code', label: 'Code', icon: Code2 },
+        ] as const).map((tab) => {
+          const Icon = tab.icon;
+          const active = mobilePane === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setMobilePane(tab.id);
+                if (tab.id === 'preview') setRightTab('preview');
+                if (tab.id === 'code') {
+                  if (workspaceViewMode === 'simple') setViewMode('full');
+                  setRightTab('code');
+                }
+              }}
+              className={`h-9 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.98] ${
+                active
+                  ? 'bg-white dark:bg-[#191922] text-[#09090b] dark:text-[#fafafa] shadow-sm border border-zinc-200/80 dark:border-zinc-700/80'
+                  : 'text-zinc-500 hover:text-[#09090b] dark:hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${active && tab.id === 'preview' ? 'text-violet-500' : ''}`} />
+              <span>{tab.label}</span>
+              {tab.id === 'chat' && streaming && !active && (
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse" aria-label="AI generating" />
+              )}
+              {tab.id === 'preview' && files.length > 0 && !active && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
+      </div>
 
       {/* Main Split-Pane Workspace */}
       <div ref={splitContainerRef} className="flex-1 min-h-0 flex overflow-hidden">
@@ -1633,16 +1659,40 @@ export function WorkspacePage() {
             return (
               <div className="px-3.5 sm:px-4 h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-[11px] shrink-0">
                 <div className="inline-flex items-center gap-2 min-w-0 text-zinc-600 dark:text-zinc-400">
-                  <ProviderLogo providerId={aiProvider} size={13} bare />
-                  <span className="capitalize font-medium text-[#09090b] dark:text-[#fafafa] shrink-0">
-                    {aiProvider === 'anthropic' ? 'Claude' : aiProvider === 'openai' ? 'OpenAI' : 'Gemini'}
+                  <ProviderLogo
+                    providerId={
+                      aiProvider === 'auto'
+                        ? activeRoutedMeta?.isFree && activeRoutedMeta.provider
+                          ? activeRoutedMeta.provider
+                          : 'auto'
+                        : aiProvider
+                    }
+                    size={13}
+                    bare
+                  />
+                  <span className="font-medium text-[#09090b] dark:text-[#fafafa] shrink-0 truncate max-w-[170px]">
+                    {aiProvider === 'auto'
+                      ? activeRoutedMeta?.isFree && activeRoutedMeta.label
+                        ? `Auto · ${activeRoutedMeta.label}`
+                        : 'Auto (Free)'
+                      : aiProvider === 'anthropic'
+                      ? 'Claude'
+                      : aiProvider === 'openai'
+                      ? 'OpenAI'
+                      : 'Gemini'}
                   </span>
                   <span className="text-zinc-400">·</span>
                   <span className="capitalize truncate">{mode} mode</span>
-                  {estCost !== null && (
-                    <span className="hidden sm:inline text-zinc-500 font-mono">
-                      (est. {estCost} cr)
+                  {aiProvider === 'auto' ? (
+                    <span className="hidden sm:inline text-emerald-600 dark:text-emerald-400 font-mono">
+                      (0 cr · Free)
                     </span>
+                  ) : (
+                    estCost !== null && (
+                      <span className="hidden sm:inline text-zinc-500 font-mono">
+                        (est. {estCost} cr)
+                      </span>
+                    )
                   )}
                 </div>
                 <button
@@ -2369,6 +2419,7 @@ export function WorkspacePage() {
             onOpenDrivePicker={() => setShowDrivePicker(true)}
             onOpenFigmaImport={() => setShowFigmaImport(true)}
             onOpenIntegrations={() => navigate('/integrations')}
+            onUpgradeClick={() => navigate('/billing')}
             onSubmit={() => {
               const atts = queuedAttachments;
               const tools = queuedToolContext;

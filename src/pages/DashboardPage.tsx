@@ -20,12 +20,7 @@ import { BrandMark } from '../components/BrandMark';
 import { HeroPromptComposer } from '../components/HeroPromptComposer';
 import { OwnerTemplatesView } from '../components/owner/OwnerTemplatesView';
 import { ProviderLogo } from '../components/ProviderLogo';
-import {
-  ProjectBrandIcon,
-  ProviderModelSelector,
-  RichSelect,
-  type RichSelectOption,
-} from '../components/RichSelect';
+import { ProviderModelSelector } from '../components/RichSelect';
 import { TemplatePreviewModal } from '../components/TemplatePreviewModal';
 import { TemplateVisual } from '../components/TemplateVisual';
 import { useApp } from '../context/AppContext';
@@ -55,6 +50,7 @@ const STUDIO_ECOSYSTEM: { group: string; items: EcosystemItem[] }[] = [
   {
     group: 'AI',
     items: [
+      { id: 'groq', label: 'Groq', route: '/workspace' },
       { id: 'gemini', label: 'Gemini', route: '/workspace' },
       { id: 'openai', label: 'OpenAI', route: '/workspace' },
       { id: 'anthropic', label: 'Claude', route: '/workspace' },
@@ -209,11 +205,13 @@ export function DashboardPage() {
   const [selectedProvider, setSelectedProvider] = useState<AiProvider>(() => {
     try {
       const saved = window.localStorage.getItem('aigobuild.preferred.provider');
-      if (saved === 'gemini' || saved === 'openai' || saved === 'anthropic') return saved;
+      if (saved === 'auto' || saved === 'gemini' || saved === 'openai' || saved === 'anthropic') {
+        return saved;
+      }
     } catch {
       // ignore storage failures
     }
-    return 'gemini';
+    return 'auto';
   });
   const handleSelectProvider = (next: AiProvider) => {
     setSelectedProvider(next);
@@ -225,10 +223,14 @@ export function DashboardPage() {
   };
   const [appQuery, setAppQuery] = useState('');
 
-  // Live server-backed AI providers, credits, and workspace connections
+  // Live server-backed AI providers, credits, status announcements, and workspace connections
   const [aiProviders, setAiProviders] = useState<AiProviderStatus[]>([]);
   const [billingInfo, setBillingInfo] = useState<CustomerBillingResponse | null>(null);
   const [connectors, setConnectors] = useState<PublicConnector[]>([]);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<{
+    severity: 'info' | 'warning' | 'critical';
+    message: string;
+  } | null>(null);
 
   // Published Gallery templates (strictly owner-published; zero fake seeds)
   const [galleryTemplates, setGalleryTemplates] = useState<TemplateItem[]>([]);
@@ -260,6 +262,34 @@ export function DashboardPage() {
       active = false;
     };
   }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/platform/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (body: {
+          announcement?: { severity?: 'info' | 'warning' | 'critical'; message?: string } | null;
+        } | null) => {
+          if (!active) return;
+          const msg = body?.announcement?.message?.trim();
+          if (msg) {
+            setLiveAnnouncement({
+              severity: body?.announcement?.severity ?? 'info',
+              message: msg,
+            });
+          } else {
+            setLiveAnnouncement(null);
+          }
+        }
+      )
+      .catch(() => {
+        if (active) setLiveAnnouncement(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -499,94 +529,46 @@ export function DashboardPage() {
     return '';
   }, [user?.displayName, user?.email]);
 
-  const targetOptions = useMemo<RichSelectOption<string>[]>(
-    () => [
-      {
-        value: '',
-        label: 'New app',
-        description: 'Start a fresh workspace project',
-        icon: <BrandMark size={14} />,
-      },
-      ...myApps.slice(0, 20).map((p) => ({
-        value: p.id,
-        label: p.name,
-        description: `${p.fileCount} ${p.fileCount === 1 ? 'file' : 'files'} · ${formatRelativeDate(p.updatedAt)}`,
-        icon: <ProjectBrandIcon iconUrl={p.iconUrl} name={p.name} size={16} />,
-      })),
-    ],
-    [myApps]
-  );
-
   return (
     <AppShell title="Home">
       <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-6 pb-16 lg:pt-12 space-y-10">
-        {/* Clean Centered Studio Hero (original layout + announcement banner only) */}
+        {/* Clean Centered Studio Hero */}
         <section className="space-y-6">
           <div className="flex flex-col items-center text-center space-y-4">
-            {/* Announcement banner */}
-            <button
-              type="button"
-              onClick={() => navigate('/mobile')}
-              className="group inline-flex items-center gap-2.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] pl-1.5 pr-3.5 py-1 text-xs font-medium text-[#09090b] dark:text-[#fafafa] hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
-            >
-              <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-semibold leading-snug">
-                New
-              </span>
-              <span>AigoBuild now builds mobile apps</span>
-              <ArrowRight className="w-3.5 h-3.5 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
+            {/* Real owner-published announcement banner (hidden when none is active) */}
+            {liveAnnouncement && (
+              <div
+                role="status"
+                className="inline-flex items-center gap-2.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] pl-1.5 pr-3.5 py-1 text-xs font-medium text-[#09090b] dark:text-[#fafafa] max-w-full"
+              >
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide leading-snug shrink-0 ${
+                    liveAnnouncement.severity === 'critical'
+                      ? 'bg-red-600 text-white'
+                      : liveAnnouncement.severity === 'warning'
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
+                  }`}
+                >
+                  {liveAnnouncement.severity === 'critical'
+                    ? 'Alert'
+                    : liveAnnouncement.severity === 'warning'
+                    ? 'Notice'
+                    : 'Update'}
+                </span>
+                <span className="truncate">{liveAnnouncement.message}</span>
+              </div>
+            )}
 
             <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#09090b] dark:text-[#fafafa] text-balance">
               {firstName ? `What should we build, ${firstName}?` : 'What should we build today?'}
             </h2>
             <p className="text-sm text-zinc-500 max-w-xl leading-relaxed">
-              Describe a new web or mobile app below, or pick an existing project and AI model to continue refining.
+              Describe a new web or mobile app below to start building right away.
             </p>
           </div>
 
-          <div className="max-w-[780px] mx-auto space-y-3">
-            {/* Upgraded Target Project + AI Model Selector Bar with Real Logos */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="w-52 sm:w-60 min-w-0">
-                  <RichSelect
-                    value={targetProjectId}
-                    onChange={setTargetProjectId}
-                    options={targetOptions}
-                    ariaLabel="Target project"
-                    placeholder="New app"
-                    searchable={myApps.length > 5}
-                    size="xs"
-                    direction="down"
-                    align="left"
-                    menuClassName="w-72"
-                  />
-                </div>
-                <ProviderModelSelector
-                  value={selectedProvider}
-                  onChange={handleSelectProvider}
-                  providers={aiProviders}
-                  size="xs"
-                  direction="down"
-                  align="left"
-                  ariaLabel="AI model"
-                />
-              </div>
-
-              {user && remainingCredits !== null && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/billing')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] px-2.5 h-8 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors shrink-0"
-                >
-                  <Coins className="w-3 h-3 text-zinc-400" />
-                  {remainingCredits.toLocaleString()} cr
-                  {lowBalance ? ' · Low' : activePlanName ? ` · ${activePlanName}` : ''}
-                </button>
-              )}
-            </div>
-
-            {/* Restored Original HeroPromptComposer */}
+          <div className="max-w-[780px] mx-auto">
             <HeroPromptComposer
               id="dashboard-prompt-composer"
               theme="adaptive"
@@ -600,6 +582,49 @@ export function DashboardPage() {
               }
               submitting={submitting}
               externalError={submitError}
+              headerSlot={
+                selectedTargetProject ? (
+                  <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] pl-2.5 pr-1.5 py-1 text-xs text-zinc-700 dark:text-zinc-300">
+                    <Crosshair className="w-3 h-3 text-violet-500 shrink-0" />
+                    <span className="truncate max-w-[200px]">
+                      Updating <strong className="font-semibold text-[#09090b] dark:text-[#fafafa]">{selectedTargetProject.name}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTargetProjectId('')}
+                      aria-label="Clear targeted app"
+                      className="p-0.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-[#09090b] dark:hover:text-[#fafafa]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : undefined
+              }
+              modelSelector={
+                <ProviderModelSelector
+                  value={selectedProvider}
+                  onChange={handleSelectProvider}
+                  providers={aiProviders}
+                  size="xs"
+                  direction="up"
+                  align="left"
+                  onUpgradeClick={() => navigate('/billing')}
+                  ariaLabel="AI model"
+                />
+              }
+              footerMeta={
+                user && remainingCredits !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/billing')}
+                    className="inline-flex items-center gap-1 font-mono tabular-nums text-zinc-500 hover:text-[#09090b] dark:hover:text-[#fafafa] transition-colors"
+                  >
+                    <Coins className="w-3 h-3" />
+                    {remainingCredits.toLocaleString()} cr
+                    {lowBalance ? ' · Low' : activePlanName ? ` · ${activePlanName}` : ''}
+                  </button>
+                ) : undefined
+              }
               onSubmit={handleComposerSubmit}
             />
           </div>

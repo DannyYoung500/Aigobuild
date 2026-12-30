@@ -211,31 +211,32 @@ export function CheckpointsPage() {
               Compare Checkpoints
             </p>
             <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-4 space-y-4">
-              <div className="grid grid-cols-2 gap-2.5">
-                <select
-                  aria-label="Base checkpoint"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <RichSelect
+                  ariaLabel="Base checkpoint"
                   value={compareA}
-                  onChange={(e) => setCompareA(e.target.value)}
-                  className="h-9 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs"
-                >
-                  {snapshots.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      From: {s.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Target checkpoint"
+                  onChange={setCompareA}
+                  size="sm"
+                  triggerClassName="w-full bg-zinc-50 dark:bg-[#0d0d10]"
+                  menuClassName="min-w-full"
+                  options={snapshots.map((s) => ({
+                    value: s.id,
+                    label: `From: ${s.label}`,
+                  }))}
+                />
+                <RichSelect
+                  ariaLabel="Target checkpoint"
                   value={compareB}
-                  onChange={(e) => setCompareB(e.target.value)}
-                  className="h-9 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0d0d10] text-xs"
-                >
-                  {snapshots.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      To: {s.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCompareB}
+                  size="sm"
+                  align="right"
+                  triggerClassName="w-full bg-zinc-50 dark:bg-[#0d0d10]"
+                  menuClassName="min-w-full"
+                  options={snapshots.map((s) => ({
+                    value: s.id,
+                    label: `To: ${s.label}`,
+                  }))}
+                />
               </div>
 
               {compareA === compareB ? (

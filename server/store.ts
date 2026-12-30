@@ -446,7 +446,9 @@ export interface ServerStoreData {
   systemIncidents: SystemIncidentRecord[];
 }
 
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'aigobuild-data')
+  : path.resolve(__dirname, '..', 'data');
 const STORE_PATH = path.join(DATA_DIR, 'aigobuild-store.json');
 
 function emptyStore(): ServerStoreData {

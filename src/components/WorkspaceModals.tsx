@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../services/apiClient';
 import { ProviderLogo } from './ProviderLogo';
+import { RichSelect } from './RichSelect';
 import {
   connectGoogleWorkspace,
   getGoogleWorkspaceToken,
@@ -598,18 +599,21 @@ export function SyncDeployModal({
               <div className="space-y-1.5">
                 <label htmlFor="ws-gh-repo" className="text-xs font-medium block">Repository</label>
                 {repos.length > 0 ? (
-                  <select
+                  <RichSelect
                     id="ws-gh-repo"
+                    ariaLabel="GitHub repository"
                     value={repo}
-                    onChange={(e) => setRepo(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-transparent text-xs font-mono"
-                  >
-                    {repos.map((r) => (
-                      <option key={r.fullName} value={r.fullName} className="bg-white dark:bg-zinc-900">
-                        {r.fullName}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setRepo}
+                    size="md"
+                    searchable={repos.length > 6}
+                    triggerClassName="w-full font-mono"
+                    menuClassName="min-w-full"
+                    options={repos.map((r) => ({
+                      value: r.fullName,
+                      label: r.fullName,
+                      logoId: 'github',
+                    }))}
+                  />
                 ) : (
                   <input
                     id="ws-gh-repo"

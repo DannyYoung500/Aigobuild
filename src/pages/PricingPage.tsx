@@ -190,9 +190,9 @@ export function PricingPage() {
           <PageMediaBanner
             compact
             tone="dark"
-            eyebrow="Pricing & Entitlements"
-            title="Transparent plans for every builder"
-            description="Live allowances, hybrid AI credit controls, and verified global payments across Stripe and Paystack."
+            eyebrow="Billing & Payment Rails"
+            title="Live server-verified plans & global checkout"
+            description="Every plan allowance, tax calculation, and credit rule is synced directly from the Owner Console across Stripe and Paystack."
             imageSrc={pricingPhoto}
             imageAlt="Monochrome architectural studio monolith artwork"
             logos={['stripe', 'paystack', 'visa', 'mastercard', 'gemini', 'openai', 'anthropic']}
