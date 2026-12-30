@@ -12,6 +12,13 @@ test('accepts a valid HTTPS Supabase project URL and publishable key', () => {
   );
 });
 
+test('trims the URL and publishable key before creating the client config', () => {
+  assert.deepEqual(
+    resolveSupabasePublicConfig(' https://example.supabase.co/// ', ' sb_publishable_test '),
+    { url: 'https://example.supabase.co', publishableKey: 'sb_publishable_test' }
+  );
+});
+
 test('does not configure Supabase when either public setting is missing', () => {
   assert.equal(resolveSupabasePublicConfig('', 'sb_publishable_test'), null);
   assert.equal(resolveSupabasePublicConfig('https://example.supabase.co', ''), null);
