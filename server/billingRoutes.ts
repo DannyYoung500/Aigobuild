@@ -83,11 +83,101 @@ function isSupabaseConfigured(): boolean {
   return Boolean(getSupabaseAdminClient());
 }
 
-async function loadSupabaseBillingCatalog() {
+async function persistSupabasePlan(plan: BillingPlanRecord): Promise<void> {
+  const client = getSupabaseAdminClient();
+  if (!client) throw new Error('Supabase server access is not configured.');
+  if (plan.isPopular) {
+    const { error: popularError } = await client.from('billing_plans')
+      .update({ is_popular: false })
+      .neq('id', plan.id);
+    if (popularError) throw new Error(popularError.message);
+  }
+  const { error: planError } = await client.from('billing_plans').upsert({
+    id: plan.id,
+    slug: plan.slug,
+    name: plan.name,
+    description: plan.description,
+    sort_order: plan.sortOrder,
+    is_free: plan.isFree,
+    is_custom_pricing: plan.isCustomPricing,
+    is_popular: plan.isPopular,
+    published: plan.published,
+    archived: plan.archived,
+    currency: plan.currency,
+    price_monthly_cents: plan.priceMonthlyCents,
+    price_annual_cents: plan.priceAnnualCents,
+    custom_interval_label: plan.customIntervalLabel,
+    custom_interval_days: plan.customIntervalDays,
+    custom_interval_price_cents: plan.customIntervalPriceCents,
+    promo_price_monthly_cents: plan.promoPriceMonthlyCents,
+    promo_price_annual_cents: plan.promoPriceAnnualCents,
+    promo_label: plan.promoLabel,
+    promo_ends_at: plan.promoEndsAt === null ? null : new Date(plan.promoEndsAt).toISOString(),
+    trial_days: 0,
+    allow_upgrade: plan.allowUpgrade,
+    allow_downgrade: plan.allowDowngrade,
+    allowed_models: plan.allowedModels,
+    cta_label: plan.ctaLabel,
+    badge_label: plan.badgeLabel,
+    status_rules: {
+      gracePeriodDays: plan.gracePeriodDays,
+      downgradeTiming: plan.downgradeTiming,
+      upgradeTiming: plan.upgradeTiming,
+    },
+    created_by: plan.createdBy,
+    checkout_enabled: Boolean(plan.checkoutEnabled),
+  }, { onConflict: 'id' });
+  if (planError) throw new Error(planError.message);
+
+  const ent = plan.entitlements;
+  const extraLimits = {
+    publishedBadgeRequired: ent.publishedBadgeRequired ?? null,
+    githubSyncIncluded: ent.githubSyncIncluded ?? false,
+    modelTier: ent.modelTier ?? 'free',
+    rolloverMonths: 0,
+    extraSeatPriceCents: ent.extraSeatPriceCents ?? null,
+  };
+  const { error: entitlementError } = await client.from('plan_entitlements').upsert({
+    plan_id: plan.id,
+    monthly_ai_credits: ent.monthlyAiCredits,
+    daily_ai_limit: ent.dailyAiLimit,
+    max_projects: ent.maxProjects,
+    storage_limit_mb: ent.storageLimitMb,
+    ai_generation_limit: ent.aiGenerationLimit,
+    image_generation_limit: ent.imageGenerationLimit,
+    max_team_members: ent.maxTeamMembers,
+    credits_per_build: ent.creditsPerBuild,
+    credits_per_chat: ent.creditsPerChat,
+    credits_per_image: ent.creditsPerImage,
+    credit_expiration_days: ent.creditExpirationDays,
+    reset_schedule: ent.resetSchedule,
+    priority_processing: ent.priorityProcessing,
+    custom_integrations: ent.customIntegrations,
+    extra_limits: extraLimits,
+  }, { onConflict: 'plan_id' });
+  if (entitlementError) throw new Error(entitlementError.message);
+
+  const { error: deleteFeaturesError } = await client.from('plan_features').delete().eq('plan_id', plan.id);
+  if (deleteFeaturesError) throw new Error(deleteFeaturesError.message);
+  if (plan.features.length > 0) {
+    const { error: featureError } = await client.from('plan_features').insert(plan.features.map((feature) => ({
+      plan_id: plan.id,
+      label: feature.label,
+      detail: feature.detail,
+      included: feature.included,
+      sort_order: feature.sortOrder,
+    })));
+    if (featureError) throw new Error(featureError.message);
+  }
+}
+
+async function loadSupabaseBillingCatalog(includeUnpublished = false) {
   const client = getSupabaseAdminClient();
   if (!client) return null;
+  let planQuery = client.from('billing_plans').select('*').order('sort_order');
+  if (!includeUnpublished) planQuery = planQuery.eq('published', true).eq('archived', false);
   const [plansResult, packagesResult, providersResult, settingsResult] = await Promise.all([
-    client.from('billing_plans').select('*').eq('published', true).eq('archived', false).order('sort_order'),
+    planQuery,
     client.from('credit_packages').select('*').eq('active', true).order('sort_order'),
     client.from('payment_provider_settings').select('*'),
     client.from('billing_settings').select('*').eq('id', 1).maybeSingle(),
@@ -1175,6 +1265,7 @@ const PlanCreateSchema = z.object({
   allowedModels: z.array(z.string().trim().min(1).max(80)).max(20).optional().default(['gemini-helium']),
   ctaLabel: z.string().trim().min(1).max(60).optional().default('Get started'),
   badgeLabel: z.string().trim().max(40).nullable().optional().default(null),
+  checkoutEnabled: z.boolean().optional().default(false),
   features: z.array(PlanFeatureSchema).max(40).optional().default([]),
   entitlements: EntitlementsSchema.optional(),
   gracePeriodDays: z.number().int().min(0).max(90).optional().default(7),
