@@ -47,6 +47,8 @@ import {
   type UsageBalanceRecord,
 } from './billingEngine.ts';
 import { requireOwner } from './ownerAuth.ts';
+import { getSupabaseAdminClient } from './supabaseAdmin.ts';
+import { failUserCreditReservation, getUserCreditWalletSummary, grantUserCredits, listUserCreditLedger, reserveUserCredits, settleUserCreditReservation } from './creditWalletRepository.ts';
 import { mutateStore, readStore, recordOwnerAuditLog } from './store.ts';
 
 export const billingRouter = Router();
@@ -78,9 +80,7 @@ function getPaystackWebhookSecret(): string {
 }
 
 function isSupabaseConfigured(): boolean {
-  const url = process.env.SUPABASE_URL?.trim() || '';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
-  return Boolean(url && key && /^https:\/\//i.test(url));
+  return Boolean(getSupabaseAdminClient());
 }
 
 function resolveAppOrigin(req: Request): string {
@@ -707,7 +707,7 @@ export function getUserModelAccessSummary(userId: string | null) {
   };
 }
 
-export function reserveUserAiCredits(input: {
+export async function reserveUserAiCredits(input: {
   userId: string;
   workspaceId: string | null;
   projectId: string | null;
@@ -716,16 +716,105 @@ export function reserveUserAiCredits(input: {
   complexity?: string;
   model: string;
   approvedCredits?: number;
-}): {
+}): Promise<{
   ok: boolean;
   enforced: boolean;
   reservationId?: string;
   reservedCredits?: number;
   maxRetries?: number;
   deduplicated?: boolean;
-  code?: 'model_not_allowed' | 'credits_exhausted' | 'approval_required';
+  code?: 'model_not_allowed' | 'credits_exhausted' | 'approval_required' | 'credit_service_unavailable';
   error?: string;
-} {
+}> {
+  if (isSupabaseConfigured()) {
+    try {
+      const billing = getBilling(readStore());
+      const active = getActivePlanAndBalanceForUser(input.userId);
+      const policy = getCreditPolicy(billing.settings);
+      const estimate = estimateOperationCredits({
+        policy,
+        operationType: input.operationType,
+        complexity: input.complexity,
+      });
+      const approved = input.approvedCredits ?? estimate.estimatedCredits;
+      if (estimate.estimatedCredits > approved) {
+        return {
+          ok: false, enforced: true, code: 'approval_required',
+          error: `This operation requires ${estimate.estimatedCredits} credits, exceeding your approved budget of ${approved} credits. Please approve the updated estimate first.`,
+        };
+      }
+
+      // The Free plan receives 20 credits per UTC calendar month, with no rollover.
+      // Paid allowances are granted per active subscription period when that plan exists.
+      let allowance: number | null = 20;
+      let bucketType: 'promotional' | 'subscription' | 'purchased' = 'subscription';
+      let sourceType: 'welcome' | 'plan_allowance' = 'plan_allowance';
+      let idempotencyKey = `free_monthly:${input.userId}:${new Date().toISOString().slice(0, 7)}`;
+      let expiresAt = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString();
+      let sourceReference: string | null = null;
+
+      if (active.plan && active.subscription) {
+        allowance = active.plan.entitlements.monthlyAiCredits;
+        idempotencyKey = `subscription_period:${active.subscription.id}:${active.subscription.currentPeriodStart}`;
+        expiresAt = new Date(active.subscription.currentPeriodEnd).toISOString();
+        sourceReference = active.subscription.id;
+      }
+
+      if (allowance === null) {
+        return { ok: true, enforced: false };
+      }
+      if (allowance > 0) {
+        await grantUserCredits({
+          userId: input.userId,
+          bucketType,
+          sourceType,
+          idempotencyKey,
+          credits: allowance,
+          expiresAt,
+          sourceReference,
+          description: active.plan ? `${active.plan.name} subscription allowance` : 'Free monthly AI allowance',
+          metadata: { planId: active.plan?.id ?? 'free', periodStart: active.subscription?.currentPeriodStart ?? null },
+        });
+      }
+
+      const reservation = await reserveUserCredits({
+        userId: input.userId,
+        idempotencyKey: input.idempotencyKey,
+        amount: estimate.estimatedCredits,
+        operationType: input.operationType,
+        complexity: estimate.complexity,
+        model: input.model,
+        maxRetries: estimate.includedRetries,
+        reason: `Reserved for ${input.operationType} (${estimate.complexity})`,
+      });
+      if (!reservation.ok) {
+        return {
+          ok: false,
+          enforced: true,
+          code: reservation.code === 'credits_exhausted' ? 'credits_exhausted' : 'credit_service_unavailable',
+          error: reservation.code === 'credits_exhausted'
+            ? `Insufficient credits (${reservation.available_credits ?? 0} available, ${reservation.required_credits ?? estimate.estimatedCredits} required).`
+            : 'The credit wallet could not reserve credits. Please try again.',
+        };
+      }
+      return {
+        ok: true,
+        enforced: true,
+        reservationId: reservation.reservation_id,
+        reservedCredits: reservation.reserved_credits,
+        maxRetries: reservation.max_retries,
+        deduplicated: reservation.deduplicated,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        enforced: true,
+        code: 'credit_service_unavailable',
+        error: error instanceof Error ? error.message : 'The credit service is temporarily unavailable.',
+      };
+    }
+  }
+
   return mutateStore((state) => {
     const billing = getBilling(state);
     const sub = getLatestSubscription(billing, input.userId);
@@ -776,11 +865,22 @@ export function reserveUserAiCredits(input: {
   });
 }
 
-export function settleUserAiCredits(input: {
+export async function settleUserAiCredits(input: {
   reservationId: string;
   actualCredits?: number;
   description?: string;
-}): { chargedCredits: number; releasedCredits: number } {
+}): Promise<{ chargedCredits: number; releasedCredits: number }> {
+  if (isSupabaseConfigured()) {
+    const result = await settleUserCreditReservation({
+      reservationId: input.reservationId,
+      actualCredits: input.actualCredits,
+      description: input.description,
+    });
+    return {
+      chargedCredits: result.charged_credits ?? 0,
+      releasedCredits: result.released_credits ?? 0,
+    };
+  }
   return mutateStore((state) => {
     const billing = getBilling(state);
     const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
@@ -803,11 +903,27 @@ export function settleUserAiCredits(input: {
   });
 }
 
-export function failUserAiCredits(input: {
+export async function failUserAiCredits(input: {
   reservationId: string;
   aiAttempted: boolean;
   reason: string;
 }) {
+  if (isSupabaseConfigured()) {
+    try {
+      return await failUserCreditReservation({
+        reservationId: input.reservationId,
+        aiAttempted: input.aiAttempted,
+        reason: input.reason,
+      });
+    } catch (error) {
+      return {
+        action: 'persistence_error' as const,
+        retries_remaining: 0,
+        charged_credits: 0,
+        error: error instanceof Error ? error.message : 'Credit failure could not be recorded.',
+      };
+    }
+  }
   return mutateStore((state) => {
     const billing = getBilling(state);
     const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
