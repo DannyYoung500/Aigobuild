@@ -2746,7 +2746,7 @@ billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, async (r
   res.json({ plans });
 });
 
-billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans', requireOwner, async (req: Request, res: Response) => {
   const parsed = PlanCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid plan payload.' });
@@ -2756,7 +2756,7 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
   const now = Date.now();
   const data = parsed.data;
   const plan: BillingPlanRecord = {
-    id: makeId('plan'),
+    id: isSupabaseConfigured() ? crypto.randomUUID() : makeId('plan'),
     slug: data.slug ? slugifyPlan(data.slug) : slugifyPlan(data.name),
     name: data.name,
     description: data.description,
@@ -2782,6 +2782,7 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
     allowedModels: data.allowedModels,
     ctaLabel: data.ctaLabel,
     badgeLabel: data.badgeLabel,
+    checkoutEnabled: data.checkoutEnabled ?? false,
     features: data.features.map((f, i): BillingPlanFeature => ({
       id: f.id || makeId('feat'),
       label: f.label,
@@ -2798,23 +2799,28 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
     updatedAt: now,
   };
 
-  mutateStore((s) => {
-    const b = getBilling(s);
-    if (plan.isPopular) {
-      b.plans.forEach((p) => {
-        p.isPopular = false;
-      });
+  if (isSupabaseConfigured()) {
+    try {
+      await persistSupabasePlan(plan);
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to save plan to Supabase.' });
+      return;
     }
-    b.plans.push(plan);
-    recordOwnerAuditLog({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      action: 'billing_plan_created',
-      resourceType: 'billing',
-      resourceId: plan.id,
-      details: `Created plan "${plan.name}" (published=${plan.published}).`,
-      outcome: 'success',
+  } else {
+    mutateStore((s) => {
+      const b = getBilling(s);
+      if (plan.isPopular) b.plans.forEach((p) => { p.isPopular = false; });
+      b.plans.push(plan);
     });
+  }
+  recordOwnerAuditLog({
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    action: 'billing_plan_created',
+    resourceType: 'billing',
+    resourceId: plan.id,
+    details: `Created plan "${plan.name}" (published=${plan.published}, checkoutEnabled=${plan.checkoutEnabled}).`,
+    outcome: 'success',
   });
   res.status(201).json({ plan });
 });
