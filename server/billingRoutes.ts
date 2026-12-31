@@ -47,6 +47,8 @@ import {
   type UsageBalanceRecord,
 } from './billingEngine.ts';
 import { requireOwner } from './ownerAuth.ts';
+import { getSupabaseAdminClient } from './supabaseAdmin.ts';
+import { failUserCreditReservation, getUserCreditReservation, getUserCreditWalletSummary, grantUserCredits, listUserCreditLedger, reserveUserCredits, settleUserCreditReservation } from './creditWalletRepository.ts';
 import { mutateStore, readStore, recordOwnerAuditLog } from './store.ts';
 
 export const billingRouter = Router();
@@ -78,9 +80,7 @@ function getPaystackWebhookSecret(): string {
 }
 
 function isSupabaseConfigured(): boolean {
-  const url = process.env.SUPABASE_URL?.trim() || '';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
-  return Boolean(url && key && /^https:\/\//i.test(url));
+  return Boolean(getSupabaseAdminClient());
 }
 
 function resolveAppOrigin(req: Request): string {
@@ -531,6 +531,16 @@ export function checkUserAiEntitlement(input: {
 }): ReturnType<typeof checkCreditAndModelEntitlement> {
   const { plan, balance } = getActivePlanAndBalanceForUser(input.userId);
   if (!plan) {
+    const policy = getCreditPolicy(getBilling(readStore()).settings);
+    if (input.requestedModel !== 'auto' && !policy.modelTiers.freeModels.includes(input.requestedModel)) {
+      return {
+        allowed: false,
+        code: 'model_not_allowed',
+        reason: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Auto is available without paid-model fallback.`,
+        creditsRequired: 0,
+        creditsRemaining: null,
+      };
+    }
     return { allowed: true, creditsRequired: 0, creditsRemaining: null };
   }
   return checkCreditAndModelEntitlement({
@@ -683,8 +693,13 @@ export function getUserModelAccessSummary(userId: string | null) {
       ownerFreeModels: policy.modelTiers.freeModels,
       noSilentPaidFallbackForFree: policy.modelTiers.noSilentPaidFallbackForFree,
       canAccessModel: (modelId: string, isFreeModel: boolean) => {
-        if (isFreeModel || modelId === 'auto') return { allowed: true as const };
-        return { allowed: true as const };
+        if (isFreeModel || modelId === 'auto' || policy.modelTiers.freeModels.includes(modelId)) {
+          return { allowed: true as const };
+        }
+        return {
+          allowed: false as const,
+          reason: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Auto is available without paid-model fallback.`,
+        };
       },
     };
   }
@@ -707,7 +722,7 @@ export function getUserModelAccessSummary(userId: string | null) {
   };
 }
 
-export function reserveUserAiCredits(input: {
+export async function reserveUserAiCredits(input: {
   userId: string;
   workspaceId: string | null;
   projectId: string | null;
@@ -716,16 +731,116 @@ export function reserveUserAiCredits(input: {
   complexity?: string;
   model: string;
   approvedCredits?: number;
-}): {
+}): Promise<{
   ok: boolean;
   enforced: boolean;
   reservationId?: string;
   reservedCredits?: number;
   maxRetries?: number;
   deduplicated?: boolean;
-  code?: 'model_not_allowed' | 'credits_exhausted' | 'approval_required';
+  code?: 'model_not_allowed' | 'credits_exhausted' | 'approval_required' | 'credit_service_unavailable';
   error?: string;
-} {
+}> {
+  if (isSupabaseConfigured()) {
+    try {
+      const billing = getBilling(readStore());
+      const active = getActivePlanAndBalanceForUser(input.userId);
+      const policy = getCreditPolicy(billing.settings);
+      const modelAllowed = active.plan
+        ? isModelAllowedForPlan({ plan: active.plan, requestedModel: input.model, policy }).allowed
+        : input.model === 'auto' || policy.modelTiers.freeModels.includes(input.model);
+      if (!modelAllowed) {
+        return {
+          ok: false,
+          enforced: true,
+          code: 'model_not_allowed',
+          error: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Upgrade to access ${input.model}.`,
+        };
+      }
+      const estimate = estimateOperationCredits({
+        policy,
+        operationType: input.operationType,
+        complexity: input.complexity,
+      });
+      const approved = input.approvedCredits ?? estimate.estimatedCredits;
+      if (estimate.estimatedCredits > approved) {
+        return {
+          ok: false, enforced: true, code: 'approval_required',
+          error: `This operation requires ${estimate.estimatedCredits} credits, exceeding your approved budget of ${approved} credits. Please approve the updated estimate first.`,
+        };
+      }
+
+      // The Free plan receives 20 credits per UTC calendar month, with no rollover.
+      // Paid allowances are granted per active subscription period when that plan exists.
+      let allowance: number | null = 20;
+      let bucketType: 'promotional' | 'subscription' | 'purchased' = 'subscription';
+      let sourceType: 'welcome' | 'plan_allowance' = 'plan_allowance';
+      let idempotencyKey = `free_monthly:${input.userId}:${new Date().toISOString().slice(0, 7)}`;
+      let expiresAt = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString();
+      let sourceReference: string | null = null;
+
+      if (active.plan && active.subscription) {
+        allowance = active.plan.entitlements.monthlyAiCredits;
+        idempotencyKey = `subscription_period:${active.subscription.id}:${active.subscription.currentPeriodStart}`;
+        expiresAt = new Date(active.subscription.currentPeriodEnd).toISOString();
+        sourceReference = active.subscription.id;
+      }
+
+      if (allowance === null) {
+        return { ok: true, enforced: false };
+      }
+      if (allowance > 0) {
+        await grantUserCredits({
+          userId: input.userId,
+          bucketType,
+          sourceType,
+          idempotencyKey,
+          credits: allowance,
+          expiresAt,
+          sourceReference,
+          description: active.plan ? `${active.plan.name} subscription allowance` : 'Free monthly AI allowance',
+          metadata: { planId: active.plan?.id ?? 'free', periodStart: active.subscription?.currentPeriodStart ?? null },
+        });
+      }
+
+      const reservation = await reserveUserCredits({
+        userId: input.userId,
+        idempotencyKey: input.idempotencyKey,
+        amount: estimate.estimatedCredits,
+        operationType: input.operationType,
+        complexity: estimate.complexity,
+        model: input.model,
+        maxRetries: estimate.includedRetries,
+        reason: `Reserved for ${input.operationType} (${estimate.complexity})`,
+      });
+      if (!reservation.ok) {
+        return {
+          ok: false,
+          enforced: true,
+          code: reservation.code === 'credits_exhausted' ? 'credits_exhausted' : 'credit_service_unavailable',
+          error: reservation.code === 'credits_exhausted'
+            ? `Insufficient credits (${reservation.available_credits ?? 0} available, ${reservation.required_credits ?? estimate.estimatedCredits} required).`
+            : 'The credit wallet could not reserve credits. Please try again.',
+        };
+      }
+      return {
+        ok: true,
+        enforced: true,
+        reservationId: reservation.reservation_id,
+        reservedCredits: reservation.reserved_credits,
+        maxRetries: reservation.max_retries,
+        deduplicated: reservation.deduplicated,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        enforced: true,
+        code: 'credit_service_unavailable',
+        error: error instanceof Error ? error.message : 'The credit service is temporarily unavailable.',
+      };
+    }
+  }
+
   return mutateStore((state) => {
     const billing = getBilling(state);
     const sub = getLatestSubscription(billing, input.userId);
@@ -776,11 +891,22 @@ export function reserveUserAiCredits(input: {
   });
 }
 
-export function settleUserAiCredits(input: {
+export async function settleUserAiCredits(input: {
   reservationId: string;
   actualCredits?: number;
   description?: string;
-}): { chargedCredits: number; releasedCredits: number } {
+}): Promise<{ chargedCredits: number; releasedCredits: number }> {
+  if (isSupabaseConfigured()) {
+    const result = await settleUserCreditReservation({
+      reservationId: input.reservationId,
+      actualCredits: input.actualCredits,
+      description: input.description,
+    });
+    return {
+      chargedCredits: result.charged_credits ?? 0,
+      releasedCredits: result.released_credits ?? 0,
+    };
+  }
   return mutateStore((state) => {
     const billing = getBilling(state);
     const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
@@ -803,11 +929,27 @@ export function settleUserAiCredits(input: {
   });
 }
 
-export function failUserAiCredits(input: {
+export async function failUserAiCredits(input: {
   reservationId: string;
   aiAttempted: boolean;
   reason: string;
 }) {
+  if (isSupabaseConfigured()) {
+    try {
+      return await failUserCreditReservation({
+        reservationId: input.reservationId,
+        aiAttempted: input.aiAttempted,
+        reason: input.reason,
+      });
+    } catch (error) {
+      return {
+        action: 'persistence_error' as const,
+        retries_remaining: 0,
+        charged_credits: 0,
+        error: error instanceof Error ? error.message : 'Credit failure could not be recorded.',
+      };
+    }
+  }
   return mutateStore((state) => {
     const billing = getBilling(state);
     const reservation = billing.creditReservations?.find((r) => r.id === input.reservationId);
@@ -1030,7 +1172,8 @@ billingRouter.post('/billing/coupons/validate', (req: Request, res: Response) =>
 // ============================================================================
 // 2. CUSTOMER BILLING ROUTES (requireAuth)
 // ============================================================================
-billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
+billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response) => {
+  try {
   const user = req.authUser!;
   const billing = getBilling(readStore());
   const customer = billing.customers.find((c) => c.userId === user.uid);
@@ -1045,8 +1188,58 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
 
   const rawBalance = billing.usageBalances.find((b) => b.userId === user.uid) ?? null;
   const buckets = getWalletBuckets(rawBalance);
+  const wallet = isSupabaseConfigured() ? await getUserCreditWalletSummary(user.uid) : null;
+  const durableLedger = isSupabaseConfigured() ? await listUserCreditLedger(user.uid, 100) : null;
   const policy = getCreditPolicy(billing.settings);
   const flags = getPlanEntitlementFlags(currentPlan);
+  const monthlyAllowance = currentPlan?.entitlements.monthlyAiCredits ?? 20;
+  const periodStart = subscription?.currentPeriodStart ?? Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+  const nextResetAt = subscription?.currentPeriodEnd ?? Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1);
+  const durableUsageBalance = wallet ? {
+    userId: user.uid,
+    planId: currentPlan?.id ?? null,
+    monthlyAllowance,
+    bonusCredits: wallet.promotional_credits + wallet.purchased_credits,
+    creditsUsedPeriod: typeof monthlyAllowance === 'number' ? Math.max(0, monthlyAllowance - wallet.subscription_credits) : 0,
+    subscriptionCredits: wallet.subscription_credits,
+    purchasedCredits: wallet.purchased_credits,
+    reservedCredits: wallet.reserved_credits,
+    availableCredits: wallet.available_credits,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: new Date().toISOString().slice(0, 10),
+    imageGenerationsUsed: 0,
+    periodStart,
+    nextResetAt,
+    updatedAt: Date.now(),
+  } : null;
+  const mappedLedger = durableLedger?.map((entry) => {
+    const metadata = (entry.metadata && typeof entry.metadata === 'object' ? entry.metadata : {}) as Record<string, unknown>;
+    const operationType = typeof metadata.operation_type === 'string' ? metadata.operation_type : undefined;
+    const feature = entry.entry_type === 'purchase' ? 'credit_purchase'
+      : entry.entry_type === 'grant' ? 'credit_grant'
+      : entry.entry_type === 'release' || entry.entry_type === 'expiry' ? 'refund_adjustment'
+      : operationType === 'build' ? 'ai_build'
+      : operationType === 'edit' ? 'ai_edit'
+      : operationType === 'fix_error' ? 'fix_error'
+      : operationType === 'image_gen' ? 'image_gen'
+      : operationType === 'video_gen' ? 'video_gen'
+      : 'ai_chat';
+    return {
+      id: String(entry.id),
+      userId: String(entry.user_id),
+      workspaceId: null,
+      projectId: null,
+      feature,
+      model: null,
+      creditsDelta: Number(entry.credits_delta ?? 0),
+      balanceAfter: Number(entry.available_after ?? 0),
+      referenceId: entry.reservation_id ? String(entry.reservation_id) : entry.lot_id ? String(entry.lot_id) : null,
+      description: String(entry.description ?? ''),
+      operationType,
+      status: entry.entry_type === 'reserve' ? 'reserved' : entry.entry_type === 'release' ? 'released' : 'settled',
+      createdAt: new Date(String(entry.created_at)).getTime(),
+    };
+  }) ?? null;
 
   res.json({
     customer: {
@@ -1060,15 +1253,15 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     currentPlan,
     availablePlans,
     creditPackages,
-    usageBalance: rawBalance
+    usageBalance: durableUsageBalance ?? (rawBalance
       ? {
           ...rawBalance,
           subscriptionCredits: buckets.subscriptionCredits,
           purchasedCredits: buckets.purchasedCredits,
           reservedCredits: buckets.reservedCredits,
         }
-      : null,
-    usageTransactions: billing.usageTransactions.filter((t) => t.userId === user.uid).slice(0, 100),
+      : null),
+    usageTransactions: mappedLedger ?? billing.usageTransactions.filter((t) => t.userId === user.uid).slice(0, 100),
     invoices: billing.invoices.filter((i) => i.userId === user.uid).slice(0, 100),
     transactions: billing.transactions.filter((t) => t.userId === user.uid).slice(0, 100),
     paymentMethods: billing.paymentMethods.filter((m) => m.userId === user.uid),
@@ -1087,6 +1280,9 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     creditPolicy: policy,
     entitlementFlags: flags,
   });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Billing data is temporarily unavailable.' });
+  }
 });
 
 // Public / customer credit policy rules (never hardcoded in UI)
@@ -1147,7 +1343,7 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
   });
 });
 
-billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Response) => {
+billingRouter.post('/billing/reservations', requireAuth, async (req: Request, res: Response) => {
   const schema = z.object({
     idempotencyKey: z.string().trim().min(6).max(120),
     operationType: z.enum(['build', 'edit', 'chat', 'fix_error', 'image_gen', 'video_gen']),
@@ -1162,7 +1358,7 @@ billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Res
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reservation request.' });
     return;
   }
-  const result = reserveUserAiCredits({
+  const result = await reserveUserAiCredits({
     userId: req.authUser!.uid,
     workspaceId: parsed.data.workspaceId,
     projectId: parsed.data.projectId,
@@ -1179,7 +1375,7 @@ billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Res
   res.json(result);
 });
 
-billingRouter.post('/billing/reservations/:id/settle', requireAuth, (req: Request, res: Response) => {
+billingRouter.post('/billing/reservations/:id/settle', requireAuth, async (req: Request, res: Response) => {
   const schema = z.object({
     outcome: z.enum(['succeeded', 'failed_ai', 'failed_platform']),
     actualCredits: z.number().int().min(0).max(100000).optional(),
@@ -1190,23 +1386,32 @@ billingRouter.post('/billing/reservations/:id/settle', requireAuth, (req: Reques
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settle payload.' });
     return;
   }
-  const billing = getBilling(readStore());
-  const existing = billing.creditReservations?.find((r) => r.id === req.params.id);
-  if (!existing || existing.userId !== req.authUser!.uid) {
-    res.status(404).json({ error: 'Reservation not found.' });
-    return;
+  let reservationId = req.params.id;
+  if (isSupabaseConfigured()) {
+    const existing = await getUserCreditReservation(reservationId, req.authUser!.uid);
+    if (!existing) {
+      res.status(404).json({ error: 'Reservation not found.' });
+      return;
+    }
+  } else {
+    const billing = getBilling(readStore());
+    const existing = billing.creditReservations?.find((r) => r.id === reservationId);
+    if (!existing || existing.userId !== req.authUser!.uid) {
+      res.status(404).json({ error: 'Reservation not found.' });
+      return;
+    }
   }
   if (parsed.data.outcome === 'succeeded') {
-    const out = settleUserAiCredits({
-      reservationId: existing.id,
+    const out = await settleUserAiCredits({
+      reservationId,
       actualCredits: parsed.data.actualCredits,
       description: parsed.data.reason || undefined,
     });
     res.json({ ok: true, outcome: 'settled', ...out });
     return;
   }
-  const out = failUserAiCredits({
-    reservationId: existing.id,
+  const out = await failUserAiCredits({
+    reservationId,
     aiAttempted: parsed.data.outcome === 'failed_ai',
     reason: parsed.data.reason || (parsed.data.outcome === 'failed_ai' ? 'AI attempt unsuccessful' : 'Platform error before AI ran'),
   });
