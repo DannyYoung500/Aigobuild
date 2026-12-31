@@ -1276,7 +1276,7 @@ billingRouter.get('/billing/plans', async (_req: Request, res: Response) => {
       refundPolicy: billing.settings.refundPolicy,
       plans: publishedPlans,
       creditPackages,
-      providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
+      providers: publicProviders,
     });
   } catch (error) {
     res.status(503).json({ error: error instanceof Error ? error.message : 'Pricing catalog is temporarily unavailable.' });
@@ -1350,15 +1350,20 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
   try {
   const user = req.authUser!;
   const billing = getBilling(readStore());
+  const catalog = isSupabaseConfigured() ? await loadSupabaseBillingCatalog() : null;
   const customer = billing.customers.find((c) => c.userId === user.uid);
   const subscription = getLatestSubscription(billing, user.uid);
-  const currentPlan = subscription ? billing.plans.find((p) => p.id === subscription.planId) ?? null : null;
-  const availablePlans = billing.plans
+  const currentPlan = subscription
+    ? catalog?.plans.find((p) => p.id === subscription.planId) ?? billing.plans.find((p) => p.id === subscription.planId) ?? null
+    : catalog?.plans.find((p) => p.isFree) ?? null;
+  const availablePlans = catalog?.plans ?? billing.plans
     .filter((p) => p.published && !p.archived)
     .sort((a, b) => a.sortOrder - b.sortOrder);
-  const creditPackages = billing.creditPackages
-    .filter((c) => c.active)
+  const creditPackages = catalog?.creditPackages ?? billing.creditPackages
+    .filter((p) => p.active)
     .sort((a, b) => a.sortOrder - b.sortOrder);
+  const billingSettings = catalog?.settings ?? billing.settings;
+  const publicProviders = (catalog?.providers ?? billing.providerSettings).map((p) => toPublicProviderInfo(p, false));
 
   const rawBalance = billing.usageBalances.find((b) => b.userId === user.uid) ?? null;
   const buckets = getWalletBuckets(rawBalance);
@@ -1421,7 +1426,7 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
       email: user.email,
       displayName: user.name,
       countryCode: customer?.countryCode ?? null,
-      preferredCurrency: customer?.preferredCurrency ?? billing.settings.defaultCurrency,
+      preferredCurrency: customer?.preferredCurrency ?? billingSettings.defaultCurrency,
     },
     subscription,
     currentPlan,
@@ -1442,14 +1447,14 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
     notifications: billing.notifications.filter((n) => n.userId === user.uid).slice(0, 50),
     providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
     settings: {
-      defaultCurrency: billing.settings.defaultCurrency,
-      taxEnabled: billing.settings.taxEnabled,
-      taxLabel: billing.settings.taxLabel,
-      taxRatePercent: billing.settings.taxRatePercent,
-      billingEmail: billing.settings.billingEmail,
-      refundPolicy: billing.settings.refundPolicy,
-      renewalPolicy: billing.settings.renewalPolicy,
-      cancellationPolicy: billing.settings.cancellationPolicy,
+      defaultCurrency: billingSettings.defaultCurrency,
+      taxEnabled: billingSettings.taxEnabled,
+      taxLabel: billingSettings.taxLabel,
+      taxRatePercent: billingSettings.taxRatePercent,
+      billingEmail: billingSettings.billingEmail,
+      refundPolicy: billingSettings.refundPolicy,
+      renewalPolicy: billingSettings.renewalPolicy,
+      cancellationPolicy: billingSettings.cancellationPolicy,
     },
     creditPolicy: policy,
     entitlementFlags: flags,
