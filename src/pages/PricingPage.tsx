@@ -171,13 +171,16 @@ export function PricingPage() {
   };
 
   const handleSelectPlan = (plan: BillingPlan) => {
+    if (plan.isFree) {
+      navigate(user ? '/dashboard' : '/signup');
+      return;
+    }
+    if (plan.checkoutEnabled === false) return;
     if (!user) {
       navigate('/login');
       return;
     }
-    const target = `/billing?plan=${encodeURIComponent(plan.id)}&interval=${encodeURIComponent(
-      plan.isFree ? 'free' : interval
-    )}${couponState?.valid && couponState.code ? `&coupon=${encodeURIComponent(couponState.code)}` : ''}`;
+    const target = `/billing?plan=${encodeURIComponent(plan.id)}&interval=${encodeURIComponent(interval)}${couponState?.valid && couponState.code ? `&coupon=${encodeURIComponent(couponState.code)}` : ''}`;
     navigate('/billing');
     window.history.replaceState({}, '', target);
   };
@@ -486,14 +489,15 @@ export function PricingPage() {
                       <button
                         type="button"
                         onClick={() => handleSelectPlan(plan)}
-                        className={`mt-8 w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition-colors ${
+                        disabled={!plan.isFree && plan.checkoutEnabled === false}
+                        className={`mt-8 w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                           plan.isPopular
-                            ? 'bg-[#fafafa] text-[#09090b] hover:bg-zinc-200'
-                            : 'bg-zinc-900 text-[#fafafa] border border-zinc-700 hover:bg-zinc-800'
+                            ? 'bg-[#fafafa] text-[#09090b] hover:bg-zinc-200 disabled:hover:bg-[#fafafa]'
+                            : 'bg-zinc-900 text-[#fafafa] border border-zinc-700 hover:bg-zinc-800 disabled:hover:bg-zinc-900'
                         }`}
                       >
-                        {plan.ctaLabel || (plan.isCustomPricing ? 'Contact sales' : 'Get started')}
-                        <ArrowRight className="w-4 h-4" />
+                        {plan.isFree ? (user ? 'Open builder' : 'Start free') : plan.checkoutEnabled === false ? 'Coming soon' : (plan.ctaLabel || (plan.isCustomPricing ? 'Contact sales' : 'Get started'))}
+                        {plan.checkoutEnabled !== false && <ArrowRight className="w-4 h-4" />}
                       </button>
                     </div>
                   );
