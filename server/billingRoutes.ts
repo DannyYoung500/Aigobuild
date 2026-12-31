@@ -1276,7 +1276,7 @@ billingRouter.get('/billing/plans', async (_req: Request, res: Response) => {
       refundPolicy: billing.settings.refundPolicy,
       plans: publishedPlans,
       creditPackages,
-      providers: publicProviders,
+      providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
     });
   } catch (error) {
     res.status(503).json({ error: error instanceof Error ? error.message : 'Pricing catalog is temporarily unavailable.' });
