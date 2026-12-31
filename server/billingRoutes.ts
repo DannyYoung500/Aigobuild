@@ -1239,27 +1239,48 @@ function defaultEntitlements(): BillingPlanEntitlements {
 // ============================================================================
 // 1. PUBLIC PRICING & COUPON VALIDATION
 // ============================================================================
-billingRouter.get('/billing/plans', (_req: Request, res: Response) => {
-  const billing = getBilling(readStore());
-  const publishedPlans = billing.plans
-    .filter((p) => p.published && !p.archived)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
-  const creditPackages = billing.creditPackages
-    .filter((c) => c.active)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.credits - b.credits);
-
-  res.json({
-    source: isSupabaseConfigured() ? 'supabase' : 'server-store',
-    currency: billing.settings.defaultCurrency,
-    taxEnabled: billing.settings.taxEnabled,
-    taxLabel: billing.settings.taxLabel,
-    taxRatePercent: billing.settings.taxRatePercent,
-    renewalPolicy: billing.settings.renewalPolicy,
-    refundPolicy: billing.settings.refundPolicy,
-    plans: publishedPlans,
-    creditPackages,
-    providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
-  });
+billingRouter.get('/billing/plans', async (_req: Request, res: Response) => {
+  try {
+    if (isSupabaseConfigured()) {
+      const catalog = await loadSupabaseBillingCatalog();
+      if (catalog) {
+        res.json({
+          source: 'supabase',
+          currency: catalog.settings.defaultCurrency,
+          taxEnabled: catalog.settings.taxEnabled,
+          taxLabel: catalog.settings.taxLabel,
+          taxRatePercent: catalog.settings.taxRatePercent,
+          renewalPolicy: catalog.settings.renewalPolicy,
+          refundPolicy: catalog.settings.refundPolicy,
+          plans: catalog.plans,
+          creditPackages: catalog.creditPackages,
+          providers: catalog.providers.map((p) => toPublicProviderInfo(p, false)),
+        });
+        return;
+      }
+    }
+    const billing = getBilling(readStore());
+    const publishedPlans = billing.plans
+      .filter((p) => p.published && !p.archived)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+    const creditPackages = billing.creditPackages
+      .filter((p) => p.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.credits - b.credits);
+    res.json({
+      source: 'server-store',
+      currency: billing.settings.defaultCurrency,
+      taxEnabled: billing.settings.taxEnabled,
+      taxLabel: billing.settings.taxLabel,
+      taxRatePercent: billing.settings.taxRatePercent,
+      renewalPolicy: billing.settings.renewalPolicy,
+      refundPolicy: billing.settings.refundPolicy,
+      plans: publishedPlans,
+      creditPackages,
+      providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
+    });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Pricing catalog is temporarily unavailable.' });
+  }
 });
 
 billingRouter.post('/billing/coupons/validate', (req: Request, res: Response) => {
