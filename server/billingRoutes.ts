@@ -2825,13 +2825,79 @@ billingRouter.post('/owner/billing/plans', requireOwner, async (req: Request, re
   res.status(201).json({ plan });
 });
 
-billingRouter.patch('/owner/billing/plans/:id', requireOwner, (req: Request, res: Response) => {
+billingRouter.patch('/owner/billing/plans/:id', requireOwner, async (req: Request, res: Response) => {
   const parsed = PlanCreateSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid plan update payload.' });
     return;
   }
   const actor = req.authUser!;
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      const existing = catalog?.plans.find((p) => p.id === req.params.id);
+      if (!existing) {
+        res.status(404).json({ error: 'Plan not found.' });
+        return;
+      }
+      const d = parsed.data;
+      const updated: BillingPlanRecord = {
+        ...existing,
+        ...(d.slug !== undefined ? { slug: slugifyPlan(d.slug) } : {}),
+        ...(d.name !== undefined ? { name: d.name } : {}),
+        ...(d.description !== undefined ? { description: d.description } : {}),
+        ...(d.sortOrder !== undefined ? { sortOrder: d.sortOrder } : {}),
+        ...(d.isFree !== undefined ? { isFree: d.isFree } : {}),
+        ...(d.isCustomPricing !== undefined ? { isCustomPricing: d.isCustomPricing } : {}),
+        ...(d.isPopular !== undefined ? { isPopular: d.isPopular } : {}),
+        ...(d.published !== undefined ? { published: d.published } : {}),
+        ...(d.archived !== undefined ? { archived: d.archived } : {}),
+        ...(d.currency !== undefined ? { currency: d.currency.toUpperCase() } : {}),
+        ...(d.priceMonthlyCents !== undefined ? { priceMonthlyCents: d.isFree ? 0 : d.priceMonthlyCents } : {}),
+        ...(d.priceAnnualCents !== undefined ? { priceAnnualCents: d.isFree ? 0 : d.priceAnnualCents } : {}),
+        ...(d.customIntervalLabel !== undefined ? { customIntervalLabel: d.customIntervalLabel } : {}),
+        ...(d.customIntervalDays !== undefined ? { customIntervalDays: d.customIntervalDays } : {}),
+        ...(d.customIntervalPriceCents !== undefined ? { customIntervalPriceCents: d.customIntervalPriceCents } : {}),
+        ...(d.promoPriceMonthlyCents !== undefined ? { promoPriceMonthlyCents: d.promoPriceMonthlyCents } : {}),
+        ...(d.promoPriceAnnualCents !== undefined ? { promoPriceAnnualCents: d.promoPriceAnnualCents } : {}),
+        ...(d.promoLabel !== undefined ? { promoLabel: d.promoLabel } : {}),
+        ...(d.promoEndsAt !== undefined ? { promoEndsAt: d.promoEndsAt } : {}),
+        trialDays: 0,
+        ...(d.allowUpgrade !== undefined ? { allowUpgrade: d.allowUpgrade } : {}),
+        ...(d.allowDowngrade !== undefined ? { allowDowngrade: d.allowDowngrade } : {}),
+        ...(d.allowedModels !== undefined ? { allowedModels: d.allowedModels } : {}),
+        ...(d.ctaLabel !== undefined ? { ctaLabel: d.ctaLabel } : {}),
+        ...(d.badgeLabel !== undefined ? { badgeLabel: d.badgeLabel } : {}),
+        ...(d.checkoutEnabled !== undefined ? { checkoutEnabled: d.checkoutEnabled } : {}),
+        ...(d.gracePeriodDays !== undefined ? { gracePeriodDays: d.gracePeriodDays } : {}),
+        ...(d.downgradeTiming !== undefined ? { downgradeTiming: d.downgradeTiming } : {}),
+        ...(d.upgradeTiming !== undefined ? { upgradeTiming: d.upgradeTiming } : {}),
+        ...(d.features !== undefined ? { features: d.features.map((feature, i) => ({
+          id: feature.id || makeId('feat'),
+          label: feature.label,
+          detail: feature.detail,
+          included: feature.included,
+          sortOrder: feature.sortOrder ?? i,
+        })) } : {}),
+        ...(d.entitlements !== undefined ? { entitlements: { ...existing.entitlements, ...d.entitlements, rolloverMonths: 0 } } : {}),
+        updatedAt: Date.now(),
+      };
+      await persistSupabasePlan(updated);
+      recordOwnerAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'billing_plan_updated',
+        resourceType: 'billing',
+        resourceId: updated.id,
+        details: `Updated Supabase plan "${updated.name}" (published=${updated.published}, checkoutEnabled=${updated.checkoutEnabled}).`,
+        outcome: 'success',
+      });
+      res.json({ plan: updated });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to update plan in Supabase.' });
+    }
+    return;
+  }
   const updated = mutateStore((s) => {
     const b = getBilling(s);
     const plan = b.plans.find((p) => p.id === req.params.id);
