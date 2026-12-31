@@ -552,7 +552,7 @@ export function createApiApp(): express.Express {
           });
           return;
         }
-        const resv = reserveUserAiCredits({
+        const resv = await reserveUserAiCredits({
           userId: authUser.uid,
           workspaceId: workspaceId || null,
           projectId: projectId || null,
@@ -575,7 +575,7 @@ export function createApiApp(): express.Express {
       const groqKey = workspaceGroqKey || process.env.GROQ_API_KEY?.trim() || '';
       if (!groqKey) {
         if (autoReservationId) {
-          failUserAiCredits({
+          await failUserAiCredits({
             reservationId: autoReservationId,
             aiAttempted: false,
             reason: 'GROQ_API_KEY is not configured for Auto mode.',
@@ -656,7 +656,7 @@ export function createApiApp(): express.Express {
 
         let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
         if (authUser && autoReservationId) {
-          settledInfo = settleUserAiCredits({
+          settledInfo = await settleUserAiCredits({
             reservationId: autoReservationId,
             description: `Auto (${outcome.model.label}) ${effectiveOp.replace('_', ' ')} on ${projectName || 'workspace project'}`,
           });
@@ -703,7 +703,7 @@ export function createApiApp(): express.Express {
             ? error.message
             : 'Auto routing failed.';
         if (autoReservationId) {
-          failUserAiCredits({
+          await failUserAiCredits({
             reservationId: autoReservationId,
             aiAttempted: true,
             reason: msg,
@@ -751,7 +751,7 @@ export function createApiApp(): express.Express {
         });
         return;
       }
-      const resv = reserveUserAiCredits({
+      const resv = await reserveUserAiCredits({
         userId: authUser.uid,
         workspaceId: workspaceId || null,
         projectId: projectId || null,
@@ -777,7 +777,7 @@ export function createApiApp(): express.Express {
 
     if (provider === 'openai' && !openAiKey) {
       if (reservationId) {
-        failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
+        await failUserAiCredits({ reservationId, aiAttempted: false, reason: 'OpenAI provider not configured on server' });
       }
       res.status(503).json({
         error: 'OpenAI is not connected yet. Connect your OpenAI API key in Integrations, or switch to Auto (Groq).',
@@ -786,7 +786,7 @@ export function createApiApp(): express.Express {
     }
     if (provider === 'anthropic' && !anthropicKey) {
       if (reservationId) {
-        failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Anthropic provider not configured on server' });
+        await failUserAiCredits({ reservationId, aiAttempted: false, reason: 'Anthropic provider not configured on server' });
       }
       res.status(503).json({
         error: 'Anthropic Claude is not connected yet. Connect your Anthropic API key in Integrations, or switch to Auto (Groq).',
@@ -795,7 +795,7 @@ export function createApiApp(): express.Express {
     }
     if (provider === 'gemini' && !geminiClient) {
       if (reservationId) {
-        failUserAiCredits({ reservationId, aiAttempted: false, reason: 'GEMINI_API_KEY not configured on server' });
+        await failUserAiCredits({ reservationId, aiAttempted: false, reason: 'GEMINI_API_KEY not configured on server' });
       }
       if (authUser && workspaceId && getMemberRole(workspaceId, authUser.uid)) {
         recordUsageEvent({
@@ -1009,7 +1009,7 @@ export function createApiApp(): express.Express {
 
       let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
       if (authUser && reservationId) {
-        settledInfo = settleUserAiCredits({
+        settledInfo = await settleUserAiCredits({
           reservationId,
           description: `${effectiveOp.replace('_', ' ')} on ${projectName || 'workspace project'}`,
         });
@@ -1048,7 +1048,7 @@ export function createApiApp(): express.Express {
         latencyMs: Date.now() - startedAt,
       });
       if (reservationId) {
-        failUserAiCredits({
+        await failUserAiCredits({
           reservationId,
           aiAttempted: true,
           reason: msg,
