@@ -83,6 +83,249 @@ function isSupabaseConfigured(): boolean {
   return Boolean(getSupabaseAdminClient());
 }
 
+async function persistSupabasePlan(plan: BillingPlanRecord): Promise<void> {
+  const client = getSupabaseAdminClient();
+  if (!client) throw new Error('Supabase server access is not configured.');
+  if (plan.isPopular) {
+    const { error: popularError } = await client.from('billing_plans')
+      .update({ is_popular: false })
+      .neq('id', plan.id);
+    if (popularError) throw new Error(popularError.message);
+  }
+  const { error: planError } = await client.from('billing_plans').upsert({
+    id: plan.id,
+    slug: plan.slug,
+    name: plan.name,
+    description: plan.description,
+    sort_order: plan.sortOrder,
+    is_free: plan.isFree,
+    is_custom_pricing: plan.isCustomPricing,
+    is_popular: plan.isPopular,
+    published: plan.published,
+    archived: plan.archived,
+    currency: plan.currency,
+    price_monthly_cents: plan.priceMonthlyCents,
+    price_annual_cents: plan.priceAnnualCents,
+    custom_interval_label: plan.customIntervalLabel,
+    custom_interval_days: plan.customIntervalDays,
+    custom_interval_price_cents: plan.customIntervalPriceCents,
+    promo_price_monthly_cents: plan.promoPriceMonthlyCents,
+    promo_price_annual_cents: plan.promoPriceAnnualCents,
+    promo_label: plan.promoLabel,
+    promo_ends_at: plan.promoEndsAt === null ? null : new Date(plan.promoEndsAt).toISOString(),
+    trial_days: 0,
+    allow_upgrade: plan.allowUpgrade,
+    allow_downgrade: plan.allowDowngrade,
+    allowed_models: plan.allowedModels,
+    cta_label: plan.ctaLabel,
+    badge_label: plan.badgeLabel,
+    status_rules: {
+      gracePeriodDays: plan.gracePeriodDays,
+      downgradeTiming: plan.downgradeTiming,
+      upgradeTiming: plan.upgradeTiming,
+    },
+    created_by: plan.createdBy,
+    checkout_enabled: Boolean(plan.checkoutEnabled),
+  }, { onConflict: 'id' });
+  if (planError) throw new Error(planError.message);
+
+  const ent = plan.entitlements;
+  const extraLimits = {
+    publishedBadgeRequired: ent.publishedBadgeRequired ?? null,
+    githubSyncIncluded: ent.githubSyncIncluded ?? false,
+    modelTier: ent.modelTier ?? 'free',
+    rolloverMonths: 0,
+    extraSeatPriceCents: ent.extraSeatPriceCents ?? null,
+  };
+  const { error: entitlementError } = await client.from('plan_entitlements').upsert({
+    plan_id: plan.id,
+    monthly_ai_credits: ent.monthlyAiCredits,
+    daily_ai_limit: ent.dailyAiLimit,
+    max_projects: ent.maxProjects,
+    storage_limit_mb: ent.storageLimitMb,
+    ai_generation_limit: ent.aiGenerationLimit,
+    image_generation_limit: ent.imageGenerationLimit,
+    max_team_members: ent.maxTeamMembers,
+    credits_per_build: ent.creditsPerBuild,
+    credits_per_chat: ent.creditsPerChat,
+    credits_per_image: ent.creditsPerImage,
+    credit_expiration_days: ent.creditExpirationDays,
+    reset_schedule: ent.resetSchedule,
+    priority_processing: ent.priorityProcessing,
+    custom_integrations: ent.customIntegrations,
+    extra_limits: extraLimits,
+  }, { onConflict: 'plan_id' });
+  if (entitlementError) throw new Error(entitlementError.message);
+
+  const { error: deleteFeaturesError } = await client.from('plan_features').delete().eq('plan_id', plan.id);
+  if (deleteFeaturesError) throw new Error(deleteFeaturesError.message);
+  if (plan.features.length > 0) {
+    const { error: featureError } = await client.from('plan_features').insert(plan.features.map((feature) => ({
+      plan_id: plan.id,
+      label: feature.label,
+      detail: feature.detail,
+      included: feature.included,
+      sort_order: feature.sortOrder,
+    })));
+    if (featureError) throw new Error(featureError.message);
+  }
+}
+
+async function loadSupabaseBillingCatalog(includeUnpublished = false) {
+  const client = getSupabaseAdminClient();
+  if (!client) return null;
+  let planQuery = client.from('billing_plans').select('*').order('sort_order');
+  if (!includeUnpublished) planQuery = planQuery.eq('published', true).eq('archived', false);
+  const [plansResult, packagesResult, providersResult, settingsResult] = await Promise.all([
+    planQuery,
+    client.from('credit_packages').select('*').eq('active', true).order('sort_order'),
+    client.from('payment_provider_settings').select('*'),
+    client.from('billing_settings').select('*').eq('id', 1).maybeSingle(),
+  ]);
+  for (const result of [plansResult, packagesResult, providersResult, settingsResult]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+
+  const rows = (plansResult.data ?? []) as Array<Record<string, any>>;
+  const planIds = rows.map((row) => String(row.id));
+  const [featuresResult, entitlementsResult] = planIds.length > 0
+    ? await Promise.all([
+        client.from('plan_features').select('*').in('plan_id', planIds).order('sort_order'),
+        client.from('plan_entitlements').select('*').in('plan_id', planIds),
+      ])
+    : [{ data: [], error: null }, { data: [], error: null }];
+  if (featuresResult.error) throw new Error(featuresResult.error.message);
+  if (entitlementsResult.error) throw new Error(entitlementsResult.error.message);
+
+  const featuresByPlan = new Map<string, Array<Record<string, any>>>();
+  for (const feature of (featuresResult.data ?? []) as Array<Record<string, any>>) {
+    const key = String(feature.plan_id);
+    featuresByPlan.set(key, [...(featuresByPlan.get(key) ?? []), feature]);
+  }
+  const entitlementsByPlan = new Map<string, Record<string, any>>();
+  for (const entitlement of (entitlementsResult.data ?? []) as Array<Record<string, any>>) {
+    entitlementsByPlan.set(String(entitlement.plan_id), entitlement);
+  }
+
+  const plans: BillingPlanRecord[] = rows.map((row) => {
+    const entitlement = entitlementsByPlan.get(String(row.id)) ?? {};
+    const extra = (entitlement.extra_limits && typeof entitlement.extra_limits === 'object'
+      ? entitlement.extra_limits
+      : {}) as Record<string, any>;
+    const rules = (row.status_rules && typeof row.status_rules === 'object'
+      ? row.status_rules
+      : {}) as Record<string, any>;
+    const features = (featuresByPlan.get(String(row.id)) ?? []).map((feature) => ({
+      id: String(feature.id),
+      label: String(feature.label),
+      detail: String(feature.detail ?? ''),
+      included: Boolean(feature.included),
+      sortOrder: Number(feature.sort_order ?? 0),
+    }));
+    return {
+      id: String(row.id),
+      slug: String(row.slug),
+      name: String(row.name),
+      description: String(row.description ?? ''),
+      sortOrder: Number(row.sort_order ?? 0),
+      isFree: Boolean(row.is_free),
+      isCustomPricing: Boolean(row.is_custom_pricing),
+      isPopular: Boolean(row.is_popular),
+      published: Boolean(row.published),
+      archived: Boolean(row.archived),
+      checkoutEnabled: Boolean(row.checkout_enabled),
+      currency: String(row.currency ?? 'USD'),
+      priceMonthlyCents: row.price_monthly_cents === null ? null : Number(row.price_monthly_cents),
+      priceAnnualCents: row.price_annual_cents === null ? null : Number(row.price_annual_cents),
+      customIntervalLabel: row.custom_interval_label ?? null,
+      customIntervalDays: row.custom_interval_days === null ? null : Number(row.custom_interval_days),
+      customIntervalPriceCents: row.custom_interval_price_cents === null ? null : Number(row.custom_interval_price_cents),
+      promoPriceMonthlyCents: row.promo_price_monthly_cents === null ? null : Number(row.promo_price_monthly_cents),
+      promoPriceAnnualCents: row.promo_price_annual_cents === null ? null : Number(row.promo_price_annual_cents),
+      promoLabel: row.promo_label ?? null,
+      promoEndsAt: row.promo_ends_at ? new Date(String(row.promo_ends_at)).getTime() : null,
+      trialDays: Number(row.trial_days ?? 0),
+      allowUpgrade: Boolean(row.allow_upgrade),
+      allowDowngrade: Boolean(row.allow_downgrade),
+      allowedModels: Array.isArray(row.allowed_models) ? row.allowed_models.map(String) : [],
+      ctaLabel: String(row.cta_label ?? 'Get started'),
+      badgeLabel: row.badge_label ?? null,
+      features,
+      entitlements: {
+        monthlyAiCredits: entitlement.monthly_ai_credits === null || entitlement.monthly_ai_credits === undefined ? null : Number(entitlement.monthly_ai_credits),
+        dailyAiLimit: entitlement.daily_ai_limit === null || entitlement.daily_ai_limit === undefined ? null : Number(entitlement.daily_ai_limit),
+        maxProjects: entitlement.max_projects === null || entitlement.max_projects === undefined ? null : Number(entitlement.max_projects),
+        storageLimitMb: entitlement.storage_limit_mb === null || entitlement.storage_limit_mb === undefined ? null : Number(entitlement.storage_limit_mb),
+        aiGenerationLimit: entitlement.ai_generation_limit === null || entitlement.ai_generation_limit === undefined ? null : Number(entitlement.ai_generation_limit),
+        imageGenerationLimit: entitlement.image_generation_limit === null || entitlement.image_generation_limit === undefined ? null : Number(entitlement.image_generation_limit),
+        maxTeamMembers: entitlement.max_team_members === null || entitlement.max_team_members === undefined ? null : Number(entitlement.max_team_members),
+        creditsPerBuild: Number(entitlement.credits_per_build ?? 5),
+        creditsPerChat: Number(entitlement.credits_per_chat ?? 1),
+        creditsPerImage: Number(entitlement.credits_per_image ?? 2),
+        creditExpirationDays: entitlement.credit_expiration_days === null || entitlement.credit_expiration_days === undefined ? null : Number(entitlement.credit_expiration_days),
+        resetSchedule: entitlement.reset_schedule ?? 'monthly',
+        priorityProcessing: Boolean(entitlement.priority_processing),
+        customIntegrations: Boolean(entitlement.custom_integrations),
+        publishedBadgeRequired: typeof extra.publishedBadgeRequired === 'boolean' ? extra.publishedBadgeRequired : undefined,
+        githubSyncIncluded: typeof extra.githubSyncIncluded === 'boolean' ? extra.githubSyncIncluded : undefined,
+        modelTier: ['free', 'standard', 'advanced'].includes(extra.modelTier) ? extra.modelTier : undefined,
+        rolloverMonths: Number(extra.rolloverMonths ?? 0),
+        extraSeatPriceCents: extra.extraSeatPriceCents === null || extra.extraSeatPriceCents === undefined ? null : Number(extra.extraSeatPriceCents),
+      },
+      gracePeriodDays: Number(rules.gracePeriodDays ?? 7),
+      downgradeTiming: rules.downgradeTiming === 'immediate' ? 'immediate' : 'period_end',
+      upgradeTiming: rules.upgradeTiming === 'period_end' ? 'period_end' : 'immediate',
+      createdBy: String(row.created_by ?? 'system'),
+      createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+      updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+    };
+  });
+
+  const creditPackages = ((packagesResult.data ?? []) as Array<Record<string, any>>).map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description ?? ''),
+    credits: Number(row.credits),
+    priceCents: Number(row.price_cents),
+    currency: String(row.currency ?? 'USD'),
+    expirationDays: row.expiration_days === null ? null : Number(row.expiration_days),
+    active: Boolean(row.active),
+    sortOrder: Number(row.sort_order ?? 0),
+    createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+    updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+  }));
+
+  const providers: PaymentProviderSettingsRecord[] = ((providersResult.data ?? []) as Array<Record<string, any>>).map((row) => ({
+    provider: row.provider,
+    enabled: Boolean(row.enabled),
+    mode: row.mode === 'live' ? 'live' : 'test',
+    publicKey: String(row.public_key ?? ''),
+    currency: String(row.currency ?? 'USD'),
+    supportedCountries: Array.isArray(row.supported_countries) ? row.supported_countries.map(String) : [],
+    webhookVerified: Boolean(row.webhook_verified),
+    lastWebhookAt: row.last_webhook_at ? new Date(String(row.last_webhook_at)).getTime() : null,
+    updatedBy: row.updated_by ?? null,
+    updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+  }));
+
+  const settingsRow = (settingsResult.data ?? {}) as Record<string, any>;
+  return {
+    plans,
+    creditPackages,
+    providers,
+    settings: {
+      defaultCurrency: String(settingsRow.default_currency ?? 'USD'),
+      taxEnabled: Boolean(settingsRow.tax_enabled),
+      taxLabel: String(settingsRow.tax_label ?? 'VAT'),
+      taxRatePercent: Number(settingsRow.tax_rate_percent ?? 0),
+      refundPolicy: String(settingsRow.refund_policy ?? ''),
+      renewalPolicy: String(settingsRow.renewal_policy ?? ''),
+      billingEmail: String(settingsRow.billing_email ?? ''),
+      cancellationPolicy: settingsRow.cancellation_policy === 'immediate' ? 'immediate' as const : 'period_end' as const,
+    },
+  };
+}
+
 function resolveAppOrigin(req: Request): string {
   const configured = process.env.APP_URL?.trim();
   if (configured && /^https?:\/\//i.test(configured)) {
@@ -1022,6 +1265,7 @@ const PlanCreateSchema = z.object({
   allowedModels: z.array(z.string().trim().min(1).max(80)).max(20).optional().default(['gemini-helium']),
   ctaLabel: z.string().trim().min(1).max(60).optional().default('Get started'),
   badgeLabel: z.string().trim().max(40).nullable().optional().default(null),
+  checkoutEnabled: z.boolean().optional().default(false),
   features: z.array(PlanFeatureSchema).max(40).optional().default([]),
   entitlements: EntitlementsSchema.optional(),
   gracePeriodDays: z.number().int().min(0).max(90).optional().default(7),
@@ -1086,27 +1330,48 @@ function defaultEntitlements(): BillingPlanEntitlements {
 // ============================================================================
 // 1. PUBLIC PRICING & COUPON VALIDATION
 // ============================================================================
-billingRouter.get('/billing/plans', (_req: Request, res: Response) => {
-  const billing = getBilling(readStore());
-  const publishedPlans = billing.plans
-    .filter((p) => p.published && !p.archived)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
-  const creditPackages = billing.creditPackages
-    .filter((c) => c.active)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.credits - b.credits);
-
-  res.json({
-    source: isSupabaseConfigured() ? 'supabase' : 'server-store',
-    currency: billing.settings.defaultCurrency,
-    taxEnabled: billing.settings.taxEnabled,
-    taxLabel: billing.settings.taxLabel,
-    taxRatePercent: billing.settings.taxRatePercent,
-    renewalPolicy: billing.settings.renewalPolicy,
-    refundPolicy: billing.settings.refundPolicy,
-    plans: publishedPlans,
-    creditPackages,
-    providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
-  });
+billingRouter.get('/billing/plans', async (_req: Request, res: Response) => {
+  try {
+    if (isSupabaseConfigured()) {
+      const catalog = await loadSupabaseBillingCatalog();
+      if (catalog) {
+        res.json({
+          source: 'supabase',
+          currency: catalog.settings.defaultCurrency,
+          taxEnabled: catalog.settings.taxEnabled,
+          taxLabel: catalog.settings.taxLabel,
+          taxRatePercent: catalog.settings.taxRatePercent,
+          renewalPolicy: catalog.settings.renewalPolicy,
+          refundPolicy: catalog.settings.refundPolicy,
+          plans: catalog.plans,
+          creditPackages: catalog.creditPackages,
+          providers: catalog.providers.map((p) => toPublicProviderInfo(p, false)),
+        });
+        return;
+      }
+    }
+    const billing = getBilling(readStore());
+    const publishedPlans = billing.plans
+      .filter((p) => p.published && !p.archived)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+    const creditPackages = billing.creditPackages
+      .filter((p) => p.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.credits - b.credits);
+    res.json({
+      source: 'server-store',
+      currency: billing.settings.defaultCurrency,
+      taxEnabled: billing.settings.taxEnabled,
+      taxLabel: billing.settings.taxLabel,
+      taxRatePercent: billing.settings.taxRatePercent,
+      renewalPolicy: billing.settings.renewalPolicy,
+      refundPolicy: billing.settings.refundPolicy,
+      plans: publishedPlans,
+      creditPackages,
+      providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
+    });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Pricing catalog is temporarily unavailable.' });
+  }
 });
 
 billingRouter.post('/billing/coupons/validate', (req: Request, res: Response) => {
@@ -1176,15 +1441,20 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
   try {
   const user = req.authUser!;
   const billing = getBilling(readStore());
+  const catalog = isSupabaseConfigured() ? await loadSupabaseBillingCatalog() : null;
   const customer = billing.customers.find((c) => c.userId === user.uid);
   const subscription = getLatestSubscription(billing, user.uid);
-  const currentPlan = subscription ? billing.plans.find((p) => p.id === subscription.planId) ?? null : null;
-  const availablePlans = billing.plans
+  const currentPlan = subscription
+    ? catalog?.plans.find((p) => p.id === subscription.planId) ?? billing.plans.find((p) => p.id === subscription.planId) ?? null
+    : catalog?.plans.find((p) => p.isFree) ?? null;
+  const availablePlans = catalog?.plans ?? billing.plans
     .filter((p) => p.published && !p.archived)
     .sort((a, b) => a.sortOrder - b.sortOrder);
-  const creditPackages = billing.creditPackages
-    .filter((c) => c.active)
+  const creditPackages = catalog?.creditPackages ?? billing.creditPackages
+    .filter((p) => p.active)
     .sort((a, b) => a.sortOrder - b.sortOrder);
+  const billingSettings = catalog?.settings ?? billing.settings;
+  const publicProviders = (catalog?.providers ?? billing.providerSettings).map((p) => toPublicProviderInfo(p, false));
 
   const rawBalance = billing.usageBalances.find((b) => b.userId === user.uid) ?? null;
   const buckets = getWalletBuckets(rawBalance);
@@ -1247,7 +1517,7 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
       email: user.email,
       displayName: user.name,
       countryCode: customer?.countryCode ?? null,
-      preferredCurrency: customer?.preferredCurrency ?? billing.settings.defaultCurrency,
+      preferredCurrency: customer?.preferredCurrency ?? billingSettings.defaultCurrency,
     },
     subscription,
     currentPlan,
@@ -1268,14 +1538,14 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
     notifications: billing.notifications.filter((n) => n.userId === user.uid).slice(0, 50),
     providers: billing.providerSettings.map((p) => toPublicProviderInfo(p, false)),
     settings: {
-      defaultCurrency: billing.settings.defaultCurrency,
-      taxEnabled: billing.settings.taxEnabled,
-      taxLabel: billing.settings.taxLabel,
-      taxRatePercent: billing.settings.taxRatePercent,
-      billingEmail: billing.settings.billingEmail,
-      refundPolicy: billing.settings.refundPolicy,
-      renewalPolicy: billing.settings.renewalPolicy,
-      cancellationPolicy: billing.settings.cancellationPolicy,
+      defaultCurrency: billingSettings.defaultCurrency,
+      taxEnabled: billingSettings.taxEnabled,
+      taxLabel: billingSettings.taxLabel,
+      taxRatePercent: billingSettings.taxRatePercent,
+      billingEmail: billingSettings.billingEmail,
+      refundPolicy: billingSettings.refundPolicy,
+      renewalPolicy: billingSettings.renewalPolicy,
+      cancellationPolicy: billingSettings.cancellationPolicy,
     },
     creditPolicy: policy,
     entitlementFlags: flags,
@@ -1433,6 +1703,30 @@ billingRouter.post('/billing/checkout', requireAuth, async (req: Request, res: R
   }
 
   const user = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: catalogPlan, error: catalogError } = await admin!
+      .from('billing_plans')
+      .select('id,is_free,is_custom_pricing,published,archived,checkout_enabled')
+      .eq('id', parsed.data.planId)
+      .maybeSingle();
+    if (catalogError) {
+      res.status(503).json({ error: 'Unable to verify the selected plan.' });
+      return;
+    }
+    if (catalogPlan && (!catalogPlan.published || catalogPlan.archived)) {
+      res.status(404).json({ error: 'Selected plan was not found or is not published.' });
+      return;
+    }
+    if (catalogPlan && !catalogPlan.is_free && !catalogPlan.checkout_enabled) {
+      res.status(409).json({ error: 'Checkout for this plan is not enabled yet. No payment has been initiated.' });
+      return;
+    }
+    if (catalogPlan?.is_free) {
+      res.status(409).json({ error: 'The Free plan is included by default. No checkout is required.' });
+      return;
+    }
+  }
   const state = readStore();
   const billing = getBilling(state);
   const plan = billing.plans.find((p) => p.id === parsed.data.planId && p.published && !p.archived);
@@ -1718,6 +2012,22 @@ billingRouter.post('/billing/credits/purchase', requireAuth, async (req: Request
   }
 
   const user = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: catalogPackage, error: packageError } = await admin!
+      .from('credit_packages')
+      .select('id,active')
+      .eq('id', parsed.data.creditPackageId)
+      .maybeSingle();
+    if (packageError) {
+      res.status(503).json({ error: 'Unable to verify the credit package.' });
+      return;
+    }
+    if (catalogPackage && !catalogPackage.active) {
+      res.status(409).json({ error: 'This credit package is not available for purchase yet.' });
+      return;
+    }
+  }
   const billing = getBilling(readStore());
   const pkg = billing.creditPackages.find((p) => p.id === parsed.data.creditPackageId && p.active);
   if (!pkg) {
@@ -2386,12 +2696,30 @@ billingRouter.get('/owner/billing/export', requireOwner, (req: Request, res: Res
   res.send(csv);
 });
 
-billingRouter.get('/owner/billing/plans', requireOwner, (_req: Request, res: Response) => {
-  const billing = getBilling(readStore());
-  res.json({ plans: [...billing.plans].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt) });
+billingRouter.get('/owner/billing/plans', requireOwner, async (_req: Request, res: Response) => {
+  try {
+    if (isSupabaseConfigured()) {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ plans: catalog?.plans ?? [] });
+      return;
+    }
+    const billing = getBilling(readStore());
+    res.json({ plans: [...billing.plans].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt) });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plans.' });
+  }
 });
 
-billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, async (req: Request, res: Response) => {
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ plans: catalog?.plans ?? [] });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plan structure.' });
+    }
+    return;
+  }
   const actor = req.authUser!;
   const plans = mutateStore((s) => {
     const b = getBilling(s);
@@ -2418,7 +2746,7 @@ billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, (req: Re
   res.json({ plans });
 });
 
-billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans', requireOwner, async (req: Request, res: Response) => {
   const parsed = PlanCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid plan payload.' });
@@ -2428,7 +2756,7 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
   const now = Date.now();
   const data = parsed.data;
   const plan: BillingPlanRecord = {
-    id: makeId('plan'),
+    id: isSupabaseConfigured() ? crypto.randomUUID() : makeId('plan'),
     slug: data.slug ? slugifyPlan(data.slug) : slugifyPlan(data.name),
     name: data.name,
     description: data.description,
@@ -2454,6 +2782,7 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
     allowedModels: data.allowedModels,
     ctaLabel: data.ctaLabel,
     badgeLabel: data.badgeLabel,
+    checkoutEnabled: data.checkoutEnabled ?? false,
     features: data.features.map((f, i): BillingPlanFeature => ({
       id: f.id || makeId('feat'),
       label: f.label,
@@ -2470,34 +2799,105 @@ billingRouter.post('/owner/billing/plans', requireOwner, (req: Request, res: Res
     updatedAt: now,
   };
 
-  mutateStore((s) => {
-    const b = getBilling(s);
-    if (plan.isPopular) {
-      b.plans.forEach((p) => {
-        p.isPopular = false;
-      });
+  if (isSupabaseConfigured()) {
+    try {
+      await persistSupabasePlan(plan);
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to save plan to Supabase.' });
+      return;
     }
-    b.plans.push(plan);
-    recordOwnerAuditLog({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      action: 'billing_plan_created',
-      resourceType: 'billing',
-      resourceId: plan.id,
-      details: `Created plan "${plan.name}" (published=${plan.published}).`,
-      outcome: 'success',
+  } else {
+    mutateStore((s) => {
+      const b = getBilling(s);
+      if (plan.isPopular) b.plans.forEach((p) => { p.isPopular = false; });
+      b.plans.push(plan);
     });
+  }
+  recordOwnerAuditLog({
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    action: 'billing_plan_created',
+    resourceType: 'billing',
+    resourceId: plan.id,
+    details: `Created plan "${plan.name}" (published=${plan.published}, checkoutEnabled=${plan.checkoutEnabled}).`,
+    outcome: 'success',
   });
   res.status(201).json({ plan });
 });
 
-billingRouter.patch('/owner/billing/plans/:id', requireOwner, (req: Request, res: Response) => {
+billingRouter.patch('/owner/billing/plans/:id', requireOwner, async (req: Request, res: Response) => {
   const parsed = PlanCreateSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid plan update payload.' });
     return;
   }
   const actor = req.authUser!;
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      const existing = catalog?.plans.find((p) => p.id === req.params.id);
+      if (!existing) {
+        res.status(404).json({ error: 'Plan not found.' });
+        return;
+      }
+      const d = parsed.data;
+      const updated: BillingPlanRecord = {
+        ...existing,
+        ...(d.slug !== undefined ? { slug: slugifyPlan(d.slug) } : {}),
+        ...(d.name !== undefined ? { name: d.name } : {}),
+        ...(d.description !== undefined ? { description: d.description } : {}),
+        ...(d.sortOrder !== undefined ? { sortOrder: d.sortOrder } : {}),
+        ...(d.isFree !== undefined ? { isFree: d.isFree } : {}),
+        ...(d.isCustomPricing !== undefined ? { isCustomPricing: d.isCustomPricing } : {}),
+        ...(d.isPopular !== undefined ? { isPopular: d.isPopular } : {}),
+        ...(d.published !== undefined ? { published: d.published } : {}),
+        ...(d.archived !== undefined ? { archived: d.archived } : {}),
+        ...(d.currency !== undefined ? { currency: d.currency.toUpperCase() } : {}),
+        ...(d.priceMonthlyCents !== undefined ? { priceMonthlyCents: d.isFree ? 0 : d.priceMonthlyCents } : {}),
+        ...(d.priceAnnualCents !== undefined ? { priceAnnualCents: d.isFree ? 0 : d.priceAnnualCents } : {}),
+        ...(d.customIntervalLabel !== undefined ? { customIntervalLabel: d.customIntervalLabel } : {}),
+        ...(d.customIntervalDays !== undefined ? { customIntervalDays: d.customIntervalDays } : {}),
+        ...(d.customIntervalPriceCents !== undefined ? { customIntervalPriceCents: d.customIntervalPriceCents } : {}),
+        ...(d.promoPriceMonthlyCents !== undefined ? { promoPriceMonthlyCents: d.promoPriceMonthlyCents } : {}),
+        ...(d.promoPriceAnnualCents !== undefined ? { promoPriceAnnualCents: d.promoPriceAnnualCents } : {}),
+        ...(d.promoLabel !== undefined ? { promoLabel: d.promoLabel } : {}),
+        ...(d.promoEndsAt !== undefined ? { promoEndsAt: d.promoEndsAt } : {}),
+        trialDays: 0,
+        ...(d.allowUpgrade !== undefined ? { allowUpgrade: d.allowUpgrade } : {}),
+        ...(d.allowDowngrade !== undefined ? { allowDowngrade: d.allowDowngrade } : {}),
+        ...(d.allowedModels !== undefined ? { allowedModels: d.allowedModels } : {}),
+        ...(d.ctaLabel !== undefined ? { ctaLabel: d.ctaLabel } : {}),
+        ...(d.badgeLabel !== undefined ? { badgeLabel: d.badgeLabel } : {}),
+        ...(d.checkoutEnabled !== undefined ? { checkoutEnabled: d.checkoutEnabled } : {}),
+        ...(d.gracePeriodDays !== undefined ? { gracePeriodDays: d.gracePeriodDays } : {}),
+        ...(d.downgradeTiming !== undefined ? { downgradeTiming: d.downgradeTiming } : {}),
+        ...(d.upgradeTiming !== undefined ? { upgradeTiming: d.upgradeTiming } : {}),
+        ...(d.features !== undefined ? { features: d.features.map((feature, i) => ({
+          id: feature.id || makeId('feat'),
+          label: feature.label,
+          detail: feature.detail,
+          included: feature.included,
+          sortOrder: feature.sortOrder ?? i,
+        })) } : {}),
+        ...(d.entitlements !== undefined ? { entitlements: { ...existing.entitlements, ...d.entitlements, rolloverMonths: 0 } } : {}),
+        updatedAt: Date.now(),
+      };
+      await persistSupabasePlan(updated);
+      recordOwnerAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'billing_plan_updated',
+        resourceType: 'billing',
+        resourceId: updated.id,
+        details: `Updated Supabase plan "${updated.name}" (published=${updated.published}, checkoutEnabled=${updated.checkoutEnabled}).`,
+        outcome: 'success',
+      });
+      res.json({ plan: updated });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to update plan in Supabase.' });
+    }
+    return;
+  }
   const updated = mutateStore((s) => {
     const b = getBilling(s);
     const plan = b.plans.find((p) => p.id === req.params.id);
@@ -2569,8 +2969,43 @@ billingRouter.patch('/owner/billing/plans/:id', requireOwner, (req: Request, res
   res.json({ plan: updated });
 });
 
-billingRouter.delete('/owner/billing/plans/:id', requireOwner, (req: Request, res: Response) => {
+billingRouter.delete('/owner/billing/plans/:id', requireOwner, async (req: Request, res: Response) => {
   const actor = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: existing, error: readError } = await admin!
+      .from('billing_plans')
+      .select('id,name')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (readError) {
+      res.status(503).json({ error: readError.message });
+      return;
+    }
+    if (!existing) {
+      res.status(404).json({ error: 'Plan not found.' });
+      return;
+    }
+    const { error: archiveError } = await admin!
+      .from('billing_plans')
+      .update({ archived: true, published: false, updated_at: new Date().toISOString() })
+      .eq('id', req.params.id);
+    if (archiveError) {
+      res.status(503).json({ error: archiveError.message });
+      return;
+    }
+    recordOwnerAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      action: 'billing_plan_archived',
+      resourceType: 'billing',
+      resourceId: String(existing.id),
+      details: `Archived Supabase plan "${existing.name}".`,
+      outcome: 'success',
+    });
+    res.json({ status: 'archived', name: String(existing.name) });
+    return;
+  }
   const result = mutateStore((s) => {
     const b = getBilling(s);
     const idx = b.plans.findIndex((p) => p.id === req.params.id);
@@ -3255,7 +3690,16 @@ billingRouter.patch('/owner/billing/credit-rules', requireOwner, (req: Request, 
 });
 
 // One-click draft seeders from the PDF working specification (always UNPUBLISHED drafts!)
-billingRouter.post('/owner/billing/plans/seed-spec-drafts', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans/seed-spec-drafts', requireOwner, async (req: Request, res: Response) => {
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ addedCount: 0, plans: catalog?.plans ?? [], message: 'The published plan catalog is already stored in Supabase.' });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plan catalog.' });
+    }
+    return;
+  }
   const actor = req.authUser!;
   const added = mutateStore((s) => {
     const b = getBilling(s);

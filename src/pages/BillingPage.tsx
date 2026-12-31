@@ -436,7 +436,7 @@ export function BillingPage() {
                   <p className="text-xs uppercase tracking-[0.16em] text-zinc-500">Current Plan</p>
                   <div className="mt-1.5 flex items-center gap-3 flex-wrap">
                     <h2 className="text-2xl font-semibold">
-                      {sub ? sub.planName : 'No active plan'}
+                      {sub ? sub.planName : currentPlan?.name ?? 'Free'}
                     </h2>
                     {sub && (
                       <span className="text-[11px] uppercase tracking-[0.12em] px-2.5 py-0.5 rounded-md border border-zinc-700 bg-zinc-900 text-zinc-200">
@@ -464,7 +464,7 @@ export function BillingPage() {
                         </>
                       )
                     ) : (
-                      'Choose a published plan below to activate usage allowances.'
+                      currentPlan?.isFree ? 'Free tier · No recurring charge. 20 credits per month.' : 'Choose a published plan below to activate usage allowances.'
                     )}
                   </p>
                 </div>
@@ -848,7 +848,8 @@ export function BillingPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {availablePlans.map((plan) => {
-                  const isCurrent = sub?.planId === plan.id && (sub.status === 'active' || sub.status === 'trialing');
+                  const isCurrent = sub ? sub.planId === plan.id && (sub.status === 'active' || sub.status === 'trialing') : plan.isFree;
+                  const checkoutUnavailable = !plan.isFree && plan.checkoutEnabled === false;
                   const price =
                     plan.isCustomPricing
                       ? null
@@ -886,20 +887,22 @@ export function BillingPage() {
                       </div>
                       <button
                         type="button"
-                        disabled={isCurrent || busyAction === `plan_${plan.id}`}
+                        disabled={isCurrent || checkoutUnavailable || busyAction === `plan_${plan.id}`}
                         onClick={() => setConfirmModal({ kind: 'plan', plan })}
-                        className={`w-full py-2 rounded-lg text-xs font-medium transition-colors ${
+                        className={`w-full py-2 rounded-lg text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                           isCurrent
                             ? 'border border-zinc-700 text-zinc-500 cursor-default'
-                            : 'bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50'
+                            : 'bg-violet-600 text-white hover:bg-violet-500 disabled:hover:bg-violet-600'
                         }`}
                       >
                         {isCurrent
-                          ? 'Active Plan'
+                          ? 'Current Plan'
+                          : checkoutUnavailable
+                          ? 'Coming soon'
                           : busyAction === `plan_${plan.id}`
                           ? 'Working…'
                           : plan.isCustomPricing
-                          ? 'Submit Inquiry'
+                          ? 'Contact sales soon'
                           : sub
                           ? `Switch to ${plan.name}`
                           : `Choose ${plan.name}`}
@@ -1300,11 +1303,11 @@ export function BillingPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] uppercase tracking-[0.16em] text-violet-400">Subscription</p>
-                <h3 className="text-lg font-semibold mt-0.5">{sub ? sub.planName : 'No active plan'}</h3>
+                <h3 className="text-lg font-semibold mt-0.5">{sub ? sub.planName : currentPlan?.name ?? 'Free'}</h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   {sub
                     ? `Billing cycle: ${sub.billingInterval} · Status: ${sub.cancelAtPeriodEnd ? 'Cancels at period end' : sub.status.replace('_', ' ')}`
-                    : 'Choose a published plan below to activate allowances.'}
+                    : currentPlan?.isFree ? 'Free tier · No recurring charge. 20 credits per month.' : 'Choose a published plan below to activate allowances.'}
                 </p>
               </div>
               <button
