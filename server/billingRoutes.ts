@@ -1146,7 +1146,8 @@ billingRouter.post('/billing/coupons/validate', (req: Request, res: Response) =>
 // ============================================================================
 // 2. CUSTOMER BILLING ROUTES (requireAuth)
 // ============================================================================
-billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
+billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response) => {
+  try {
   const user = req.authUser!;
   const billing = getBilling(readStore());
   const customer = billing.customers.find((c) => c.userId === user.uid);
@@ -1161,8 +1162,58 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
 
   const rawBalance = billing.usageBalances.find((b) => b.userId === user.uid) ?? null;
   const buckets = getWalletBuckets(rawBalance);
+  const wallet = isSupabaseConfigured() ? await getUserCreditWalletSummary(user.uid) : null;
+  const durableLedger = isSupabaseConfigured() ? await listUserCreditLedger(user.uid, 100) : null;
   const policy = getCreditPolicy(billing.settings);
   const flags = getPlanEntitlementFlags(currentPlan);
+  const monthlyAllowance = currentPlan?.entitlements.monthlyAiCredits ?? 20;
+  const periodStart = subscription?.currentPeriodStart ?? Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+  const nextResetAt = subscription?.currentPeriodEnd ?? Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1);
+  const durableUsageBalance = wallet ? {
+    userId: user.uid,
+    planId: currentPlan?.id ?? null,
+    monthlyAllowance,
+    bonusCredits: wallet.promotional_credits + wallet.purchased_credits,
+    creditsUsedPeriod: typeof monthlyAllowance === 'number' ? Math.max(0, monthlyAllowance - wallet.subscription_credits) : 0,
+    subscriptionCredits: wallet.subscription_credits,
+    purchasedCredits: wallet.purchased_credits,
+    reservedCredits: wallet.reserved_credits,
+    availableCredits: wallet.available_credits,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: new Date().toISOString().slice(0, 10),
+    imageGenerationsUsed: 0,
+    periodStart,
+    nextResetAt,
+    updatedAt: Date.now(),
+  } : null;
+  const mappedLedger = durableLedger?.map((entry) => {
+    const metadata = (entry.metadata && typeof entry.metadata === 'object' ? entry.metadata : {}) as Record<string, unknown>;
+    const operationType = typeof metadata.operation_type === 'string' ? metadata.operation_type : undefined;
+    const feature = entry.entry_type === 'purchase' ? 'credit_purchase'
+      : entry.entry_type === 'grant' ? 'credit_grant'
+      : entry.entry_type === 'release' || entry.entry_type === 'expiry' ? 'refund_adjustment'
+      : operationType === 'build' ? 'ai_build'
+      : operationType === 'edit' ? 'ai_edit'
+      : operationType === 'fix_error' ? 'fix_error'
+      : operationType === 'image_gen' ? 'image_gen'
+      : operationType === 'video_gen' ? 'video_gen'
+      : 'ai_chat';
+    return {
+      id: String(entry.id),
+      userId: String(entry.user_id),
+      workspaceId: null,
+      projectId: null,
+      feature,
+      model: null,
+      creditsDelta: Number(entry.credits_delta ?? 0),
+      balanceAfter: Number(entry.available_after ?? 0),
+      referenceId: entry.reservation_id ? String(entry.reservation_id) : entry.lot_id ? String(entry.lot_id) : null,
+      description: String(entry.description ?? ''),
+      operationType,
+      status: entry.entry_type === 'reserve' ? 'reserved' : entry.entry_type === 'release' ? 'released' : 'settled',
+      createdAt: new Date(String(entry.created_at)).getTime(),
+    };
+  }) ?? null;
 
   res.json({
     customer: {
@@ -1176,15 +1227,15 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     currentPlan,
     availablePlans,
     creditPackages,
-    usageBalance: rawBalance
+    usageBalance: durableUsageBalance ?? (rawBalance
       ? {
           ...rawBalance,
           subscriptionCredits: buckets.subscriptionCredits,
           purchasedCredits: buckets.purchasedCredits,
           reservedCredits: buckets.reservedCredits,
         }
-      : null,
-    usageTransactions: billing.usageTransactions.filter((t) => t.userId === user.uid).slice(0, 100),
+      : null),
+    usageTransactions: mappedLedger ?? billing.usageTransactions.filter((t) => t.userId === user.uid).slice(0, 100),
     invoices: billing.invoices.filter((i) => i.userId === user.uid).slice(0, 100),
     transactions: billing.transactions.filter((t) => t.userId === user.uid).slice(0, 100),
     paymentMethods: billing.paymentMethods.filter((m) => m.userId === user.uid),
@@ -1203,6 +1254,9 @@ billingRouter.get('/billing/me', requireAuth, (req: Request, res: Response) => {
     creditPolicy: policy,
     entitlementFlags: flags,
   });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Billing data is temporarily unavailable.' });
+  }
 });
 
 // Public / customer credit policy rules (never hardcoded in UI)
