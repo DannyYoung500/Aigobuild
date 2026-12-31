@@ -65,6 +65,7 @@ function makeEmptyPlan(): Partial<BillingPlan> {
     isPopular: false,
     published: false,
     archived: false,
+    checkoutEnabled: false,
     currency: 'USD',
     priceMonthlyCents: null,
     priceAnnualCents: null,
@@ -698,6 +699,9 @@ export function OwnerBillingView() {
                       </div>
                       <span className="text-[10px] uppercase tracking-[0.12em] px-2 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300">
                         {p.archived ? 'Archived' : p.published ? 'Published' : 'Draft'}
+                      </span>
+                      <span className={`text-[10px] uppercase tracking-[0.12em] px-2 py-0.5 rounded border ${p.checkoutEnabled ? 'border-emerald-500/40 text-emerald-500' : 'border-zinc-300 dark:border-zinc-700 text-zinc-500'}`}>
+                        {p.isFree ? 'Free · no checkout' : p.checkoutEnabled ? 'Checkout enabled' : 'Checkout disabled'}
                       </span>
                     </div>
                     <p className="mt-2 text-xs text-zinc-500">{p.description}</p>
@@ -1514,7 +1518,22 @@ export function OwnerBillingView() {
                 />
                 Published on /pricing
               </label>
+              {!editingPlan.isFree && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingPlan.checkoutEnabled)}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, checkoutEnabled: e.target.checked })}
+                  />
+                  Enable paid checkout
+                </label>
+              )}
             </div>
+            {!editingPlan.isFree && (
+              <p className="text-[11px] text-zinc-500 -mt-2">
+                Checkout also requires an enabled payment provider and a verified webhook. Do not enable until both are ready.
+              </p>
+            )}
 
             {!editingPlan.isFree && !editingPlan.isCustomPricing && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
