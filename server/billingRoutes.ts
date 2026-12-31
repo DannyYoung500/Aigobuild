@@ -48,7 +48,7 @@ import {
 } from './billingEngine.ts';
 import { requireOwner } from './ownerAuth.ts';
 import { getSupabaseAdminClient } from './supabaseAdmin.ts';
-import { failUserCreditReservation, getUserCreditWalletSummary, grantUserCredits, listUserCreditLedger, reserveUserCredits, settleUserCreditReservation } from './creditWalletRepository.ts';
+import { failUserCreditReservation, getUserCreditReservation, getUserCreditWalletSummary, grantUserCredits, listUserCreditLedger, reserveUserCredits, settleUserCreditReservation } from './creditWalletRepository.ts';
 import { mutateStore, readStore, recordOwnerAuditLog } from './store.ts';
 
 export const billingRouter = Router();
@@ -1317,7 +1317,7 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
   });
 });
 
-billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Response) => {
+billingRouter.post('/billing/reservations', requireAuth, async (req: Request, res: Response) => {
   const schema = z.object({
     idempotencyKey: z.string().trim().min(6).max(120),
     operationType: z.enum(['build', 'edit', 'chat', 'fix_error', 'image_gen', 'video_gen']),
@@ -1332,7 +1332,7 @@ billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Res
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reservation request.' });
     return;
   }
-  const result = reserveUserAiCredits({
+  const result = await reserveUserAiCredits({
     userId: req.authUser!.uid,
     workspaceId: parsed.data.workspaceId,
     projectId: parsed.data.projectId,
@@ -1349,7 +1349,7 @@ billingRouter.post('/billing/reservations', requireAuth, (req: Request, res: Res
   res.json(result);
 });
 
-billingRouter.post('/billing/reservations/:id/settle', requireAuth, (req: Request, res: Response) => {
+billingRouter.post('/billing/reservations/:id/settle', requireAuth, async (req: Request, res: Response) => {
   const schema = z.object({
     outcome: z.enum(['succeeded', 'failed_ai', 'failed_platform']),
     actualCredits: z.number().int().min(0).max(100000).optional(),
@@ -1360,23 +1360,32 @@ billingRouter.post('/billing/reservations/:id/settle', requireAuth, (req: Reques
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settle payload.' });
     return;
   }
-  const billing = getBilling(readStore());
-  const existing = billing.creditReservations?.find((r) => r.id === req.params.id);
-  if (!existing || existing.userId !== req.authUser!.uid) {
-    res.status(404).json({ error: 'Reservation not found.' });
-    return;
+  let reservationId = req.params.id;
+  if (isSupabaseConfigured()) {
+    const existing = await getUserCreditReservation(reservationId, req.authUser!.uid);
+    if (!existing) {
+      res.status(404).json({ error: 'Reservation not found.' });
+      return;
+    }
+  } else {
+    const billing = getBilling(readStore());
+    const existing = billing.creditReservations?.find((r) => r.id === reservationId);
+    if (!existing || existing.userId !== req.authUser!.uid) {
+      res.status(404).json({ error: 'Reservation not found.' });
+      return;
+    }
   }
   if (parsed.data.outcome === 'succeeded') {
-    const out = settleUserAiCredits({
-      reservationId: existing.id,
+    const out = await settleUserAiCredits({
+      reservationId,
       actualCredits: parsed.data.actualCredits,
       description: parsed.data.reason || undefined,
     });
     res.json({ ok: true, outcome: 'settled', ...out });
     return;
   }
-  const out = failUserAiCredits({
-    reservationId: existing.id,
+  const out = await failUserAiCredits({
+    reservationId,
     aiAttempted: parsed.data.outcome === 'failed_ai',
     reason: parsed.data.reason || (parsed.data.outcome === 'failed_ai' ? 'AI attempt unsuccessful' : 'Platform error before AI ran'),
   });
