@@ -124,6 +124,17 @@ export async function failUserCreditReservation(input: {
   return unwrap<{ action: string; retries_remaining: number; charged_credits?: number; result?: unknown }>(data, error);
 }
 
+export async function getUserCreditReservation(reservationId: string, userId: string): Promise<{ id: string; user_id: string; status: string } | null> {
+  const { data, error } = await requireAdmin()
+    .from('credit_reservations')
+    .select('id,user_id,status')
+    .eq('id', reservationId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'Unable to verify credit reservation ownership.');
+  return data as { id: string; user_id: string; status: string } | null;
+}
+
 export async function listUserCreditLedger(userId: string, limit = 100) {
   const { data, error } = await requireAdmin().rpc('list_user_credit_ledger', {
     p_user_id: userId,
