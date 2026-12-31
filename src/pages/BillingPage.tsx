@@ -1303,11 +1303,11 @@ export function BillingPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] uppercase tracking-[0.16em] text-violet-400">Subscription</p>
-                <h3 className="text-lg font-semibold mt-0.5">{sub ? sub.planName : 'No active plan'}</h3>
+                <h3 className="text-lg font-semibold mt-0.5">{sub ? sub.planName : currentPlan?.name ?? 'Free'}</h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   {sub
                     ? `Billing cycle: ${sub.billingInterval} · Status: ${sub.cancelAtPeriodEnd ? 'Cancels at period end' : sub.status.replace('_', ' ')}`
-                    : 'Choose a published plan below to activate allowances.'}
+                    : currentPlan?.isFree ? 'Free tier · No recurring charge. 20 credits per month.' : 'Choose a published plan below to activate allowances.'}
                 </p>
               </div>
               <button
