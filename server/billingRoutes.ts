@@ -1612,6 +1612,30 @@ billingRouter.post('/billing/checkout', requireAuth, async (req: Request, res: R
   }
 
   const user = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: catalogPlan, error: catalogError } = await admin!
+      .from('billing_plans')
+      .select('id,is_free,is_custom_pricing,published,archived,checkout_enabled')
+      .eq('id', parsed.data.planId)
+      .maybeSingle();
+    if (catalogError) {
+      res.status(503).json({ error: 'Unable to verify the selected plan.' });
+      return;
+    }
+    if (catalogPlan && (!catalogPlan.published || catalogPlan.archived)) {
+      res.status(404).json({ error: 'Selected plan was not found or is not published.' });
+      return;
+    }
+    if (catalogPlan && !catalogPlan.is_free && !catalogPlan.checkout_enabled) {
+      res.status(409).json({ error: 'Checkout for this plan is not enabled yet. No payment has been initiated.' });
+      return;
+    }
+    if (catalogPlan?.is_free) {
+      res.status(409).json({ error: 'The Free plan is included by default. No checkout is required.' });
+      return;
+    }
+  }
   const state = readStore();
   const billing = getBilling(state);
   const plan = billing.plans.find((p) => p.id === parsed.data.planId && p.published && !p.archived);
