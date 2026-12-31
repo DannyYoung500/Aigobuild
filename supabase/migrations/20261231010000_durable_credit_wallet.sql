@@ -292,10 +292,10 @@ end; $$;
 
 create or replace function public.prevent_credit_ledger_mutation()
 returns trigger language plpgsql security invoker set search_path=''
-as $ begin
+as $ledger$ begin
  if tg_op='DELETE' and pg_trigger_depth()>1 then return old; end if;
  raise exception 'credit ledger entries are immutable' using errcode='55000';
-end; $;
+end; $ledger$;
 create trigger trg_credit_ledger_immutable before update or delete on public.credit_ledger
 for each row execute function public.prevent_credit_ledger_mutation();
 
