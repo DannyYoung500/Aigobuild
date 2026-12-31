@@ -531,6 +531,16 @@ export function checkUserAiEntitlement(input: {
 }): ReturnType<typeof checkCreditAndModelEntitlement> {
   const { plan, balance } = getActivePlanAndBalanceForUser(input.userId);
   if (!plan) {
+    const policy = getCreditPolicy(getBilling(readStore()).settings);
+    if (input.requestedModel !== 'auto' && !policy.modelTiers.freeModels.includes(input.requestedModel)) {
+      return {
+        allowed: false,
+        code: 'model_not_allowed',
+        reason: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Auto is available without paid-model fallback.`,
+        creditsRequired: 0,
+        creditsRemaining: null,
+      };
+    }
     return { allowed: true, creditsRequired: 0, creditsRemaining: null };
   }
   return checkCreditAndModelEntitlement({
@@ -683,8 +693,13 @@ export function getUserModelAccessSummary(userId: string | null) {
       ownerFreeModels: policy.modelTiers.freeModels,
       noSilentPaidFallbackForFree: policy.modelTiers.noSilentPaidFallbackForFree,
       canAccessModel: (modelId: string, isFreeModel: boolean) => {
-        if (isFreeModel || modelId === 'auto') return { allowed: true as const };
-        return { allowed: true as const };
+        if (isFreeModel || modelId === 'auto' || policy.modelTiers.freeModels.includes(modelId)) {
+          return { allowed: true as const };
+        }
+        return {
+          allowed: false as const,
+          reason: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Auto is available without paid-model fallback.`,
+        };
       },
     };
   }
@@ -731,6 +746,17 @@ export async function reserveUserAiCredits(input: {
       const billing = getBilling(readStore());
       const active = getActivePlanAndBalanceForUser(input.userId);
       const policy = getCreditPolicy(billing.settings);
+      const modelAllowed = active.plan
+        ? isModelAllowedForPlan({ plan: active.plan, requestedModel: input.model, policy }).allowed
+        : input.model === 'auto' || policy.modelTiers.freeModels.includes(input.model);
+      if (!modelAllowed) {
+        return {
+          ok: false,
+          enforced: true,
+          code: 'model_not_allowed',
+          error: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). Upgrade to access ${input.model}.`,
+        };
+      }
       const estimate = estimateOperationCredits({
         policy,
         operationType: input.operationType,
