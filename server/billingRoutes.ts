@@ -2969,8 +2969,43 @@ billingRouter.patch('/owner/billing/plans/:id', requireOwner, async (req: Reques
   res.json({ plan: updated });
 });
 
-billingRouter.delete('/owner/billing/plans/:id', requireOwner, (req: Request, res: Response) => {
+billingRouter.delete('/owner/billing/plans/:id', requireOwner, async (req: Request, res: Response) => {
   const actor = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: existing, error: readError } = await admin!
+      .from('billing_plans')
+      .select('id,name')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (readError) {
+      res.status(503).json({ error: readError.message });
+      return;
+    }
+    if (!existing) {
+      res.status(404).json({ error: 'Plan not found.' });
+      return;
+    }
+    const { error: archiveError } = await admin!
+      .from('billing_plans')
+      .update({ archived: true, published: false, updated_at: new Date().toISOString() })
+      .eq('id', req.params.id);
+    if (archiveError) {
+      res.status(503).json({ error: archiveError.message });
+      return;
+    }
+    recordOwnerAuditLog({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      action: 'billing_plan_archived',
+      resourceType: 'billing',
+      resourceId: String(existing.id),
+      details: `Archived Supabase plan "${existing.name}".`,
+      outcome: 'success',
+    });
+    res.json({ status: 'archived', name: String(existing.name) });
+    return;
+  }
   const result = mutateStore((s) => {
     const b = getBilling(s);
     const idx = b.plans.findIndex((p) => p.id === req.params.id);
