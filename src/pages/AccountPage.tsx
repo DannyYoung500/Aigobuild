@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { LogOut, UserCircle2 } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { Camera, LogOut, UserCircle2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { PageMediaBanner } from '../components/PageMediaBanner';
 import { ProviderLogo } from '../components/ProviderLogo';
@@ -9,11 +9,27 @@ import { useApp } from '../context/AppContext';
 import { validateDisplayName } from '../utils/validation';
 
 export function AccountPage() {
-  const { user, displayName, projects, navigate, updateAccountName, logout } = useApp();
+  const { user, displayName, projects, navigate, updateAccountName, updateAccountAvatar, logout } = useApp();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [nameInput, setNameInput] = useState(displayName);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [avatarSaving, setAvatarSaving] = useState(false);
+
+  const handleAvatarChange = async (file: File) => {
+    setError(null);
+    setStatus(null);
+    setAvatarSaving(true);
+    try {
+      await updateAccountAvatar(file);
+      setStatus('Profile photo updated.');
+    } catch (uploadErr) {
+      setError(uploadErr instanceof Error ? uploadErr.message : 'Failed to upload profile photo.');
+    } finally {
+      setAvatarSaving(false);
+    }
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -74,16 +90,41 @@ export function AccountPage() {
           <>
             <section className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] rounded-2xl p-6 space-y-6">
               <div className="flex items-center gap-4">
-                <UserAvatar
-                  photoUrl={user.photoURL}
-                  name={displayName}
-                  email={user.email}
-                  size={48}
-                />
-                <div className="min-w-0">
+                <div className="relative shrink-0">
+                  <UserAvatar
+                    photoUrl={user.photoURL}
+                    name={displayName}
+                    email={user.email}
+                    size={64}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    disabled={avatarSaving}
+                    aria-label="Change profile photo"
+                    className="absolute -right-1 -bottom-1 h-7 w-7 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 inline-flex items-center justify-center shadow-sm disabled:opacity-60"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void handleAvatarChange(file);
+                    }}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
                   <h2 className="font-display text-base font-semibold truncate">{displayName}</h2>
                   <p className="text-xs text-zinc-500 truncate">
                     {user.email} · {user.emailVerified ? 'Verified' : 'Unverified'}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    {avatarSaving ? 'Uploading photo…' : 'JPG, PNG, WEBP or AVIF · Up to 5 MB'}
                   </p>
                 </div>
               </div>
