@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export function getInitials(name?: string | null, email?: string | null): string {
   const source = (name || '').trim() || (email || '').split('@')[0] || 'AB';
@@ -26,6 +26,7 @@ export function UserAvatar({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [photoUrl]);
   const safeUrl = photoUrl && /^https:\/\//i.test(photoUrl) && !failed ? photoUrl : null;
   const initials = getInitials(name, email);
 
@@ -37,6 +38,8 @@ export function UserAvatar({
         width={size}
         height={size}
         referrerPolicy="no-referrer"
+        decoding="async"
+        loading="lazy"
         onError={() => setFailed(true)}
         className={`rounded-full object-cover border border-zinc-300 dark:border-zinc-700 shrink-0 ${className}`}
         style={{ width: size, height: size }}

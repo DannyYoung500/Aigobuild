@@ -11,6 +11,7 @@ import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { checkSupabaseConnection, supabase } from '../lib/supabase';
 import { apiRequest } from '../services/apiClient';
 import { clearGoogleWorkspaceSession } from '../services/googleWorkspace';
+import { getProfileAvatarUrl } from '../utils/profileAvatar';
 import {
   createProject as createProjectStore,
   DEFAULT_PREFS,
@@ -97,6 +98,7 @@ interface AppContextValue {
   patchProjectLocal: (projectId: string, patch: Partial<Project>) => void;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   updateAccountName: (newName: string) => Promise<void>;
+  updateAccountAvatar: (file: File) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (displayName: string, email: string, password: string) => Promise<{ confirmationRequired: boolean }>;
@@ -164,7 +166,7 @@ function toAppUser(user: SupabaseUser | null): AppUser | null {
   const metadata = user.user_metadata ?? {};
   const displayName = [metadata.display_name, metadata.full_name, metadata.name]
     .find((value) => typeof value === 'string' && value.trim())?.trim() || null;
-  const photoURL = typeof metadata.avatar_url === 'string' ? metadata.avatar_url : null;
+  const photoURL = getProfileAvatarUrl(null, metadata, user.identities ?? []);
   const providerData = (user.identities ?? []).map((identity) => ({
     providerId: identity.provider,
     email: user.email ?? null,
@@ -310,13 +312,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         email: user.email ?? '',
         display_name: user.displayName || user.email?.split('@')[0] || 'Builder',
       }, { onConflict: 'id' })
-      .select('display_name, theme, default_mode, default_reasoning, auto_preview').single();
+      .select('display_name, theme, default_mode, default_reasoning, auto_preview, avatar_url').single();
       if (cancelled) return;
       if (error) {
         console.warn('Could not load Supabase profile:', error.message);
         return;
       }
       setProfileName(data.display_name || 'Builder');
+      setUser((current) => current?.id === user.id
+        ? { ...current, photoURL: getProfileAvatarUrl(data.avatar_url, current.user_metadata ?? {}, current.identities ?? []) }
+        : current);
       setPreferences({
         theme: data.theme === 'light' ? 'light' : 'dark',
         defaultMode: data.default_mode === 'build' ? 'build' : 'plan',
@@ -534,6 +539,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const updateAccountAvatar = useCallback(async (file: File) => {
+    if (!user) throw new Error('Sign in to update your profile photo.');
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+    if (!allowedTypes.has(file.type)) {
+      throw new Error('Choose a JPG, PNG, WEBP or AVIF image.');
+    }
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      throw new Error('Your profile photo must be 5 MB or smaller.');
+    }
+
+    const path = `${user.id}/avatar`;
+    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, {
+      cacheControl: '3600',
+      contentType: file.type,
+      upsert: true,
+    });
+    if (uploadError) throw new Error(uploadError.message);
+
+    const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+    const avatarUrl = `${data.publicUrl}?v=${Date.now()}`;
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({ avatar_url: data.publicUrl })
+      .eq('id', user.id);
+    if (profileError) throw new Error(profileError.message);
+
+    setUser((current) => current?.id === user.id
+      ? { ...current, photoURL: avatarUrl }
+      : current);
+  }, [user]);
+
   const loginWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.auth.signInWithOAuth({
@@ -614,6 +651,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patchProjectLocal,
       updatePreferences,
       updateAccountName,
+      updateAccountAvatar,
       loginWithGoogle,
       loginWithEmail,
       signUpWithEmail,
@@ -649,6 +687,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patchProjectLocal,
       updatePreferences,
       updateAccountName,
+      updateAccountAvatar,
       loginWithGoogle,
       loginWithEmail,
       signUpWithEmail,
