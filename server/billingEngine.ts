@@ -186,6 +186,7 @@ export interface BillingPlanRecord {
   isPopular: boolean;
   published: boolean;
   archived: boolean;
+  checkoutEnabled?: boolean;
   currency: string;
   priceMonthlyCents: number | null;
   priceAnnualCents: number | null;
