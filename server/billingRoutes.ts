@@ -1921,6 +1921,22 @@ billingRouter.post('/billing/credits/purchase', requireAuth, async (req: Request
   }
 
   const user = req.authUser!;
+  if (isSupabaseConfigured()) {
+    const admin = getSupabaseAdminClient();
+    const { data: catalogPackage, error: packageError } = await admin!
+      .from('credit_packages')
+      .select('id,active')
+      .eq('id', parsed.data.creditPackageId)
+      .maybeSingle();
+    if (packageError) {
+      res.status(503).json({ error: 'Unable to verify the credit package.' });
+      return;
+    }
+    if (catalogPackage && !catalogPackage.active) {
+      res.status(409).json({ error: 'This credit package is not available for purchase yet.' });
+      return;
+    }
+  }
   const billing = getBilling(readStore());
   const pkg = billing.creditPackages.find((p) => p.id === parsed.data.creditPackageId && p.active);
   if (!pkg) {
