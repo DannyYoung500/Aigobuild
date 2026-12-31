@@ -2696,12 +2696,30 @@ billingRouter.get('/owner/billing/export', requireOwner, (req: Request, res: Res
   res.send(csv);
 });
 
-billingRouter.get('/owner/billing/plans', requireOwner, (_req: Request, res: Response) => {
-  const billing = getBilling(readStore());
-  res.json({ plans: [...billing.plans].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt) });
+billingRouter.get('/owner/billing/plans', requireOwner, async (_req: Request, res: Response) => {
+  try {
+    if (isSupabaseConfigured()) {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ plans: catalog?.plans ?? [] });
+      return;
+    }
+    const billing = getBilling(readStore());
+    res.json({ plans: [...billing.plans].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt) });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plans.' });
+  }
 });
 
-billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans/seed-structure', requireOwner, async (req: Request, res: Response) => {
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ plans: catalog?.plans ?? [] });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plan structure.' });
+    }
+    return;
+  }
   const actor = req.authUser!;
   const plans = mutateStore((s) => {
     const b = getBilling(s);
@@ -3565,7 +3583,16 @@ billingRouter.patch('/owner/billing/credit-rules', requireOwner, (req: Request, 
 });
 
 // One-click draft seeders from the PDF working specification (always UNPUBLISHED drafts!)
-billingRouter.post('/owner/billing/plans/seed-spec-drafts', requireOwner, (req: Request, res: Response) => {
+billingRouter.post('/owner/billing/plans/seed-spec-drafts', requireOwner, async (req: Request, res: Response) => {
+  if (isSupabaseConfigured()) {
+    try {
+      const catalog = await loadSupabaseBillingCatalog(true);
+      res.json({ addedCount: 0, plans: catalog?.plans ?? [], message: 'The published plan catalog is already stored in Supabase.' });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to load plan catalog.' });
+    }
+    return;
+  }
   const actor = req.authUser!;
   const added = mutateStore((s) => {
     const b = getBilling(s);
