@@ -83,6 +83,159 @@ function isSupabaseConfigured(): boolean {
   return Boolean(getSupabaseAdminClient());
 }
 
+async function loadSupabaseBillingCatalog() {
+  const client = getSupabaseAdminClient();
+  if (!client) return null;
+  const [plansResult, packagesResult, providersResult, settingsResult] = await Promise.all([
+    client.from('billing_plans').select('*').eq('published', true).eq('archived', false).order('sort_order'),
+    client.from('credit_packages').select('*').eq('active', true).order('sort_order'),
+    client.from('payment_provider_settings').select('*'),
+    client.from('billing_settings').select('*').eq('id', 1).maybeSingle(),
+  ]);
+  for (const result of [plansResult, packagesResult, providersResult, settingsResult]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+
+  const rows = (plansResult.data ?? []) as Array<Record<string, any>>;
+  const planIds = rows.map((row) => String(row.id));
+  const [featuresResult, entitlementsResult] = planIds.length > 0
+    ? await Promise.all([
+        client.from('plan_features').select('*').in('plan_id', planIds).order('sort_order'),
+        client.from('plan_entitlements').select('*').in('plan_id', planIds),
+      ])
+    : [{ data: [], error: null }, { data: [], error: null }];
+  if (featuresResult.error) throw new Error(featuresResult.error.message);
+  if (entitlementsResult.error) throw new Error(entitlementsResult.error.message);
+
+  const featuresByPlan = new Map<string, Array<Record<string, any>>>();
+  for (const feature of (featuresResult.data ?? []) as Array<Record<string, any>>) {
+    const key = String(feature.plan_id);
+    featuresByPlan.set(key, [...(featuresByPlan.get(key) ?? []), feature]);
+  }
+  const entitlementsByPlan = new Map<string, Record<string, any>>();
+  for (const entitlement of (entitlementsResult.data ?? []) as Array<Record<string, any>>) {
+    entitlementsByPlan.set(String(entitlement.plan_id), entitlement);
+  }
+
+  const plans: BillingPlanRecord[] = rows.map((row) => {
+    const entitlement = entitlementsByPlan.get(String(row.id)) ?? {};
+    const extra = (entitlement.extra_limits && typeof entitlement.extra_limits === 'object'
+      ? entitlement.extra_limits
+      : {}) as Record<string, any>;
+    const rules = (row.status_rules && typeof row.status_rules === 'object'
+      ? row.status_rules
+      : {}) as Record<string, any>;
+    const features = (featuresByPlan.get(String(row.id)) ?? []).map((feature) => ({
+      id: String(feature.id),
+      label: String(feature.label),
+      detail: String(feature.detail ?? ''),
+      included: Boolean(feature.included),
+      sortOrder: Number(feature.sort_order ?? 0),
+    }));
+    return {
+      id: String(row.id),
+      slug: String(row.slug),
+      name: String(row.name),
+      description: String(row.description ?? ''),
+      sortOrder: Number(row.sort_order ?? 0),
+      isFree: Boolean(row.is_free),
+      isCustomPricing: Boolean(row.is_custom_pricing),
+      isPopular: Boolean(row.is_popular),
+      published: Boolean(row.published),
+      archived: Boolean(row.archived),
+      checkoutEnabled: Boolean(row.checkout_enabled),
+      currency: String(row.currency ?? 'USD'),
+      priceMonthlyCents: row.price_monthly_cents === null ? null : Number(row.price_monthly_cents),
+      priceAnnualCents: row.price_annual_cents === null ? null : Number(row.price_annual_cents),
+      customIntervalLabel: row.custom_interval_label ?? null,
+      customIntervalDays: row.custom_interval_days === null ? null : Number(row.custom_interval_days),
+      customIntervalPriceCents: row.custom_interval_price_cents === null ? null : Number(row.custom_interval_price_cents),
+      promoPriceMonthlyCents: row.promo_price_monthly_cents === null ? null : Number(row.promo_price_monthly_cents),
+      promoPriceAnnualCents: row.promo_price_annual_cents === null ? null : Number(row.promo_price_annual_cents),
+      promoLabel: row.promo_label ?? null,
+      promoEndsAt: row.promo_ends_at ? new Date(String(row.promo_ends_at)).getTime() : null,
+      trialDays: Number(row.trial_days ?? 0),
+      allowUpgrade: Boolean(row.allow_upgrade),
+      allowDowngrade: Boolean(row.allow_downgrade),
+      allowedModels: Array.isArray(row.allowed_models) ? row.allowed_models.map(String) : [],
+      ctaLabel: String(row.cta_label ?? 'Get started'),
+      badgeLabel: row.badge_label ?? null,
+      features,
+      entitlements: {
+        monthlyAiCredits: entitlement.monthly_ai_credits === null || entitlement.monthly_ai_credits === undefined ? null : Number(entitlement.monthly_ai_credits),
+        dailyAiLimit: entitlement.daily_ai_limit === null || entitlement.daily_ai_limit === undefined ? null : Number(entitlement.daily_ai_limit),
+        maxProjects: entitlement.max_projects === null || entitlement.max_projects === undefined ? null : Number(entitlement.max_projects),
+        storageLimitMb: entitlement.storage_limit_mb === null || entitlement.storage_limit_mb === undefined ? null : Number(entitlement.storage_limit_mb),
+        aiGenerationLimit: entitlement.ai_generation_limit === null || entitlement.ai_generation_limit === undefined ? null : Number(entitlement.ai_generation_limit),
+        imageGenerationLimit: entitlement.image_generation_limit === null || entitlement.image_generation_limit === undefined ? null : Number(entitlement.image_generation_limit),
+        maxTeamMembers: entitlement.max_team_members === null || entitlement.max_team_members === undefined ? null : Number(entitlement.max_team_members),
+        creditsPerBuild: Number(entitlement.credits_per_build ?? 5),
+        creditsPerChat: Number(entitlement.credits_per_chat ?? 1),
+        creditsPerImage: Number(entitlement.credits_per_image ?? 2),
+        creditExpirationDays: entitlement.credit_expiration_days === null || entitlement.credit_expiration_days === undefined ? null : Number(entitlement.credit_expiration_days),
+        resetSchedule: entitlement.reset_schedule ?? 'monthly',
+        priorityProcessing: Boolean(entitlement.priority_processing),
+        customIntegrations: Boolean(entitlement.custom_integrations),
+        publishedBadgeRequired: typeof extra.publishedBadgeRequired === 'boolean' ? extra.publishedBadgeRequired : undefined,
+        githubSyncIncluded: typeof extra.githubSyncIncluded === 'boolean' ? extra.githubSyncIncluded : undefined,
+        modelTier: ['free', 'standard', 'advanced'].includes(extra.modelTier) ? extra.modelTier : undefined,
+        rolloverMonths: Number(extra.rolloverMonths ?? 0),
+        extraSeatPriceCents: extra.extraSeatPriceCents === null || extra.extraSeatPriceCents === undefined ? null : Number(extra.extraSeatPriceCents),
+      },
+      gracePeriodDays: Number(rules.gracePeriodDays ?? 7),
+      downgradeTiming: rules.downgradeTiming === 'immediate' ? 'immediate' : 'period_end',
+      upgradeTiming: rules.upgradeTiming === 'period_end' ? 'period_end' : 'immediate',
+      createdBy: String(row.created_by ?? 'system'),
+      createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+      updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+    };
+  });
+
+  const creditPackages = ((packagesResult.data ?? []) as Array<Record<string, any>>).map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description ?? ''),
+    credits: Number(row.credits),
+    priceCents: Number(row.price_cents),
+    currency: String(row.currency ?? 'USD'),
+    expirationDays: row.expiration_days === null ? null : Number(row.expiration_days),
+    active: Boolean(row.active),
+    sortOrder: Number(row.sort_order ?? 0),
+    createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+    updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+  }));
+
+  const providers: PaymentProviderSettingsRecord[] = ((providersResult.data ?? []) as Array<Record<string, any>>).map((row) => ({
+    provider: row.provider,
+    enabled: Boolean(row.enabled),
+    mode: row.mode === 'live' ? 'live' : 'test',
+    publicKey: String(row.public_key ?? ''),
+    currency: String(row.currency ?? 'USD'),
+    supportedCountries: Array.isArray(row.supported_countries) ? row.supported_countries.map(String) : [],
+    webhookVerified: Boolean(row.webhook_verified),
+    lastWebhookAt: row.last_webhook_at ? new Date(String(row.last_webhook_at)).getTime() : null,
+    updatedBy: row.updated_by ?? null,
+    updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
+  }));
+
+  const settingsRow = (settingsResult.data ?? {}) as Record<string, any>;
+  return {
+    plans,
+    creditPackages,
+    providers,
+    settings: {
+      defaultCurrency: String(settingsRow.default_currency ?? 'USD'),
+      taxEnabled: Boolean(settingsRow.tax_enabled),
+      taxLabel: String(settingsRow.tax_label ?? 'VAT'),
+      taxRatePercent: Number(settingsRow.tax_rate_percent ?? 0),
+      refundPolicy: String(settingsRow.refund_policy ?? ''),
+      renewalPolicy: String(settingsRow.renewal_policy ?? ''),
+      billingEmail: String(settingsRow.billing_email ?? ''),
+      cancellationPolicy: settingsRow.cancellation_policy === 'immediate' ? 'immediate' as const : 'period_end' as const,
+    },
+  };
+}
+
 function resolveAppOrigin(req: Request): string {
   const configured = process.env.APP_URL?.trim();
   if (configured && /^https?:\/\//i.test(configured)) {
