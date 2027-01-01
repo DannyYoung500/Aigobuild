@@ -22,3 +22,10 @@ test('does not mistake explicit project work for casual chat', () => {
 test('does not classify empty messages as conversational turns', () => {
   assert.equal(isConversationalTurn('   '), false);
 });
+
+test('treats generic web-search capability questions as conversation', () => {
+  assert.equal(isConversationalTurn('Can you search online'), true);
+  assert.equal(isConversationalTurn('Can you browse the web?'), true);
+  assert.equal(isConversationalTurn('Could you look online?'), true);
+  assert.equal(isConversationalTurn('Can you search online for the latest AI news?'), false);
+});
