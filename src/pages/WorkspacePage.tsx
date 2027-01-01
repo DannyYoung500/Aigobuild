@@ -1945,7 +1945,35 @@ export function WorkspacePage() {
                           </div>
                         ) : displayMarkdown ? (
                           <div className="aigo-prose text-zinc-800 dark:text-zinc-200">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayMarkdown}</ReactMarkdown>
+                            <ReactMarkdown
+                              remarkPlugins={[remarkGfm]}
+                              components={{
+                                table: ({ children }) => (
+                                  <div
+                                    role="region"
+                                    aria-label="Scrollable table"
+                                    tabIndex={0}
+                                    className="my-4 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-zinc-200 dark:border-zinc-800"
+                                  >
+                                    <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                                      {children}
+                                    </table>
+                                  </div>
+                                ),
+                                th: ({ children }) => (
+                                  <th className="border-b border-zinc-200 bg-zinc-100/80 px-3 py-2.5 font-semibold dark:border-zinc-800 dark:bg-zinc-900/80">
+                                    {children}
+                                  </th>
+                                ),
+                                td: ({ children }) => (
+                                  <td className="border-b border-zinc-100 px-3 py-2.5 align-top dark:border-zinc-800/70">
+                                    {children}
+                                  </td>
+                                ),
+                              }}
+                            >
+                              {displayMarkdown}
+                            </ReactMarkdown>
                           </div>
                         ) : null}
 
