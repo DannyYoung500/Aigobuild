@@ -15,7 +15,8 @@ import {
   type AiSelectionId,
   type AiTaskKind,
 } from './aiRouter.ts';
-import { createAiEngineeringPolicy, isConversationalTurn } from './aiPromptPolicy.ts';
+import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { isConversationalTurn } from '../src/utils/aiIntent.ts';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
@@ -538,7 +539,7 @@ export function createApiApp(): express.Express {
     const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
-    const conversationalTurn = effectiveOp === 'chat' && isConversationalTurn(latestUserMessage);
+    const conversationalTurn = isConversationalTurn(latestUserMessage);
     const visibleFiles = files.slice(0, 16);
     const baseSystemInstruction = conversationalTurn
       ? CHAT_SYSTEM_INSTRUCTION
@@ -551,7 +552,7 @@ export function createApiApp(): express.Express {
       '\n\n' +
       createAiEngineeringPolicy({
         mode,
-        operationType: effectiveOp,
+        operationType: conversationalTurn ? 'chat' : effectiveOp,
         suppliedFileCount: visibleFiles.length,
         truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
         filesOmittedFromRequest: files.length > visibleFiles.length,
