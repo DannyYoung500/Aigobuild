@@ -64,6 +64,7 @@ import {
   streamAiChat,
   type AiProviderStatus,
   type AiStreamMeta,
+  type AiStreamActivity,
   type ToolContextItem,
 } from '../services/aiClient';
 import { ProviderLogo } from '../components/ProviderLogo';
@@ -870,6 +871,15 @@ export function WorkspacePage() {
           signal: controller.signal,
           onMeta: (meta) => {
             setActiveRoutedMeta(meta);
+          },
+          onActivity: (activity: AiStreamActivity) => {
+            updateAiTask(aiTask.id, {}, {
+              at: Date.now(),
+              level: 'info',
+              message: activity.category === 'tool'
+                ? `Tool activity: ${activity.message}`
+                : activity.message,
+            });
           },
           onDelta: (chunk) => {
             setStreamingText((prev) => prev + chunk);
