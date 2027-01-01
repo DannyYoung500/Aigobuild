@@ -94,6 +94,7 @@ import type {
 } from '../types';
 import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
+import { isConversationalTurn } from '../utils/aiIntent';
 import {
   analyzeProjectHealth,
   detectLanguage,
@@ -761,7 +762,7 @@ export function WorkspacePage() {
       const targetMode = overrideMode ?? mode;
       if (overrideMode) setMode(overrideMode);
       const opType: 'build' | 'edit' | 'chat' | 'fix_error' =
-        overrideOperationType ?? (targetMode === 'build' ? 'build' : 'chat');
+        overrideOperationType ?? (isConversationalTurn(text) ? 'chat' : targetMode === 'build' ? 'build' : 'chat');
       const complexity =
         overrideComplexity ?? (opType === 'build' ? buildComplexity : chatComplexity);
 
