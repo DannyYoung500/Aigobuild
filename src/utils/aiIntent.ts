@@ -1,6 +1,7 @@
 export function isConversationalTurn(message: string): boolean {
   const text = message.trim().replace(/\s+/g, ' ');
   if (!text) return false;
+  if (isResearchRequest(text)) return false;
   // Capability questions about browsing are conversation, not a command to invent a search project.
   if (/^(can|could|would|do) you (search|browse|look) (?:online|the web|the internet)[?.! ]*$/i.test(text)) return true;
   const implementationRequest = /\b(build|create|make|develop|implement|design|add|change|update|fix|debug|edit|modify|improve|generate|write|integrate|connect|deploy|refactor|upgrade|architect|plan)\b/i.test(text);
