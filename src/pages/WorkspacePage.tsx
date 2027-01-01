@@ -94,7 +94,7 @@ import type {
 } from '../types';
 import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
-import { isConversationalTurn } from '../utils/aiIntent';
+import { isConversationalTurn, isResearchRequest } from '../utils/aiIntent';
 import {
   analyzeProjectHealth,
   detectLanguage,
@@ -1835,8 +1835,13 @@ export function WorkspacePage() {
             ) : (
               messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
+                const precedingUserMessage = messages
+                  .slice(0, idx)
+                  .reverse()
+                  .find((item) => item.role === 'user')?.content ?? '';
+                const researchReply = !isUser && isResearchRequest(precedingUserMessage);
                 const parsedPlan =
-                  !isUser && msg.mode === 'plan' && !msg.errorMessage
+                  !isUser && msg.mode === 'plan' && !msg.errorMessage && !researchReply
                     ? parsePlanMessage(msg.content)
                     : null;
                 const displayMarkdown = parsedPlan ? parsedPlan.cleanText : msg.content;
@@ -2205,7 +2210,7 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && (() => {
+                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && !researchReply && (() => {
                           const planSteps = extractPlanSteps(msg.content);
                           if (planSteps.length === 0) return null;
                           return (
