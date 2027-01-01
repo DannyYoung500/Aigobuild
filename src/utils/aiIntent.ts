@@ -14,5 +14,6 @@ export function isConversationalTurn(message: string): boolean {
 export function isResearchRequest(message: string): boolean {
   const text = message.trim();
   if (!text) return false;
-  return /^(?:please )?(?:search|find|research|look for)\\b/i.test(text) || /\\b(search (?:the )?web|search online|look (?:it|this|that) up|find (?:the )?latest|latest (?:news|updates|version|price)|current (?:price|news|status|version|rate)|as of (?:today|now)|today's|right now|this week|recent (?:news|updates|changes)|compare (?:the )?latest)\\b/i.test(text);
+  return /^(?:please )?(?:search|find|research|look for)\b/i.test(text) ||
+    /\b(search (?:the )?web|search online|look (?:it|this|that) up|find (?:the )?latest|latest (?:news|updates|version|price)|current (?:price|news|status|version|rate)|as of (?:today|now)|today's|right now|this week|recent (?:news|updates|changes)|compare (?:the )?latest)\b/i.test(text);
 }
