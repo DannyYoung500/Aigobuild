@@ -41,3 +41,36 @@ test('incomplete and truncated file snapshots are explicitly treated as incomple
   assert.match(policy, /shortened for context/i);
   assert.match(policy, /Do not invent the unseen contents/i);
 });
+
+
+test('a greeting stays a normal chat response even when Plan mode is selected', () => {
+  const policy = createAiEngineeringPolicy({
+    mode: 'plan',
+    operationType: 'chat',
+    suppliedFileCount: 0,
+    latestUserMessage: 'Hi',
+  });
+  assert.match(policy, /CONVERSATIONAL CHAT BOUNDARY/i);
+  assert.match(policy, /Do not draft a project plan/i);
+});
+
+test('a direct information question is answered instead of converted into a plan', () => {
+  const policy = createAiEngineeringPolicy({
+    mode: 'plan',
+    operationType: 'chat',
+    suppliedFileCount: 0,
+    latestUserMessage: 'What is React?',
+  });
+  assert.match(policy, /CONVERSATIONAL CHAT BOUNDARY/i);
+});
+
+test('an explicit project request still receives planning guidance', () => {
+  const policy = createAiEngineeringPolicy({
+    mode: 'plan',
+    operationType: 'chat',
+    suppliedFileCount: 0,
+    latestUserMessage: 'Help me build a Telegram mini app',
+  });
+  assert.match(policy, /PLAN MODE/i);
+  assert.doesNotMatch(policy, /CONVERSATIONAL CHAT BOUNDARY/i);
+});
