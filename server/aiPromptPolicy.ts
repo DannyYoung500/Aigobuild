@@ -10,6 +10,7 @@ export interface AiEngineeringPolicyInput {
   truncatedFileCount?: number;
   filesOmittedFromRequest?: boolean;
   latestUserMessage?: string;
+  researchTurn?: boolean;
 }
 
 /**
@@ -45,12 +46,13 @@ export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): stri
     contextNotes,
   ].join('\n');
 
-  if (operation === 'chat' && isConversationalTurn(input.latestUserMessage ?? '')) {
+  if (operation === 'chat' && (isConversationalTurn(input.latestUserMessage ?? '') || input.researchTurn)) {
     return sharedRules + '\n\nCONVERSATIONAL CHAT BOUNDARY:\n' +
       '- Respond naturally and directly to this greeting, acknowledgement, or information question.\n' +
       '- Do not draft a project plan, ask what application the user wants to build, invent development steps, or show implementation activity.\n' +
       '- Keep a greeting brief (one friendly sentence) and let the user choose what to discuss next.\n' +
-      '- For an information question, answer the actual question concisely. Do not output file blocks or modify project files.';
+      '- For an information question, answer the actual question concisely. Do not output file blocks or modify project files.' +
+      (input.researchTurn ? '\\n- This is a web-research request: use the available browser-search tool, synthesize the findings, and include source links. Do not design or scaffold a search application.' : '');
   }
 
   if (input.mode === 'plan' || operation === 'chat') {
