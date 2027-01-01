@@ -158,6 +158,7 @@ export function WorkspacePage() {
   const [composer, setComposer] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [activeStreamOperationType, setActiveStreamOperationType] = useState<'build' | 'edit' | 'chat' | 'fix_error'>('chat');
   const [streamActivities, setStreamActivities] = useState<AiStreamActivity[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
@@ -821,6 +822,7 @@ export function WorkspacePage() {
       const history = [...messages, userMsg];
       setMessages(history);
       setStreaming(true);
+      setActiveStreamOperationType(opType);
       setStreamingText('');
       setStreamActivities([]);
 
@@ -1190,14 +1192,15 @@ export function WorkspacePage() {
 
   const previewAiStatusText = useMemo(() => {
     if (!streaming) return null;
-    if (mode !== 'build') return 'Responding to your message...';
+    if (activeStreamOperationType === 'chat') return 'Responding to your message...';
+    if (mode !== 'build') return 'Preparing your plan...';
     const count = parsedStreamingBuild?.files.length ?? 0;
     if (count > 0) {
       const latest = parsedStreamingBuild!.files[count - 1]?.path;
       return latest ? `Writing ${latest} (${count})...` : `Writing ${count} files...`;
     }
     return 'Generating updated files...';
-  }, [mode, parsedStreamingBuild, streaming]);
+  }, [activeStreamOperationType, mode, parsedStreamingBuild, streaming]);
 
   const chatFollowUps = useMemo(() => {
     if (messages.length === 0) return [];
@@ -2269,7 +2272,7 @@ export function WorkspacePage() {
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="truncate">
-                      {previewAiStatusText || (mode === 'build' ? 'Building your app...' : 'Responding...')}
+                      {previewAiStatusText || (activeStreamOperationType === 'chat' ? 'Responding...' : mode === 'build' ? 'Building your app...' : 'Preparing your plan...')}
                     </span>
                   </div>
 
