@@ -34,6 +34,11 @@ export interface AiStreamMeta {
   fallbackAttempt?: number;
 }
 
+export interface AiStreamActivity {
+  category: 'thinking' | 'tool';
+  message: string;
+}
+
 export interface StreamChatParams {
   mode: AiMode;
   provider?: AiProvider;
@@ -52,6 +57,7 @@ export interface StreamChatParams {
   approvedCredits?: number;
   signal?: AbortSignal;
   onMeta?: (meta: AiStreamMeta) => void;
+  onActivity?: (activity: AiStreamActivity) => void;
   onDelta: (chunk: string) => void;
 }
 
@@ -191,13 +197,17 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
         routedBy?: 'auto' | 'manual';
         isFree?: boolean;
         fallbackAttempt?: number;
+        category?: 'thinking' | 'tool';
+        message?: string;
       };
       try {
         event = JSON.parse(jsonStr);
       } catch {
         continue;
       }
-      if (event.type === 'meta' && event.provider && event.model) {
+      if (event.type === 'activity' && event.category && event.message) {
+        params.onActivity?.({ category: event.category, message: event.message });
+      } else if (event.type === 'meta' && event.provider && event.model) {
         params.onMeta?.({
           provider: event.provider,
           model: event.model,

@@ -15,6 +15,9 @@ import {
   type AiSelectionId,
   type AiTaskKind,
 } from './aiRouter.ts';
+import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { isConversationalTurn } from '../src/utils/aiIntent.ts';
+import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
   billingRouter,
@@ -92,6 +95,11 @@ const TitleRequestSchema = z.object({
   prompt: z.string().min(1).max(1000),
 });
 
+const CHAT_SYSTEM_INSTRUCTION = `You are AigoBuild, a helpful, concise and technically accurate AI assistant.
+Respond to the user's actual message as a natural conversation. A greeting needs only a short friendly greeting; an acknowledgement needs a brief acknowledgement; a direct question needs a direct answer.
+Do not turn greetings, small talk or ordinary information questions into project plans. Do not ask what application the user wants to build unless the user expresses a project-building goal.
+Do not invent work, progress, tool use, file inspection, or completed actions. Do not emit file blocks or modify project files in conversational chat.`;
+
 const PLAN_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack software architect operating in PLAN mode.
 
 Your job:
@@ -106,7 +114,7 @@ Your job:
 
 const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a principal product designer and senior full-stack engineer operating in BUILD mode.
 
-Deliver genuinely impressive, complete, production-ready web applications that run immediately inside a sandboxed browser iframe (clean HTML5 + CSS3 + modern vanilla ES6 JavaScript, modular files linked from index.html). Never require a remote build step or unavailable npm packages.
+Deliver genuinely impressive, complete, production-ready results within the project's existing architecture. When no project files are supplied and the user asks for a new sandboxed web app, use clean HTML5 + CSS3 + modern vanilla ES6 JavaScript with modular files linked from index.html. Never require a remote build step or unavailable npm packages. When existing files are supplied, preserve their framework, dependencies, entry points, and module structure.
 
 Quality bar — do NOT rush or emit shallow prototypes:
 - First think carefully about layout rhythm, typography, color harmony, contrast, visual hierarchy, generous whitespace, and realistic domain-specific copy. Never emit placeholder junk, lorem ipsum, "// TODO", or broken external image URLs.
@@ -121,12 +129,12 @@ Quality bar — do NOT rush or emit shallow prototypes:
   * OWASP Top 10 hygiene: escape user input / use textContent instead of unsafe innerHTML interpolation, zero hardcoded secrets, accessible contrast and semantic landmarks.
   * API contracts (when designing REST endpoints): use OpenAPI 3.1 plural URIs, native JSON Schema nullable arrays (["string","null"]), RFC 9457 error objects, and Idempotency-Key guidance.
   * Mobile PWA readiness: include viewport-fit=cover, safe-area inset padding, theme-color, and apple-mobile-web-app-capable meta tags.
-- NEVER ask questions in Build mode — make smart engineering/design choices and build the complete application right away.
+- Do not ask unnecessary questions in Build mode. Make sensible decisions within the requested scope; do not expand a targeted feature request into a complete application rebuild.
 - When a screenshot is attached, inspect visual defects carefully (contrast, alignment, clipping, spacing, mobile overflow) and fix them directly in the source files.
 
 Strict output format:
 1. Write a concise 1-3 sentence summary explaining what you built or changed.
-2. Output EVERY created or updated file using these exact delimiters:
+2. Output only files actually created or updated using these exact delimiters. For an existing project, never re-output unchanged files:
 <<<FILE path="index.html">>>
 ...complete file contents...
 <<<END_FILE>>>
@@ -136,7 +144,7 @@ Strict output format:
 <<<FILE path="app.js">>>
 ...complete file contents...
 <<<END_FILE>>>
-3. Link styles.css and app.js from index.html using relative paths (./styles.css, ./app.js).
+3. For a new vanilla HTML project, link its stylesheet and scripts using correct relative paths. For an existing project, preserve its current entry points and module graph; do not introduce index.html, styles.css, or app.js unless the existing architecture requires them.
 4. Never truncate code or emit partial diffs — every file must be complete and runnable.`;
 
 function formatConversationPrompt(
@@ -169,7 +177,7 @@ function formatConversationPrompt(
     `CURRENT FILES:\n${fileContext}`,
     `CONVERSATION:\n${history}`,
     mode === 'build'
-      ? 'Build the complete polished application now. Respond with a brief summary followed by complete <<<FILE path="...">>> ... <<<END_FILE>>> blocks. Do not ask unsolicited questions.'
+      ? 'Implement only the scope requested by the user. If existing files are supplied, preserve the current project and make targeted changes only. Respond with a brief summary followed by complete file blocks for changed files only. Do not rebuild or replace the application unless the user explicitly asks for that.'
       : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
   ].join('\n\n');
 }
@@ -529,9 +537,27 @@ export function createApiApp(): express.Express {
         : '';
 
     const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
-    const systemInstruction =
-      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) + permittedConnectorsNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
+    const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
+    const conversationalTurn = isConversationalTurn(latestUserMessage);
+    const visibleFiles = files.slice(0, 16);
+    const baseSystemInstruction = conversationalTurn
+      ? CHAT_SYSTEM_INSTRUCTION
+      : mode === 'build'
+        ? BUILD_SYSTEM_INSTRUCTION
+        : PLAN_SYSTEM_INSTRUCTION;
+    const systemInstruction =
+      baseSystemInstruction +
+      permittedConnectorsNote +
+      '\n\n' +
+      createAiEngineeringPolicy({
+        mode,
+        operationType: conversationalTurn ? 'chat' : effectiveOp,
+        suppliedFileCount: visibleFiles.length,
+        truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
+        filesOmittedFromRequest: files.length > visibleFiles.length,
+        latestUserMessage,
+      });
     const access = getUserModelAccessSummary(authUser?.uid ?? null);
 
     // =======================================================================
@@ -543,7 +569,7 @@ export function createApiApp(): express.Express {
         const ent = checkUserAiEntitlement({
           userId: authUser.uid,
           requestedModel: 'auto',
-          feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+          feature: effectiveOp === 'chat' ? 'ai_chat' : mode === 'build' ? 'ai_build' : 'ai_chat',
         });
         if (!ent.allowed) {
           res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
@@ -587,7 +613,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: 'auto',
             inputTokens: 0,
@@ -606,7 +632,9 @@ export function createApiApp(): express.Express {
       }
 
       const task: AiTaskKind =
-        effectiveOp === 'fix_error'
+        conversationalTurn
+          ? 'chat'
+          : effectiveOp === 'fix_error'
           ? 'fix_error'
           : mode === 'build'
           ? 'build'
@@ -668,7 +696,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: outcome.model.id,
             inputTokens: outcome.result.inputTokens,
@@ -715,7 +743,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: 'auto',
             inputTokens: 0,
@@ -742,7 +770,7 @@ export function createApiApp(): express.Express {
       const ent = checkUserAiEntitlement({
         userId: authUser.uid,
         requestedModel: modelName,
-        feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+        feature: effectiveOp === 'chat' ? 'ai_chat' : mode === 'build' ? 'ai_build' : 'ai_chat',
       });
       if (!ent.allowed) {
         res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
@@ -803,7 +831,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens: 0,
@@ -988,16 +1016,54 @@ export function createApiApp(): express.Express {
           model: 'gemini-helium',
           input: interactionInput,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: reasoning },
+          generation_config: { thinking_level: reasoning, thinking_summaries: 'auto' },
           stream: true,
           store: false,
         });
 
+        const thoughtSummaries = new Map<number, string>();
         for await (const event of stream) {
-          if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
-            writeEvent({ type: 'delta', text: event.delta.text });
+          const streamEvent = event as unknown as {
+            event_type?: string;
+            index?: number;
+            step?: { type?: string };
+            delta?: {
+              type?: string;
+              text?: string;
+              content?: { type?: string; text?: string };
+            };
+            interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } };
+          };
+
+          if (streamEvent.event_type === 'step.start') {
+            const activity = getGeminiStepActivity(streamEvent.step?.type);
+            if (activity) writeEvent({ type: 'activity', ...activity });
           }
-          const maybeUsage = (event as { interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } } }).interaction?.usage;
+
+          if (streamEvent.event_type === 'step.delta') {
+            if (streamEvent.delta?.type === 'text' && streamEvent.delta.text) {
+              writeEvent({ type: 'delta', text: streamEvent.delta.text });
+            } else if (
+              streamEvent.delta?.type === 'thought_summary' &&
+              streamEvent.delta.content?.type === 'text' &&
+              streamEvent.delta.content.text
+            ) {
+              const index = typeof streamEvent.index === 'number' ? streamEvent.index : -1;
+              thoughtSummaries.set(
+                index,
+                (thoughtSummaries.get(index) ?? '') + streamEvent.delta.content.text
+              );
+            }
+          }
+
+          if (streamEvent.event_type === 'step.stop') {
+            const index = typeof streamEvent.index === 'number' ? streamEvent.index : -1;
+            const summary = sanitizeAiActivitySummary(thoughtSummaries.get(index) ?? '');
+            if (summary) writeEvent({ type: 'activity', category: 'thinking', message: summary });
+            thoughtSummaries.delete(index);
+          }
+
+          const maybeUsage = streamEvent.interaction?.usage;
           if (maybeUsage) {
             if (typeof maybeUsage.total_input_tokens === 'number') inputTokens = maybeUsage.total_input_tokens;
             if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
@@ -1021,7 +1087,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens,
@@ -1064,7 +1130,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens,
