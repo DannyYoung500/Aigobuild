@@ -247,7 +247,7 @@ export function WorkspacePage() {
   const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [expandedBuildIds, setExpandedBuildIds] = useState<Set<string>>(new Set());
-  const [stepsExpanded, setStepsExpanded] = useState(true);
+  const [stepsExpanded, setStepsExpanded] = useState(false);
   const [latestDeployment, setLatestDeployment] = useState<{
     url: string | null;
     status: 'draft' | 'deploying' | 'ready' | 'error';
@@ -2266,44 +2266,70 @@ export function WorkspacePage() {
 
               return (
                 <div className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                      {activeProviderLabel}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">
-                      {previewAiStatusText || (activeStreamOperationType === 'chat' ? 'Responding...' : mode === 'build' ? 'Building your app...' : 'Preparing your plan...')}
-                    </span>
-                  </div>
+                  {activeStreamOperationType === 'chat' ? (
+                    <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400" role="status" aria-live="polite">
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-40" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-500" />
+                      </span>
+                      <span>{previewAiStatusText || 'Replying...'}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="font-medium text-zinc-700 dark:text-zinc-300">{activeProviderLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{previewAiStatusText || (mode === 'build' ? 'Building your app...' : 'Preparing your plan...')}</span>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-violet-200/80 bg-violet-50 px-2 py-1 text-[10px] font-medium text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-500" />
+                        IN PROGRESS
+                      </span>
+                    </div>
+                  )}
 
-                  {streamActivities.length > 0 && (
-                    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111115] overflow-hidden">
+                  {activeStreamOperationType !== 'chat' && streamActivities.length > 0 && (
+                    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-sm dark:border-zinc-800 dark:bg-[#101014]" aria-label="AI task activity">
                       <button
                         type="button"
                         onClick={() => setStepsExpanded((value) => !value)}
                         aria-expanded={stepsExpanded}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-[#09090b] dark:text-zinc-200 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/40 transition-colors"
+                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/70"
                       >
-                        <span className="inline-flex items-center gap-2">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-500" />
-                          Live activity
-                          <span className="text-zinc-500 font-normal">· {streamActivities.length}</span>
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+                            <Wrench className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">AI activity</span>
+                            <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
+                              {streamActivities.length} real {streamActivities.length === 1 ? 'update' : 'updates'} from this task
+                            </span>
+                          </span>
                         </span>
-                        <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${stepsExpanded ? 'rotate-180' : ''}`} />
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-medium tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{streamActivities.length}</span>
+                          <ChevronDown className={`h-4 w-4 text-zinc-400 transition-transform duration-200 ${stepsExpanded ? 'rotate-180' : ''}`} />
+                        </span>
                       </button>
                       {stepsExpanded && (
-                        <div className="px-3.5 pb-3 pt-2 space-y-2 border-t border-zinc-200/70 dark:border-zinc-800/80">
-                          {streamActivities.map((activity, idx) => (
-                            <div key={`${activity.category}-${activity.message}-${idx}`} className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-400">
-                              <span className={`mt-0.5 h-4 w-4 rounded-full inline-flex items-center justify-center shrink-0 ${activity.category === 'tool' ? 'text-sky-500' : 'text-violet-500'}`}>
-                                {activity.category === 'tool' ? <Wrench className="w-3 h-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-                              </span>
-                              <span className="leading-5">{activity.message}</span>
-                            </div>
-                          ))}
+                        <div className="border-t border-zinc-100 px-3.5 py-3 dark:border-zinc-800/80">
+                          <ol className="space-y-3">
+                            {streamActivities.map((activity, idx) => (
+                              <li key={`${activity.category}-${activity.message}-${idx}`} className="flex items-start gap-3">
+                                <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${activity.category === 'tool' ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300' : 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300'}`}>
+                                  {activity.category === 'tool' ? <Wrench className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                                </span>
+                                <span className="min-w-0 flex-1 pt-0.5 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{activity.message}</span>
+                              </li>
+                            ))}
+                          </ol>
+                          <p className="mt-3 border-t border-zinc-100 pt-2.5 text-[10px] text-zinc-400 dark:border-zinc-800/80 dark:text-zinc-500">
+                            Activity reflects events reported by the AI provider and connected tools.
+                          </p>
                         </div>
                       )}
-                    </div>
+                    </section>
                   )}
 
                   {mode === 'build' && liveSummary && (
