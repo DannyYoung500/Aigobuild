@@ -671,6 +671,11 @@ export function createApiApp(): express.Express {
       };
 
       const startedAt = Date.now();
+      writeEvent({
+        type: 'activity',
+        category: 'thinking',
+        message: 'Understanding your request and choosing the right response approach',
+      });
       try {
         const searchCandidates = shouldUseWebSearch(latestUserMessage)
           ? selectAutoFreeCandidates({
