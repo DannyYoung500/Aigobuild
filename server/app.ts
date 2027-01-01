@@ -565,8 +565,9 @@ export function createApiApp(): express.Express {
       permittedConnectorsNote +
       '\n\n' +
       createAiEngineeringPolicy({
-        mode: assistantMode,
+        mode: assistantMode === 'build' ? 'build' : 'plan',
         operationType: assistantMode === 'chat' ? 'chat' : effectiveOp,
+        researchTurn,
         suppliedFileCount: visibleFiles.length,
         truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
         filesOmittedFromRequest: files.length > visibleFiles.length,
