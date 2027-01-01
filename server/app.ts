@@ -15,7 +15,7 @@ import {
   type AiSelectionId,
   type AiTaskKind,
 } from './aiRouter.ts';
-import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { createAiEngineeringPolicy, isConversationalTurn } from './aiPromptPolicy.ts';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
@@ -93,6 +93,11 @@ const ChatRequestSchema = z.object({
 const TitleRequestSchema = z.object({
   prompt: z.string().min(1).max(1000),
 });
+
+const CHAT_SYSTEM_INSTRUCTION = `You are AigoBuild, a helpful, concise and technically accurate AI assistant.
+Respond to the user's actual message as a natural conversation. A greeting needs only a short friendly greeting; an acknowledgement needs a brief acknowledgement; a direct question needs a direct answer.
+Do not turn greetings, small talk or ordinary information questions into project plans. Do not ask what application the user wants to build unless the user expresses a project-building goal.
+Do not invent work, progress, tool use, file inspection, or completed actions. Do not emit file blocks or modify project files in conversational chat.`;
 
 const PLAN_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack software architect operating in PLAN mode.
 
@@ -532,9 +537,16 @@ export function createApiApp(): express.Express {
 
     const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
+    const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
+    const conversationalTurn = effectiveOp === 'chat' && isConversationalTurn(latestUserMessage);
     const visibleFiles = files.slice(0, 16);
+    const baseSystemInstruction = conversationalTurn
+      ? CHAT_SYSTEM_INSTRUCTION
+      : mode === 'build'
+        ? BUILD_SYSTEM_INSTRUCTION
+        : PLAN_SYSTEM_INSTRUCTION;
     const systemInstruction =
-      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) +
+      baseSystemInstruction +
       permittedConnectorsNote +
       '\n\n' +
       createAiEngineeringPolicy({
@@ -543,6 +555,7 @@ export function createApiApp(): express.Express {
         suppliedFileCount: visibleFiles.length,
         truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
         filesOmittedFromRequest: files.length > visibleFiles.length,
+        latestUserMessage,
       });
     const access = getUserModelAccessSummary(authUser?.uid ?? null);
 
