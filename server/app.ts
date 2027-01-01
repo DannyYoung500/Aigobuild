@@ -14,8 +14,10 @@ import {
   streamGroqChatCompletion,
   type AiSelectionId,
   type AiTaskKind,
+  type AutoRoutingOutcome,
 } from './aiRouter.ts';
 import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { completeGroqBrowserSearch, shouldUseWebSearch } from './groqBrowserSearch.ts';
 import { isConversationalTurn } from '../src/utils/aiIntent.ts';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
@@ -151,7 +153,7 @@ function formatConversationPrompt(
   projectName: string,
   files: Array<{ path: string; content: string }>,
   messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  mode: 'plan' | 'build'
+  mode: 'chat' | 'plan' | 'build'
 ): string {
   const fileContext =
     files.length > 0
@@ -178,7 +180,9 @@ function formatConversationPrompt(
     `CONVERSATION:\n${history}`,
     mode === 'build'
       ? 'Implement only the scope requested by the user. If existing files are supplied, preserve the current project and make targeted changes only. Respond with a brief summary followed by complete file blocks for changed files only. Do not rebuild or replace the application unless the user explicitly asks for that.'
-      : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
+      : mode === 'chat'
+        ? 'Respond as a professional general-purpose AI assistant. Use your own knowledge for stable facts and ordinary questions. Be natural, direct, and appropriately detailed. Never produce a project plan, architecture table, checklist, or code unless the user asks for one. Do not mention project files unless relevant.'
+        : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
   ].join('\n\n');
 }
 
@@ -536,10 +540,17 @@ export function createApiApp(): express.Express {
             .join('\n\n')}`
         : '';
 
-    const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
     const conversationalTurn = isConversationalTurn(latestUserMessage);
+    // Keep the prompt's declared mode aligned with the conversational system instruction.
+    // Otherwise a PLAN-mode greeting receives conflicting instructions and can become an unsolicited architecture plan.
+    const prompt = formatConversationPrompt(
+      projectName,
+      files,
+      messages,
+      conversationalTurn ? 'chat' : mode
+    ) + toolContextNote;
     const visibleFiles = files.slice(0, 16);
     const baseSystemInstruction = conversationalTurn
       ? CHAT_SYSTEM_INSTRUCTION
@@ -660,15 +671,54 @@ export function createApiApp(): express.Express {
       };
 
       const startedAt = Date.now();
+      writeEvent({
+        type: 'activity',
+        category: 'thinking',
+        message: 'Understanding your request and choosing the right response approach',
+      });
       try {
-        const outcome = await executeFreeAutoChat({
-          task,
-          groqApiKey: groqKey,
-          systemInstruction,
-          userContent,
-          reasoning,
-          ownerFreeAllowlist: access.ownerFreeModels,
-          onAttemptStart: (candidate, idx) => {
+        const searchCandidates = shouldUseWebSearch(latestUserMessage)
+          ? selectAutoFreeCandidates({
+              task,
+              configuredProviders: { groq: true },
+              ownerFreeAllowlist: access.ownerFreeModels,
+            })
+          : [];
+        const searchModel = searchCandidates.find((candidate) =>
+          candidate.id === 'openai/gpt-oss-20b' || candidate.id === 'openai/gpt-oss-120b'
+        );
+        let outcome: AutoRoutingOutcome;
+        if (searchModel && (task === 'chat' || task === 'plan')) {
+          writeEvent({
+            type: 'activity',
+            category: 'tool',
+            message: 'Searching the web for current information and checking sources',
+          });
+          const searched = await completeGroqBrowserSearch({
+            apiKey: groqKey,
+            modelId: searchModel.id as 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b',
+            systemInstruction,
+            userContent,
+          });
+          outcome = { model: searched.model, result: searched.result, attempts: [] };
+          writeEvent({
+            type: 'meta',
+            provider: 'groq',
+            model: searched.model.id,
+            label: searched.model.label,
+            routedBy: 'auto',
+            isFree: true,
+          });
+          writeEvent({ type: 'delta', text: searched.text });
+        } else {
+          outcome = await executeFreeAutoChat({
+            task,
+            groqApiKey: groqKey,
+            systemInstruction,
+            userContent,
+            reasoning,
+            ownerFreeAllowlist: access.ownerFreeModels,
+            onAttemptStart: (candidate, idx) => {
             writeEvent({
               type: 'meta',
               provider: candidate.provider,
@@ -679,8 +729,9 @@ export function createApiApp(): express.Express {
               fallbackAttempt: idx,
             });
           },
-          onDelta: (text) => writeEvent({ type: 'delta', text }),
-        });
+            onDelta: (text) => writeEvent({ type: 'delta', text }),
+          });
+        }
 
         let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
         if (authUser && autoReservationId) {
