@@ -1851,6 +1851,7 @@ export function WorkspacePage() {
                 const hasActiveQuestions = Boolean(parsedPlan?.flow && !hasFollowupUserMessage);
                 const canApprovePlan =
                   !isUser &&
+                  !researchReply &&
                   msg.mode === 'plan' &&
                   !msg.errorMessage &&
                   idx === messages.length - 1 &&
