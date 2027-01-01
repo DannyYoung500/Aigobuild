@@ -1,4 +1,4 @@
-import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
+import { isResearchRequest } from '../src/utils/aiIntent.ts';\n\nimport type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
 
 export interface GroqBrowserSearchResult {
   text: string;
