@@ -52,7 +52,7 @@ export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): stri
       '- Do not draft a project plan, ask what application the user wants to build, invent development steps, or show implementation activity.\n' +
       '- Keep a greeting brief (one friendly sentence) and let the user choose what to discuss next.\n' +
       '- For an information question, answer the actual question concisely. Do not output file blocks or modify project files.' +
-      (input.researchTurn ? '\\n- This is a web-research request: use the available browser-search tool, synthesize the findings, and include source links. Do not design or scaffold a search application.' : '');
+      (input.researchTurn ? '\n- This is a web-research request: use the available browser-search tool, synthesize the findings, and include source links. Do not design or scaffold a search application.' : '');
   }
 
   if (input.mode === 'plan' || operation === 'chat') {
