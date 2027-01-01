@@ -15,12 +15,12 @@ export interface AiEngineeringPolicyInput {
  * Prefer incremental changes whenever project files are present.
  */
 export function isConversationalTurn(message: string): boolean {
-  const text = message.trim().replace(/\\s+/g, ' ');
+  const text = message.trim().replace(/\s+/g, ' ');
   if (!text) return false;
-  const implementationRequest = /\\b(build|create|make|develop|implement|design|add|change|update|fix|debug|edit|modify|improve|generate|code|write|integrate|connect|deploy|refactor|upgrade|architect|plan)\\b/i.test(text);
+  const implementationRequest = /\b(build|create|make|develop|implement|design|add|change|update|fix|debug|edit|modify|improve|generate|code|write|integrate|connect|deploy|refactor|upgrade|architect|plan)\b/i.test(text);
   if (implementationRequest) return false;
-  if (/^(hi|hello|hey|good morning|good afternoon|good evening|howdy|yo|thanks|thank you|thx|ok|okay|alright|got it|nice|great|cool|bye|goodbye)[!.?, ]*$/i.test(text)) return true;
-  return text.length <= 140 && /\\?$/.test(text) && /^(what|who|when|where|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have|may|might)\\b/i.test(text);
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening|howdy|yo|thanks|thank you|thx|ok|okay|alright|got it|nice|great|cool|bye|goodbye)( there| again)?[!.?, ]*$/i.test(text)) return true;
+  return text.length <= 140 && /\?$/.test(text) && /^(what|who|when|where|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have|may|might)\b/i.test(text);
 }
 
 export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): string {
@@ -51,11 +51,19 @@ export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): stri
     contextNotes,
   ].join('\n');
 
+  if (operation === 'chat' && isConversationalTurn(input.latestUserMessage ?? '')) {
+    return sharedRules + '\n\nCONVERSATIONAL CHAT BOUNDARY:\n' +
+      '- Respond naturally and directly to this greeting, acknowledgement, or information question.\n' +
+      '- Do not draft a project plan, ask what application the user wants to build, invent development steps, or show implementation activity.\n' +
+      '- Keep a greeting brief (one friendly sentence) and let the user choose what to discuss next.\n' +
+      '- For an information question, answer the actual question concisely. Do not output file blocks or modify project files.';
+  }
+
   if (input.mode === 'plan' || operation === 'chat') {
-    return sharedRules + '\n\nPLAN / CHAT BOUNDARY:\n' +
-      '- Answer the user directly when they are asking for information or discussion. Do not turn a simple question into a build plan.\n' +
-      '- For a genuine implementation request in Plan mode, inspect the supplied context and propose a concise, concrete plan that identifies affected existing files, what will change, what will remain untouched, and relevant risks or verification.\n' +
-      '- Do not output file blocks, code changes, or claim to have modified the project in Plan or Chat mode.';
+    return sharedRules + '\n\nPLAN MODE:\n' +
+      '- Answer direct questions directly. For a genuine project or implementation request, provide a concise, concrete plan covering the goal, relevant existing files, approach, what will remain untouched, and verification.\n' +
+      '- Ask at most one focused clarifying question only when a missing detail prevents a useful plan.\n' +
+      '- Do not output file blocks, code changes, or claim to have modified the project in Plan mode.';
   }
 
   const taskRules = operation === 'edit'
