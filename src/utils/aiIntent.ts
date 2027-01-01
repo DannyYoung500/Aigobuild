@@ -9,3 +9,10 @@ export function isConversationalTurn(message: string): boolean {
   if (/^(how are you|how's it going|what's up|whats up)[!.?, ]*$/i.test(text)) return true;
   return text.length <= 140 && /\?$/.test(text) && /^(what|who|when|where|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have|may|might)\b/i.test(text);
 }
+
+/** True when the user is asking for external research rather than project implementation. */
+export function isResearchRequest(message: string): boolean {
+  const text = message.trim();
+  if (!text) return false;
+  return /\\b(search (?:the )?web|search online|look (?:it|this|that) up|find (?:the )?latest|latest (?:news|updates|version|price)|current (?:price|news|status|version|rate)|as of (?:today|now)|today's|right now|this week|recent (?:news|updates|changes)|compare (?:the )?latest)\\b/i.test(text);
+}
