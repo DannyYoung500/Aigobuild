@@ -94,7 +94,7 @@ import type {
 } from '../types';
 import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
-import { isConversationalTurn } from '../utils/aiIntent';
+import { isConversationalTurn, isResearchRequest } from '../utils/aiIntent';
 import {
   analyzeProjectHealth,
   detectLanguage,
@@ -1835,17 +1835,30 @@ export function WorkspacePage() {
             ) : (
               messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
+                const precedingUserMessage = messages
+                  .slice(0, idx)
+                  .reverse()
+                  .find((item) => item.role === 'user')?.content ?? '';
+                const researchReply = !isUser && isResearchRequest(precedingUserMessage);
                 const parsedPlan =
-                  !isUser && msg.mode === 'plan' && !msg.errorMessage
+                  !isUser && msg.mode === 'plan' && !msg.errorMessage && !researchReply
                     ? parsePlanMessage(msg.content)
                     : null;
-                const displayMarkdown = parsedPlan ? parsedPlan.cleanText : msg.content;
+                const isLegacyResearchPlan =
+                  researchReply &&
+                  /^(?:goal|core scope(?: & user flows)?|implementation checklist)\b/im.test(msg.content);
+                const displayMarkdown = isLegacyResearchPlan
+                  ? 'This earlier reply was incorrectly formatted as a build plan. Your message history is preserved; resend the research request to get a proper research answer.'
+                  : parsedPlan
+                    ? parsedPlan.cleanText
+                    : msg.content;
                 const hasFollowupUserMessage = messages
                   .slice(idx + 1)
                   .some((m) => m.role === 'user');
                 const hasActiveQuestions = Boolean(parsedPlan?.flow && !hasFollowupUserMessage);
                 const canApprovePlan =
                   !isUser &&
+                  !researchReply &&
                   msg.mode === 'plan' &&
                   !msg.errorMessage &&
                   idx === messages.length - 1 &&
@@ -1945,7 +1958,35 @@ export function WorkspacePage() {
                           </div>
                         ) : displayMarkdown ? (
                           <div className="aigo-prose text-zinc-800 dark:text-zinc-200">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayMarkdown}</ReactMarkdown>
+                            <ReactMarkdown
+                              remarkPlugins={[remarkGfm]}
+                              components={{
+                                table: ({ children }) => (
+                                  <div
+                                    role="region"
+                                    aria-label="Scrollable table"
+                                    tabIndex={0}
+                                    className="my-4 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-zinc-200 dark:border-zinc-800"
+                                  >
+                                    <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                                      {children}
+                                    </table>
+                                  </div>
+                                ),
+                                th: ({ children }) => (
+                                  <th className="border-b border-zinc-200 bg-zinc-100/80 px-3 py-2.5 font-semibold dark:border-zinc-800 dark:bg-zinc-900/80">
+                                    {children}
+                                  </th>
+                                ),
+                                td: ({ children }) => (
+                                  <td className="border-b border-zinc-100 px-3 py-2.5 align-top dark:border-zinc-800/70">
+                                    {children}
+                                  </td>
+                                ),
+                              }}
+                            >
+                              {displayMarkdown}
+                            </ReactMarkdown>
                           </div>
                         ) : null}
 
@@ -2177,7 +2218,7 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && (() => {
+                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && !researchReply && (() => {
                           const planSteps = extractPlanSteps(msg.content);
                           if (planSteps.length === 0) return null;
                           return (

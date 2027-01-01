@@ -543,18 +543,21 @@ export function createApiApp(): express.Express {
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
     const conversationalTurn = isConversationalTurn(latestUserMessage);
-    // Keep the prompt's declared mode aligned with the conversational system instruction.
-    // Otherwise a PLAN-mode greeting receives conflicting instructions and can become an unsolicited architecture plan.
+    const researchTurn = shouldUseWebSearch(latestUserMessage);
+    // Research is a conversational task, even when the workspace toggle is set to Plan.
+    // Plan mode is reserved for actual project planning, not web research or capability questions.
+    const assistantMode: 'chat' | 'plan' | 'build' =
+      conversationalTurn || researchTurn ? 'chat' : mode;
     const prompt = formatConversationPrompt(
       projectName,
       files,
       messages,
-      conversationalTurn ? 'chat' : mode
+      assistantMode
     ) + toolContextNote;
     const visibleFiles = files.slice(0, 16);
-    const baseSystemInstruction = conversationalTurn
+    const baseSystemInstruction = assistantMode === 'chat'
       ? CHAT_SYSTEM_INSTRUCTION
-      : mode === 'build'
+      : assistantMode === 'build'
         ? BUILD_SYSTEM_INSTRUCTION
         : PLAN_SYSTEM_INSTRUCTION;
     const systemInstruction =
@@ -562,8 +565,9 @@ export function createApiApp(): express.Express {
       permittedConnectorsNote +
       '\n\n' +
       createAiEngineeringPolicy({
-        mode,
-        operationType: conversationalTurn ? 'chat' : effectiveOp,
+        mode: assistantMode === 'build' ? 'build' : 'plan',
+        operationType: assistantMode === 'chat' ? 'chat' : effectiveOp,
+        researchTurn,
         suppliedFileCount: visibleFiles.length,
         truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
         filesOmittedFromRequest: files.length > visibleFiles.length,
@@ -643,7 +647,7 @@ export function createApiApp(): express.Express {
       }
 
       const task: AiTaskKind =
-        conversationalTurn
+        assistantMode === 'chat'
           ? 'chat'
           : effectiveOp === 'fix_error'
           ? 'fix_error'

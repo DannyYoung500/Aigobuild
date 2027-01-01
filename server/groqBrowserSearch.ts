@@ -1,3 +1,5 @@
+import { isResearchRequest } from '../src/utils/aiIntent.ts';
+
 import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
 
 export interface GroqBrowserSearchResult {
@@ -11,9 +13,7 @@ export interface GroqBrowserSearchResult {
  * normal conversation stay on the fast knowledge-only path.
  */
 export function shouldUseWebSearch(message: string): boolean {
-  const text = message.trim();
-  if (!text) return false;
-  return /\b(search (?:the )?web|search online|look (?:it|this|that) up|find (?:the )?latest|latest (?:news|updates|version|price)|current (?:price|news|status|version|rate)|as of (?:today|now)|today's|right now|this week|recent (?:news|updates|changes)|compare (?:the )?latest)\b/i.test(text);
+  return isResearchRequest(message);
 }
 
 /**
