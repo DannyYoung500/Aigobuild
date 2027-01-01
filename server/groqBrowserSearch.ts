@@ -12,7 +12,9 @@ export interface GroqBrowserSearchResult {
  * Detect requests that need fresh external information. Stable questions and
  * normal conversation stay on the fast knowledge-only path.
  */
-export function shouldUseWebSearch(message: string): boolean {\n  return isResearchRequest(message);\n}
+export function shouldUseWebSearch(message: string): boolean {
+  return isResearchRequest(message);
+}
 
 /**
  * Uses Groq's server-side browser_search tool. The API key never leaves the
