@@ -27,5 +27,5 @@ test('treats generic web-search capability questions as conversation', () => {
   assert.equal(isConversationalTurn('Can you search online'), true);
   assert.equal(isConversationalTurn('Can you browse the web?'), true);
   assert.equal(isConversationalTurn('Could you look online?'), true);
-  assert.equal(isConversationalTurn('Can you search online for the latest AI news?'), false);
+  assert.equal(isConversationalTurn('Can you search online for the latest AI news?'), false);\n  assert.equal(isConversationalTurn('Search the best free AI that can code'), false);
 });
