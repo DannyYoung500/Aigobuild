@@ -569,7 +569,7 @@ export function createApiApp(): express.Express {
         const ent = checkUserAiEntitlement({
           userId: authUser.uid,
           requestedModel: 'auto',
-          feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+          feature: effectiveOp === 'chat' ? 'ai_chat' : mode === 'build' ? 'ai_build' : 'ai_chat',
         });
         if (!ent.allowed) {
           res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
@@ -613,7 +613,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: 'auto',
             inputTokens: 0,
@@ -632,7 +632,9 @@ export function createApiApp(): express.Express {
       }
 
       const task: AiTaskKind =
-        effectiveOp === 'fix_error'
+        conversationalTurn
+          ? 'chat'
+          : effectiveOp === 'fix_error'
           ? 'fix_error'
           : mode === 'build'
           ? 'build'
@@ -694,7 +696,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: outcome.model.id,
             inputTokens: outcome.result.inputTokens,
@@ -741,7 +743,7 @@ export function createApiApp(): express.Express {
             workspaceId,
             projectId,
             projectName,
-            kind: mode === 'build' ? 'build' : 'ai_request',
+            kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
             mode,
             model: 'auto',
             inputTokens: 0,
@@ -768,7 +770,7 @@ export function createApiApp(): express.Express {
       const ent = checkUserAiEntitlement({
         userId: authUser.uid,
         requestedModel: modelName,
-        feature: mode === 'build' ? 'ai_build' : 'ai_chat',
+        feature: effectiveOp === 'chat' ? 'ai_chat' : mode === 'build' ? 'ai_build' : 'ai_chat',
       });
       if (!ent.allowed) {
         res.status(ent.code === 'model_not_allowed' ? 403 : 429).json({
@@ -829,7 +831,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens: 0,
@@ -1085,7 +1087,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens,
@@ -1128,7 +1130,7 @@ export function createApiApp(): express.Express {
           workspaceId,
           projectId,
           projectName,
-          kind: mode === 'build' ? 'build' : 'ai_request',
+          kind: effectiveOp === 'chat' ? 'ai_request' : mode === 'build' ? 'build' : 'ai_request',
           mode,
           model: modelName,
           inputTokens,
