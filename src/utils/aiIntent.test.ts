@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isConversationalTurn } from './aiIntent.ts';
+
+test('routes greetings and acknowledgements to ordinary chat', () => {
+  for (const message of ['Hi', 'Hello!', 'Hey there', 'Good morning', 'Thanks', 'How are you?']) {
+    assert.equal(isConversationalTurn(message), true, message);
+  }
+});
+
+test('routes short direct information questions to ordinary chat', () => {
+  assert.equal(isConversationalTurn('What is React?'), true);
+  assert.equal(isConversationalTurn('How does authentication work?'), true);
+});
+
+test('does not mistake explicit project work for casual chat', () => {
+  assert.equal(isConversationalTurn('Help me build a Telegram mini app'), false);
+  assert.equal(isConversationalTurn('Please fix the login error'), false);
+  assert.equal(isConversationalTurn('Plan an e-commerce website'), false);
+});
+
+test('does not classify empty messages as conversational turns', () => {
+  assert.equal(isConversationalTurn('   '), false);
+});
