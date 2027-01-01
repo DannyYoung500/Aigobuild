@@ -671,14 +671,48 @@ export function createApiApp(): express.Express {
 
       const startedAt = Date.now();
       try {
-        const outcome = await executeFreeAutoChat({
-          task,
-          groqApiKey: groqKey,
-          systemInstruction,
-          userContent,
-          reasoning,
-          ownerFreeAllowlist: access.ownerFreeModels,
-          onAttemptStart: (candidate, idx) => {
+        const searchCandidates = shouldUseWebSearch(latestUserMessage)
+          ? selectAutoFreeCandidates({
+              task,
+              configuredProviders: { groq: true },
+              ownerFreeAllowlist: access.ownerFreeModels,
+            })
+          : [];
+        const searchModel = searchCandidates.find((candidate) =>
+          candidate.id === 'openai/gpt-oss-20b' || candidate.id === 'openai/gpt-oss-120b'
+        );
+        let outcome;
+        if (searchModel && (task === 'chat' || task === 'plan')) {
+          writeEvent({
+            type: 'activity',
+            category: 'tool',
+            message: 'Searching the web for current information and checking sources',
+          });
+          const searched = await completeGroqBrowserSearch({
+            apiKey: groqKey,
+            modelId: searchModel.id as 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b',
+            systemInstruction,
+            userContent,
+          });
+          outcome = { model: searched.model, result: searched.result, attempts: [] };
+          writeEvent({
+            type: 'meta',
+            provider: 'groq',
+            model: searched.model.id,
+            label: searched.model.label,
+            routedBy: 'auto',
+            isFree: true,
+          });
+          writeEvent({ type: 'delta', text: searched.text });
+        } else {
+          outcome = await executeFreeAutoChat({
+            task,
+            groqApiKey: groqKey,
+            systemInstruction,
+            userContent,
+            reasoning,
+            ownerFreeAllowlist: access.ownerFreeModels,
+            onAttemptStart: (candidate, idx) => {
             writeEvent({
               type: 'meta',
               provider: candidate.provider,
@@ -689,8 +723,9 @@ export function createApiApp(): express.Express {
               fallbackAttempt: idx,
             });
           },
-          onDelta: (text) => writeEvent({ type: 'delta', text }),
-        });
+            onDelta: (text) => writeEvent({ type: 'delta', text }),
+          });
+        }
 
         let settledInfo: { chargedCredits: number; releasedCredits: number } | null = null;
         if (authUser && autoReservationId) {
