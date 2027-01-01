@@ -16,6 +16,7 @@ import {
   type AiTaskKind,
 } from './aiRouter.ts';
 import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
   billingRouter,
@@ -999,16 +1000,54 @@ export function createApiApp(): express.Express {
           model: 'gemini-helium',
           input: interactionInput,
           system_instruction: systemInstruction,
-          generation_config: { thinking_level: reasoning },
+          generation_config: { thinking_level: reasoning, thinking_summaries: 'auto' },
           stream: true,
           store: false,
         });
 
+        const thoughtSummaries = new Map<number, string>();
         for await (const event of stream) {
-          if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
-            writeEvent({ type: 'delta', text: event.delta.text });
+          const streamEvent = event as unknown as {
+            event_type?: string;
+            index?: number;
+            step?: { type?: string };
+            delta?: {
+              type?: string;
+              text?: string;
+              content?: { type?: string; text?: string };
+            };
+            interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } };
+          };
+
+          if (streamEvent.event_type === 'step.start') {
+            const activity = getGeminiStepActivity(streamEvent.step?.type);
+            if (activity) writeEvent({ type: 'activity', ...activity });
           }
-          const maybeUsage = (event as { interaction?: { usage?: { total_input_tokens?: number; total_output_tokens?: number } } }).interaction?.usage;
+
+          if (streamEvent.event_type === 'step.delta') {
+            if (streamEvent.delta?.type === 'text' && streamEvent.delta.text) {
+              writeEvent({ type: 'delta', text: streamEvent.delta.text });
+            } else if (
+              streamEvent.delta?.type === 'thought_summary' &&
+              streamEvent.delta.content?.type === 'text' &&
+              streamEvent.delta.content.text
+            ) {
+              const index = typeof streamEvent.index === 'number' ? streamEvent.index : -1;
+              thoughtSummaries.set(
+                index,
+                (thoughtSummaries.get(index) ?? '') + streamEvent.delta.content.text
+              );
+            }
+          }
+
+          if (streamEvent.event_type === 'step.stop') {
+            const index = typeof streamEvent.index === 'number' ? streamEvent.index : -1;
+            const summary = sanitizeAiActivitySummary(thoughtSummaries.get(index) ?? '');
+            if (summary) writeEvent({ type: 'activity', category: 'thinking', message: summary });
+            thoughtSummaries.delete(index);
+          }
+
+          const maybeUsage = streamEvent.interaction?.usage;
           if (maybeUsage) {
             if (typeof maybeUsage.total_input_tokens === 'number') inputTokens = maybeUsage.total_input_tokens;
             if (typeof maybeUsage.total_output_tokens === 'number') outputTokens = maybeUsage.total_output_tokens;
