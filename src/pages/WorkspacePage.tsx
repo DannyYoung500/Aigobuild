@@ -1846,7 +1846,7 @@ export function WorkspacePage() {
                     : null;
                 const isLegacyResearchPlan =
                   researchReply &&
-                  /^(?:goal|core scope(?: & user flows)?|implementation checklist)\\b/im.test(msg.content);
+                  /^(?:goal|core scope(?: & user flows)?|implementation checklist)\b/im.test(msg.content);
                 const displayMarkdown = isLegacyResearchPlan
                   ? 'This earlier reply was incorrectly formatted as a build plan. Your message history is preserved; resend the research request to get a proper research answer.'
                   : parsedPlan
