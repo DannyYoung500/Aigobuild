@@ -14,6 +14,7 @@ import {
   streamGroqChatCompletion,
   type AiSelectionId,
   type AiTaskKind,
+  type AutoRoutingOutcome,
 } from './aiRouter.ts';
 import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
 import { completeGroqBrowserSearch, shouldUseWebSearch } from './groqBrowserSearch.ts';
@@ -681,7 +682,7 @@ export function createApiApp(): express.Express {
         const searchModel = searchCandidates.find((candidate) =>
           candidate.id === 'openai/gpt-oss-20b' || candidate.id === 'openai/gpt-oss-120b'
         );
-        let outcome;
+        let outcome: AutoRoutingOutcome;
         if (searchModel && (task === 'chat' || task === 'plan')) {
           writeEvent({
             type: 'activity',
