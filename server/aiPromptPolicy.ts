@@ -7,12 +7,22 @@ export interface AiEngineeringPolicyInput {
   suppliedFileCount: number;
   truncatedFileCount?: number;
   filesOmittedFromRequest?: boolean;
+  latestUserMessage?: string;
 }
 
 /**
  * Adds task-aware engineering guardrails to the existing AI prompts.
  * Prefer incremental changes whenever project files are present.
  */
+export function isConversationalTurn(message: string): boolean {
+  const text = message.trim().replace(/\\s+/g, ' ');
+  if (!text) return false;
+  const implementationRequest = /\\b(build|create|make|develop|implement|design|add|change|update|fix|debug|edit|modify|improve|generate|code|write|integrate|connect|deploy|refactor|upgrade|architect|plan)\\b/i.test(text);
+  if (implementationRequest) return false;
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening|howdy|yo|thanks|thank you|thx|ok|okay|alright|got it|nice|great|cool|bye|goodbye)[!.?, ]*$/i.test(text)) return true;
+  return text.length <= 140 && /\\?$/.test(text) && /^(what|who|when|where|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have|may|might)\\b/i.test(text);
+}
+
 export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): string {
   const operation = input.operationType ?? (input.mode === 'build' ? 'build' : 'chat');
   const hasExistingFiles = input.suppliedFileCount > 0;
