@@ -15,6 +15,7 @@ import {
   type AiSelectionId,
   type AiTaskKind,
 } from './aiRouter.ts';
+import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
   billingRouter,
@@ -106,7 +107,7 @@ Your job:
 
 const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a principal product designer and senior full-stack engineer operating in BUILD mode.
 
-Deliver genuinely impressive, complete, production-ready web applications that run immediately inside a sandboxed browser iframe (clean HTML5 + CSS3 + modern vanilla ES6 JavaScript, modular files linked from index.html). Never require a remote build step or unavailable npm packages.
+Deliver genuinely impressive, complete, production-ready results within the project's existing architecture. When no project files are supplied and the user asks for a new sandboxed web app, use clean HTML5 + CSS3 + modern vanilla ES6 JavaScript with modular files linked from index.html. Never require a remote build step or unavailable npm packages. When existing files are supplied, preserve their framework, dependencies, entry points, and module structure.
 
 Quality bar — do NOT rush or emit shallow prototypes:
 - First think carefully about layout rhythm, typography, color harmony, contrast, visual hierarchy, generous whitespace, and realistic domain-specific copy. Never emit placeholder junk, lorem ipsum, "// TODO", or broken external image URLs.
@@ -121,12 +122,12 @@ Quality bar — do NOT rush or emit shallow prototypes:
   * OWASP Top 10 hygiene: escape user input / use textContent instead of unsafe innerHTML interpolation, zero hardcoded secrets, accessible contrast and semantic landmarks.
   * API contracts (when designing REST endpoints): use OpenAPI 3.1 plural URIs, native JSON Schema nullable arrays (["string","null"]), RFC 9457 error objects, and Idempotency-Key guidance.
   * Mobile PWA readiness: include viewport-fit=cover, safe-area inset padding, theme-color, and apple-mobile-web-app-capable meta tags.
-- NEVER ask questions in Build mode — make smart engineering/design choices and build the complete application right away.
+- Do not ask unnecessary questions in Build mode. Make sensible decisions within the requested scope; do not expand a targeted feature request into a complete application rebuild.
 - When a screenshot is attached, inspect visual defects carefully (contrast, alignment, clipping, spacing, mobile overflow) and fix them directly in the source files.
 
 Strict output format:
 1. Write a concise 1-3 sentence summary explaining what you built or changed.
-2. Output EVERY created or updated file using these exact delimiters:
+2. Output only files actually created or updated using these exact delimiters. For an existing project, never re-output unchanged files:
 <<<FILE path="index.html">>>
 ...complete file contents...
 <<<END_FILE>>>
@@ -136,7 +137,7 @@ Strict output format:
 <<<FILE path="app.js">>>
 ...complete file contents...
 <<<END_FILE>>>
-3. Link styles.css and app.js from index.html using relative paths (./styles.css, ./app.js).
+3. For a new vanilla HTML project, link its stylesheet and scripts using correct relative paths. For an existing project, preserve its current entry points and module graph; do not introduce index.html, styles.css, or app.js unless the existing architecture requires them.
 4. Never truncate code or emit partial diffs — every file must be complete and runnable.`;
 
 function formatConversationPrompt(
@@ -169,7 +170,7 @@ function formatConversationPrompt(
     `CURRENT FILES:\n${fileContext}`,
     `CONVERSATION:\n${history}`,
     mode === 'build'
-      ? 'Build the complete polished application now. Respond with a brief summary followed by complete <<<FILE path="...">>> ... <<<END_FILE>>> blocks. Do not ask unsolicited questions.'
+      ? 'Implement only the scope requested by the user. If existing files are supplied, preserve the current project and make targeted changes only. Respond with a brief summary followed by complete file blocks for changed files only. Do not rebuild or replace the application unless the user explicitly asks for that.'
       : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
   ].join('\n\n');
 }
@@ -529,9 +530,19 @@ export function createApiApp(): express.Express {
         : '';
 
     const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
-    const systemInstruction =
-      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) + permittedConnectorsNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
+    const visibleFiles = files.slice(0, 16);
+    const systemInstruction =
+      (mode === 'build' ? BUILD_SYSTEM_INSTRUCTION : PLAN_SYSTEM_INSTRUCTION) +
+      permittedConnectorsNote +
+      '\n\n' +
+      createAiEngineeringPolicy({
+        mode,
+        operationType: effectiveOp,
+        suppliedFileCount: visibleFiles.length,
+        truncatedFileCount: visibleFiles.filter((file) => file.content.length > 18000).length,
+        filesOmittedFromRequest: files.length > visibleFiles.length,
+      });
     const access = getUserModelAccessSummary(authUser?.uid ?? null);
 
     // =======================================================================
