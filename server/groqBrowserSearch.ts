@@ -1,4 +1,6 @@
-import { isResearchRequest } from '../src/utils/aiIntent.ts';\n\nimport type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
+import { isResearchRequest } from '../src/utils/aiIntent.ts';
+
+import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
 
 export interface GroqBrowserSearchResult {
   text: string;
@@ -10,11 +12,7 @@ export interface GroqBrowserSearchResult {
  * Detect requests that need fresh external information. Stable questions and
  * normal conversation stay on the fast knowledge-only path.
  */
-export function shouldUseWebSearch(message: string): boolean {
-  const text = message.trim();
-  if (!text) return false;
-  return /\b(search (?:the )?web|search online|look (?:it|this|that) up|find (?:the )?latest|latest (?:news|updates|version|price)|current (?:price|news|status|version|rate)|as of (?:today|now)|today's|right now|this week|recent (?:news|updates|changes)|compare (?:the )?latest)\b/i.test(text);
-}
+export function shouldUseWebSearch(message: string): boolean {\n  return isResearchRequest(message);\n}
 
 /**
  * Uses Groq's server-side browser_search tool. The API key never leaves the
