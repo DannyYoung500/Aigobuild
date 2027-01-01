@@ -26,9 +26,10 @@ export async function completeGroqBrowserSearch(input: {
   userContent: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  modelId?: 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b';
 }): Promise<GroqBrowserSearchResult> {
   const fetchFn = input.fetchImpl ?? fetch;
-  const modelId = 'openai/gpt-oss-20b';
+  const modelId = input.modelId ?? 'openai/gpt-oss-20b';
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 60_000);
@@ -78,8 +79,8 @@ export async function completeGroqBrowserSearch(input: {
       id: modelId,
       provider: 'groq',
       selectionId: 'auto',
-      label: 'GPT-OSS 20B · Web search',
-      fullLabel: 'OpenAI GPT-OSS 20B (Groq Browser Search)',
+      label: modelId.endsWith('120b') ? 'GPT-OSS 120B · Web search' : 'GPT-OSS 20B · Web search',
+      fullLabel: `OpenAI ${modelId.endsWith('120b') ? 'GPT-OSS 120B' : 'GPT-OSS 20B'} (Groq Browser Search)`,
       description: 'Fast web-grounded answers using Groq browser search.',
       tier: 'free',
       category: 'free',
