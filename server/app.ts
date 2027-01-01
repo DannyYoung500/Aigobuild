@@ -16,6 +16,7 @@ import {
   type AiTaskKind,
 } from './aiRouter.ts';
 import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
+import { completeGroqBrowserSearch, shouldUseWebSearch } from './groqBrowserSearch.ts';
 import { isConversationalTurn } from '../src/utils/aiIntent.ts';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
@@ -151,7 +152,7 @@ function formatConversationPrompt(
   projectName: string,
   files: Array<{ path: string; content: string }>,
   messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  mode: 'plan' | 'build'
+  mode: 'chat' | 'plan' | 'build'
 ): string {
   const fileContext =
     files.length > 0
@@ -178,7 +179,9 @@ function formatConversationPrompt(
     `CONVERSATION:\n${history}`,
     mode === 'build'
       ? 'Implement only the scope requested by the user. If existing files are supplied, preserve the current project and make targeted changes only. Respond with a brief summary followed by complete file blocks for changed files only. Do not rebuild or replace the application unless the user explicitly asks for that.'
-      : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
+      : mode === 'chat'
+        ? 'Respond as a professional general-purpose AI assistant. Use your own knowledge for stable facts and ordinary questions. Be natural, direct, and appropriately detailed. Never produce a project plan, architecture table, checklist, or code unless the user asks for one. Do not mention project files unless relevant.'
+        : 'Respond directly in Plan mode with a concise architectural plan using smart defaults. Do not output <<<FILE>>> blocks or unsolicited questionnaires.',
   ].join('\n\n');
 }
 
@@ -536,10 +539,17 @@ export function createApiApp(): express.Express {
             .join('\n\n')}`
         : '';
 
-    const prompt = formatConversationPrompt(projectName, files, messages, mode) + toolContextNote;
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
     const conversationalTurn = isConversationalTurn(latestUserMessage);
+    // Keep the prompt's declared mode aligned with the conversational system instruction.
+    // Otherwise a PLAN-mode greeting receives conflicting instructions and can become an unsolicited architecture plan.
+    const prompt = formatConversationPrompt(
+      projectName,
+      files,
+      messages,
+      conversationalTurn ? 'chat' : mode
+    ) + toolContextNote;
     const visibleFiles = files.slice(0, 16);
     const baseSystemInstruction = conversationalTurn
       ? CHAT_SYSTEM_INSTRUCTION
