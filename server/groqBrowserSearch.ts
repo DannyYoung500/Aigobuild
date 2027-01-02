@@ -1,6 +1,6 @@
 import { isResearchRequest } from '../src/utils/aiIntent.ts';
 
-import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
+import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';\nimport { extractGroqSearchSources, type WebSearchSource } from './webSearchSources.ts';
 
 export interface GroqBrowserSearchResult {
   text: string;
@@ -65,10 +65,10 @@ export async function completeGroqBrowserSearch(input: {
       throw new Error(`Groq browser search failed (HTTP ${response.status}): ${detail.slice(0, 240)}`);
     }
     const payload = await response.json() as {
-      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }>; executed_tools?: unknown } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
-    const content = payload.choices?.[0]?.message?.content;
+    const message = payload.choices?.[0]?.message;\n    const content = message?.content;\n    const sources = extractGroqSearchSources(message?.executed_tools);
     const text = typeof content === 'string'
       ? content.trim()
       : Array.isArray(content)
