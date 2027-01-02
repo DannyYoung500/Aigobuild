@@ -6,7 +6,7 @@ export function isConversationalTurn(message: string): boolean {
   if (/^(can|could|would|do) you (search|browse|look) (?:online|the web|the internet)[?.! ]*$/i.test(text)) return true;
   if (isResearchRequest(text)) return false;
   // Short topical follow-ups are ordinary conversation; the server can promote them to web research using chat history.
-  if (/^(?:and )?(?:what about|what of|how about|how of)\\b/i.test(text)) return true;
+  if (/^(?:and )?(?:what about|what of|how about|how of)\b/i.test(text) || /^and\s+.{1,80}[?.!]?$/i.test(text)) return true;
   const implementationRequest = /\b(build|create|make|develop|implement|design|add|change|update|fix|debug|edit|modify|improve|generate|write|integrate|connect|deploy|refactor|upgrade|architect|plan)\b/i.test(text);
   if (implementationRequest) return false;
   if (/^(hi|hello|hey|good morning|good afternoon|good evening|howdy|yo|thanks|thank you|thx|ok|okay|alright|got it|nice|great|cool|bye|goodbye)( there| again)?[!.?, ]*$/i.test(text)) return true;
@@ -29,7 +29,7 @@ export function isResearchFollowUp(messages: Array<{ role: 'user' | 'assistant';
   const latestUserIndex = messages.map((message) => message.role).lastIndexOf('user');
   if (latestUserIndex < 1) return false;
   const latest = messages[latestUserIndex].content.trim();
-  if (latest.length > 100 || !/^(?:and\\s+)?(?:what about|what of|how about|how of)\\b/i.test(latest)) return false;
+  if (latest.length > 100 || !(/^(?:and\s+)?(?:what about|what of|how about|how of)\b/i.test(latest) || /^and\s+.{1,80}[?.!]?$/i.test(latest))) return false;
   return messages.slice(0, latestUserIndex).some((message) =>
     message.role === 'user' && isResearchRequest(message.content)
   );
