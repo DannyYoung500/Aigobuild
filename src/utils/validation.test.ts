@@ -41,7 +41,7 @@ test('validateLoginForm and validatePrompt catch empty inputs', () => {
 
 test('authentication errors stay provider-neutral in user-facing messages', () => {
   assert.doesNotMatch(mapAuthError('email_provider_disabled'), /supabase/i);
-  assert.match(mapAuthError('email_provider_disabled'), /temporarily unavailable/i);
+  assert.match(mapAuthError('email_provider_disabled'), /currently unavailable/i);
   assert.match(mapAuthError('signup_disabled'), /temporarily unavailable/i);
   assert.ok(mapAuthError('email_not_confirmed').includes('confirm your email'));
   assert.match(getAuthErrorMessage({ message: 'Invalid login credentials' }), /Invalid login credentials/i);
