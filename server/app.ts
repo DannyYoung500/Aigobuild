@@ -920,6 +920,11 @@ export function createApiApp(): express.Express {
       routedBy: 'manual',
       isFree: false,
     });
+    writeEvent({
+      type: 'activity',
+      category: 'thinking',
+      message: 'Preparing your response with the selected AI model',
+    });
 
     const startedAt = Date.now();
     let inputTokens = 0;

@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { SidebarNavBody } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
+import { AiActivityPanel } from '../components/AiActivityPanel';
 import { CodeEditor } from '../components/CodeEditor';
 import { DiffReviewModal } from '../components/DiffReviewModal';
 import { PlanChecklistCard } from '../components/PlanChecklistCard';
@@ -127,6 +128,7 @@ import {
   type VisualElementEdit,
 } from '../utils/visualEdits';
 import { buildChatFollowUpSuggestions } from '../utils/previewQuickActions';
+import { appendAiActivity } from '../utils/aiActivity';
 
 type RightTab = 'preview' | 'code' | 'files' | 'gallery';
 type MobilePane = 'chat' | 'code' | 'preview';
@@ -161,6 +163,8 @@ export function WorkspacePage() {
   const [streamingText, setStreamingText] = useState('');
   const [activeStreamOperationType, setActiveStreamOperationType] = useState<'build' | 'edit' | 'chat' | 'fix_error'>('chat');
   const [streamActivities, setStreamActivities] = useState<AiStreamActivity[]>([]);
+  const [completedStreamActivities, setCompletedStreamActivities] = useState<AiStreamActivity[]>([]);
+  const [activityStatus, setActivityStatus] = useState<'running' | 'completed' | 'failed' | 'cancelled'>('completed');
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [loadingProject, setLoadingProject] = useState(false);
@@ -248,7 +252,6 @@ export function WorkspacePage() {
   const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [expandedBuildIds, setExpandedBuildIds] = useState<Set<string>>(new Set());
-  const [stepsExpanded, setStepsExpanded] = useState(false);
   const [latestDeployment, setLatestDeployment] = useState<{
     url: string | null;
     status: 'draft' | 'deploying' | 'ready' | 'error';
@@ -257,6 +260,7 @@ export function WorkspacePage() {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const streamActivitiesRef = useRef<AiStreamActivity[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pendingQuickLabelRef = useRef<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
@@ -842,7 +846,10 @@ export function WorkspacePage() {
       setStreaming(true);
       setActiveStreamOperationType(opType);
       setStreamingText('');
+      streamActivitiesRef.current = [];
       setStreamActivities([]);
+      setCompletedStreamActivities([]);
+      setActivityStatus('running');
 
       const aiTask = createAiTask({
         projectId,
@@ -896,10 +903,9 @@ export function WorkspacePage() {
             setActiveRoutedMeta(meta);
           },
           onActivity: (activity: AiStreamActivity) => {
-            setStreamActivities((current) => {
-              if (current[current.length - 1]?.message === activity.message) return current;
-              return [...current.slice(-7), activity];
-            });
+            const nextActivities = appendAiActivity(streamActivitiesRef.current, activity);
+            streamActivitiesRef.current = nextActivities;
+            setStreamActivities(nextActivities);
             updateAiTask(aiTask.id, {}, {
               at: Date.now(),
               level: 'info',
@@ -962,6 +968,7 @@ export function WorkspacePage() {
         );
       } catch (err) {
         if (controller.signal.aborted) {
+          setActivityStatus('cancelled');
           const stoppedMsg = await saveProjectMessage(user?.uid ?? null, projectId, {
             role: 'assistant',
             mode: targetMode,
@@ -975,6 +982,7 @@ export function WorkspacePage() {
             { at: Date.now(), level: 'warn', message: 'Generation stopped by user.' }
           );
         } else {
+          setActivityStatus('failed');
           const message = err instanceof Error ? err.message : 'AI request failed.';
           setAiError(message);
           const errMsg = await saveProjectMessage(user?.uid ?? null, projectId, {
@@ -992,6 +1000,7 @@ export function WorkspacePage() {
           );
         }
       } finally {
+        setCompletedStreamActivities(streamActivitiesRef.current);
         setStreaming(false);
         setStreamingText('');
         abortRef.current = null;
@@ -2330,49 +2339,7 @@ export function WorkspacePage() {
                     </div>
                   )}
 
-                  {activeStreamOperationType !== 'chat' && streamActivities.length > 0 && (
-                    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-sm dark:border-zinc-800 dark:bg-[#101014]" aria-label="AI task activity">
-                      <button
-                        type="button"
-                        onClick={() => setStepsExpanded((value) => !value)}
-                        aria-expanded={stepsExpanded}
-                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/70"
-                      >
-                        <span className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
-                            <Wrench className="h-4 w-4" />
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">AI activity</span>
-                            <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
-                              {streamActivities.length} real {streamActivities.length === 1 ? 'update' : 'updates'} from this task
-                            </span>
-                          </span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-2">
-                          <span className="rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-medium tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{streamActivities.length}</span>
-                          <ChevronDown className={`h-4 w-4 text-zinc-400 transition-transform duration-200 ${stepsExpanded ? 'rotate-180' : ''}`} />
-                        </span>
-                      </button>
-                      {stepsExpanded && (
-                        <div className="border-t border-zinc-100 px-3.5 py-3 dark:border-zinc-800/80">
-                          <ol className="space-y-3">
-                            {streamActivities.map((activity, idx) => (
-                              <li key={`${activity.category}-${activity.message}-${idx}`} className="flex items-start gap-3">
-                                <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${activity.category === 'tool' ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300' : 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300'}`}>
-                                  {activity.category === 'tool' ? <Wrench className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-                                </span>
-                                <span className="min-w-0 flex-1 pt-0.5 text-xs leading-5 text-zinc-600 dark:text-zinc-300">{activity.message}</span>
-                              </li>
-                            ))}
-                          </ol>
-                          <p className="mt-3 border-t border-zinc-100 pt-2.5 text-[10px] text-zinc-400 dark:border-zinc-800/80 dark:text-zinc-500">
-                            Activity reflects events reported by the AI provider and connected tools.
-                          </p>
-                        </div>
-                      )}
-                    </section>
-                  )}
+                  <AiActivityPanel activities={streamActivities} isStreaming status="running" />
 
                   {mode === 'build' && liveSummary && (
                     <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm px-1">
@@ -2387,6 +2354,9 @@ export function WorkspacePage() {
                 </div>
               );
             })()}
+            {!streaming && completedStreamActivities.length > 0 && (
+              <AiActivityPanel activities={completedStreamActivities} isStreaming={false} status={activityStatus} />
+            )}
             <div ref={bottomRef} />
             </div>
 
