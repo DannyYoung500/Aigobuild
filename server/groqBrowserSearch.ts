@@ -43,7 +43,7 @@ export async function completeGroqBrowserSearch(input: {
         temperature: 0.3,
         max_completion_tokens: 4096,
         reasoning_effort: 'low',
-        tool_choice: 'auto',
+        tool_choice: 'required',
         tools: [{ type: 'browser_search' }],
         messages: [
           {
@@ -122,10 +122,11 @@ export async function completeGroqBrowserSearch(input: {
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
+      const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() ?? '';
       for (const event of events) consumeEvent(event);
     }
+    buffer += decoder.decode();
     if (buffer.trim()) consumeEvent(buffer);
 
     text = text.trim();
