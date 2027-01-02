@@ -787,7 +787,9 @@ export function checkUserAiEntitlement(input: {
       };
     }
     const freePlan = getFreePlanOrDefault(billing.plans);
-    const freeBalance = billing.usageBalances.find((item) => item.userId === input.userId) ?? null;
+    const freeBalance = isSupabaseConfigured()
+      ? null
+      : billing.usageBalances.find((item) => item.userId === input.userId) ?? null;
     // The free tier has a finite monthly credit wallet; Auto remains allowed but cannot fall back to paid models.
     return checkCreditAndModelEntitlement({
       plan: { ...freePlan, allowedModels: [] },
