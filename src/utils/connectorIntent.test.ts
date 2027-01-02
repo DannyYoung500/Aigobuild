@@ -29,5 +29,7 @@ test('opens the connector catalogue for generic connector requests', () => {
   assert.equal(isConnectorCatalogRequest('Show me the connectors'), true);
   assert.equal(isConnectorCatalogRequest('Bring out available integrations'), true);
   assert.equal(isConnectorCatalogRequest('Connect one of the tools'), true);
+  assert.equal(isConnectorCatalogRequest('Bring out one of the connectors'), true);
+  assert.equal(isConnectorCatalogRequest('Show me one of your integrations'), true);
   assert.equal(isConnectorCatalogRequest('What are connectors?'), false);
 });
