@@ -38,7 +38,7 @@ export function getConnectorConnectionIntent(message: string): string | null {
   if (!text || text.length > 180) return null;
   const actionMatch = text.match(CONNECT_ACTION);
   if (!actionMatch) return null;
-  const target = text.slice(actionMatch[0].length).toLowerCase();
+  const target = text.slice(actionMatch[0].length).toLowerCase().replace(/^(?:(?:my|our|your|the)\\s+)?/, '');
   for (const provider of PROVIDER_ALIASES) {
     if (provider.names.some((name) => target === name || target.startsWith(name + ' ') || target.startsWith(name + '.') || target.startsWith(name + ','))) {
       return provider.id;
