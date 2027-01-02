@@ -95,7 +95,7 @@ import type {
 import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import { isConversationalTurn, isResearchRequest } from '../utils/aiIntent';
-import { getConnectorConnectionIntent } from '../utils/connectorIntent';
+import { getConnectorConnectionIntent, isConnectorCatalogRequest } from '../utils/connectorIntent';
 import {
   analyzeProjectHealth,
   detectLanguage,
@@ -763,6 +763,13 @@ export function WorkspacePage() {
 
       // Connector requests are navigation actions, not AI generation requests.
       // Open the exact provider connection screen without consuming AI credits.
+      if (isConnectorCatalogRequest(text)) {
+        setComposer('');
+        setAiError(null);
+        navigate('/integrations');
+        return;
+      }
+
       const connectorProviderId = getConnectorConnectionIntent(text);
       if (connectorProviderId) {
         setComposer('');
