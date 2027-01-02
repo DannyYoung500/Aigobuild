@@ -189,14 +189,7 @@ export function buildChatFollowUpSuggestions(params: {
     });
   }
 
-  if (lastMode === 'plan') {
-    suggestions.push({
-      id: 'build-from-plan',
-      label: 'Build this plan',
-      mode: 'build',
-      prompt: 'Approved. Build the complete working application based on this plan and return full files.',
-    });
-  } else if (hasFiles) {
+  if (hasFiles) {
     suggestions.push({
       id: 'open-preview',
       label: 'Open Live Preview',
