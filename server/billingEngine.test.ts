@@ -16,6 +16,7 @@ import {
   estimateOperationCredits,
   formatInvoiceNumber,
   getPlanEntitlementFlags,
+  getFreePlanOrDefault,
   getWalletBuckets,
   injectPublishedBadgeHtml,
   isModelAllowedForPlan,
@@ -64,6 +65,10 @@ test('buildInitialPlanStructure creates editable draft structure with zero inven
   );
   assert.equal(plans.every((p) => p.published === false), true);
   assert.equal(plans[0].isFree, true);
+  assert.equal(plans[0].entitlements.monthlyAiCredits, 20);
+  assert.equal(plans[0].entitlements.dailyAiLimit, null);
+  assert.equal(plans[0].entitlements.creditsPerChat, 1);
+  assert.equal(plans[0].entitlements.creditsPerBuild, 5);
   assert.equal(plans[1].priceMonthlyCents, null);
   assert.equal(plans[2].priceMonthlyCents, null);
   assert.equal(plans[3].priceMonthlyCents, null);
@@ -853,3 +858,97 @@ test('model tiering, entitlements, badge injection, and draft seeders match PDF 
   assert.ok(escaped.includes('left:14px;'));
 });
 
+
+
+test('default Free entitlement is finite and charges one chat credit and five build credits', () => {
+  const freePlan = getFreePlanOrDefault([], 'system', Date.UTC(2027, 0, 2));
+  assert.equal(freePlan.isFree, true);
+  assert.equal(freePlan.entitlements.monthlyAiCredits, 20);
+  assert.equal(freePlan.entitlements.creditsPerChat, 1);
+  assert.equal(freePlan.entitlements.creditsPerBuild, 5);
+
+  const legacyFree = {
+    ...freePlan,
+    entitlements: {
+      ...freePlan.entitlements,
+      monthlyAiCredits: 25,
+      dailyAiLimit: 10,
+      creditsPerBuild: 2,
+    },
+  };
+  const normalizedLegacyFree = getFreePlanOrDefault([legacyFree], 'system', Date.UTC(2027, 0, 2));
+  assert.equal(normalizedLegacyFree.entitlements.monthlyAiCredits, 20);
+  assert.equal(normalizedLegacyFree.entitlements.dailyAiLimit, null);
+  assert.equal(normalizedLegacyFree.entitlements.creditsPerBuild, 5);
+
+  const now = Date.UTC(2027, 0, 2, 12);
+  const balance: UsageBalanceRecord = {
+    userId: 'free-user',
+    planId: freePlan.id,
+    monthlyAllowance: 20,
+    bonusCredits: 0,
+    creditsUsedPeriod: 19,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: new Date(now).toISOString().slice(0, 10),
+    imageGenerationsUsed: 0,
+    periodStart: Date.UTC(2027, 0, 1),
+    nextResetAt: Date.UTC(2027, 1, 1),
+    updatedAt: now,
+  };
+  const chat = checkCreditAndModelEntitlement({
+    plan: { ...freePlan, allowedModels: [] },
+    balance,
+    requestedModel: 'auto',
+    feature: 'ai_chat',
+    nowMs: now,
+  });
+  assert.equal(chat.allowed, true);
+  assert.equal(chat.creditsRequired, 1);
+  assert.equal(chat.creditsRemaining, 1);
+
+  const exhausted = checkCreditAndModelEntitlement({
+    plan: { ...freePlan, allowedModels: [] },
+    balance: { ...balance, creditsUsedPeriod: 20 },
+    requestedModel: 'auto',
+    feature: 'ai_chat',
+    nowMs: now,
+  });
+  assert.equal(exhausted.allowed, false);
+  assert.equal(exhausted.code, 'credits_exhausted');
+
+  const reservation = reserveCreditsAtomic({
+    balance: { ...balance, creditsUsedPeriod: 15, reservedCredits: 0 },
+    plan: { ...freePlan, allowedModels: [] },
+    policy: defaultCreditPolicyRules(),
+    reservations: [],
+    userId: 'free-user',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'free-build-jan-2027',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'auto',
+    amount: 5,
+    nowMs: now,
+  });
+  assert.equal(reservation.ok, true);
+  assert.equal(reservation.reservation?.reservedCredits, 5);
+
+  const blockedReservation = reserveCreditsAtomic({
+    balance: { ...balance, creditsUsedPeriod: 20, reservedCredits: 0 },
+    plan: { ...freePlan, allowedModels: [] },
+    policy: defaultCreditPolicyRules(),
+    reservations: [],
+    userId: 'free-user',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'free-build-exhausted-jan-2027',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'auto',
+    amount: 5,
+    nowMs: now,
+  });
+  assert.equal(blockedReservation.ok, false);
+  assert.equal(blockedReservation.code, 'credits_exhausted');
+});

@@ -727,26 +727,30 @@ export function buildInitialPlanStructure(
       ctaLabel: 'Start free',
       badgeLabel: null,
       features: [
-        mkFeature('Limited AI building usage', 0),
-        mkFeature('Basic project creation', 1),
-        mkFeature('Basic application preview', 2),
+        mkFeature('20 monthly AI credits (no rollover)', 0),
+        mkFeature('Free AI models only; Auto never falls back to paid models', 1),
+        mkFeature('Basic project creation and previews', 2),
         mkFeature('Limited project storage', 3),
       ],
       entitlements: {
-        monthlyAiCredits: 25,
-        dailyAiLimit: 10,
+        monthlyAiCredits: 20,
+        dailyAiLimit: null,
         maxProjects: 3,
-        storageLimitMb: 50,
-        aiGenerationLimit: 25,
-        imageGenerationLimit: 5,
+        storageLimitMb: 100,
+        aiGenerationLimit: null,
+        imageGenerationLimit: null,
         maxTeamMembers: 1,
-        creditsPerBuild: 2,
+        creditsPerBuild: 5,
         creditsPerChat: 1,
         creditsPerImage: 2,
-        creditExpirationDays: null,
+        creditExpirationDays: 30,
         resetSchedule: 'monthly',
         priorityProcessing: false,
         customIntegrations: false,
+        publishedBadgeRequired: true,
+        githubSyncIncluded: false,
+        modelTier: 'free',
+        rolloverMonths: 0,
       },
       gracePeriodDays: 0,
       downgradeTiming: 'period_end',
@@ -1272,6 +1276,38 @@ export function verifyPaystackWebhookSignature(input: {
   }
 }
 
+export function getFreePlanOrDefault(
+  plans: BillingPlanRecord[],
+  actorEmail = 'system',
+  nowMs = Date.now()
+): BillingPlanRecord {
+  const configuredFreePlan = plans.find((plan) => plan.isFree && !plan.archived);
+  let sequence = 0;
+  const plan = configuredFreePlan ??
+    buildSpecDraftPlans(actorEmail, nowMs, (prefix) => prefix + '_free_default_' + (++sequence))[0];
+
+  // Keep the Free tier aligned with the platform's approved wallet rules even when
+  // an older draft plan is still present in the local store or billing catalogue.
+  return {
+    ...plan,
+    isFree: true,
+    priceMonthlyCents: 0,
+    priceAnnualCents: 0,
+    entitlements: {
+      ...plan.entitlements,
+      monthlyAiCredits: 20,
+      dailyAiLimit: null,
+      creditsPerBuild: 5,
+      creditsPerChat: 1,
+      creditExpirationDays: 30,
+      resetSchedule: 'monthly',
+      publishedBadgeRequired: true,
+      githubSyncIncluded: false,
+      modelTier: 'free',
+      rolloverMonths: 0,
+    },
+  };
+}
 export function checkCreditAndModelEntitlement(input: {
   plan: BillingPlanRecord | null;
   balance: UsageBalanceRecord | null;
