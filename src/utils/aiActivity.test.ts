@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from '../../server/aiActivity.ts';
+import { appendAiActivity } from './aiActivity';
 
 test('maps only recognised Gemini step types to honest activity labels', () => {
   assert.equal(getGeminiStepActivity('thought')?.message, 'AI is analysing the request.');
@@ -20,4 +21,23 @@ test('sanitises and bounds provider reasoning summaries before displaying them',
 test('returns no activity for empty or whitespace-only summaries', () => {
   assert.equal(sanitizeAiActivitySummary('   '), '');
   assert.equal(sanitizeAiActivitySummary(''), '');
+});
+
+test('appendAiActivity normalises, bounds, and deduplicates consecutive updates', () => {
+  const first = appendAiActivity([], { category: 'thinking', message: '  Reviewing   the request  ' });
+  assert.deepEqual(first, [{ category: 'thinking', message: 'Reviewing the request' }]);
+  assert.equal(appendAiActivity(first, { category: 'thinking', message: 'Reviewing the request' }), first);
+  assert.equal(appendAiActivity(first, { category: 'tool', message: '   ' }), first);
+});
+
+test('appendAiActivity keeps only the newest entries within the configured limit', () => {
+  const result = appendAiActivity(
+    [{ category: 'thinking', message: 'One' }, { category: 'thinking', message: 'Two' }],
+    { category: 'tool', message: 'Three' },
+    2
+  );
+  assert.deepEqual(result, [
+    { category: 'thinking', message: 'Two' },
+    { category: 'tool', message: 'Three' },
+  ]);
 });
