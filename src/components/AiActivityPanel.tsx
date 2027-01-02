@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, ChevronDown, LoaderCircle, Wrench, BrainCircuit, CircleAlert, Ban } from 'lucide-react';
 import type { AiStreamActivity } from '../services/aiClient';
 
@@ -10,10 +10,6 @@ interface AiActivityPanelProps {
 
 export function AiActivityPanel({ activities, isStreaming, status }: AiActivityPanelProps) {
   const [expanded, setExpanded] = useState(true);
-
-  useEffect(() => {
-    if (!isStreaming) setExpanded(false);
-  }, [isStreaming]);
 
   if (activities.length === 0) return null;
 
