@@ -80,8 +80,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       if (error) throw error;
       setResendCooldown(60);
       setResendMessage('A new confirmation email has been sent.');
-    } catch (err) {
-      setFormError(getAuthErrorMessage(err));
+    } catch {
+      setFormError('We couldn’t resend the email right now. Please wait a moment and try again.');
     } finally {
       setResending(false);
     }
