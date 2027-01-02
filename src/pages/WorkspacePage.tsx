@@ -95,6 +95,7 @@ import type {
 import { buildScreenshotFilename, formatBytes, parseImageDataUrl } from '../utils/screenshotUtils';
 import { appendAiTask, createAiTask, updateAiTask } from '../utils/aiTasks';
 import { isConversationalTurn, isResearchRequest } from '../utils/aiIntent';
+import { getConnectorConnectionIntent } from '../utils/connectorIntent';
 import {
   analyzeProjectHealth,
   detectLanguage,
@@ -760,6 +761,16 @@ export function WorkspacePage() {
       const text = rawPrompt.trim();
       if (!text || streaming) return;
 
+      // Connector requests are navigation actions, not AI generation requests.
+      // Open the exact provider connection screen without consuming AI credits.
+      const connectorProviderId = getConnectorConnectionIntent(text);
+      if (connectorProviderId) {
+        setComposer('');
+        setAiError(null);
+        navigate('/integrations', { connectorProviderId });
+        return;
+      }
+
       const targetMode = overrideMode ?? mode;
       if (overrideMode) setMode(overrideMode);
       const opType: 'build' | 'edit' | 'chat' | 'fix_error' =
@@ -992,6 +1003,7 @@ export function WorkspacePage() {
       files,
       messages,
       mode,
+      navigate,
       patchProjectLocal,
       reasoning,
       renameProject,
