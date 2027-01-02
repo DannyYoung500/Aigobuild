@@ -46,7 +46,7 @@ test('browser search streams real source records and the final answer', async ()
   assert.equal(authorization, 'Bearer server-secret');
   assert.equal(requestBody?.stream, true);
   assert.deepEqual(requestBody?.tools, [{ type: 'browser_search' }]);
-  assert.equal(requestBody?.tool_choice, 'auto');
+  assert.equal(requestBody?.tool_choice, 'required');
   assert.equal(result.sources.length, 1);
   assert.equal(result.sources[0].domain, 'docs.example.com');
   assert.equal(receivedSources.length, 1);
