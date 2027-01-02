@@ -60,7 +60,7 @@ const SCOPE_DESCRIPTIONS: Record<ConnectorScopeType, string> = {
 };
 
 export function IntegrationsPage() {
-  const { user, activeWorkspaceId, activeWorkspace, projects } = useApp();
+  const { user, activeWorkspaceId, activeWorkspace, projects, route } = useApp();
   const [catalog, setCatalog] = useState<ConnectorCatalogItem[]>([]);
   const [connectors, setConnectors] = useState<PublicConnector[]>([]);
   const [customConnectors, setCustomConnectors] = useState<PublicCustomConnector[]>([]);
@@ -245,6 +245,21 @@ export function IntegrationsPage() {
     setDetailProviderId(item.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Deep-link from an AI connector request (for example, "connect GitHub").
+  // Reuse the same provider setup form and credential verification flow as the Integrations catalogue.
+  useEffect(() => {
+    const requestedProviderId = route.connectorProviderId;
+    if (!requestedProviderId || catalog.length === 0) return;
+    const item = catalog.find((provider) => provider.id === requestedProviderId);
+    if (item) {
+      openProvider(item);
+    } else {
+      setLoadError('That connector is not available in this workspace.');
+    }
+    // openProvider is a local state initializer; route/catalog changes are the intended triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.connectorProviderId, catalog, connectors]);
 
   const handleConnectSubmit = async (e: FormEvent) => {
     e.preventDefault();

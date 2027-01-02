@@ -41,6 +41,7 @@ export interface RouteState {
   pendingPrompt: string | null;
   pendingMode: AiMode | null;
   pendingAttachments: PromptAttachment[];
+  connectorProviderId?: string | null;
 }
 
 interface AppUser extends SupabaseUser {
@@ -74,6 +75,7 @@ interface AppContextValue {
       pendingPrompt?: string | null;
       pendingMode?: AiMode | null;
       pendingAttachments?: PromptAttachment[];
+      connectorProviderId?: string | null;
     }
   ) => void;
   clearPendingPrompt: () => void;
@@ -154,7 +156,7 @@ function parseBrowserRoute(): RouteState {
     return { path: '/owner', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
   }
   if (VALID_PATHS.has(pathname as RoutePath)) {
-    return { path: pathname as RoutePath, projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
+    return { path: pathname as RoutePath, projectId, pendingPrompt: null, pendingMode: null, pendingAttachments: [], connectorProviderId: pathname === '/integrations' ? params.get('provider') : null };
   }
   return { path: '/', projectId: null, pendingPrompt: null, pendingMode: null, pendingAttachments: [] };
 }
@@ -358,10 +360,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pendingPrompt?: string | null;
         pendingMode?: AiMode | null;
         pendingAttachments?: PromptAttachment[];
+        connectorProviderId?: string | null;
       }
     ) => {
       const projectId = opts?.projectId ?? null;
-      const url = projectId ? `${path}?project=${encodeURIComponent(projectId)}` : path;
+      const params = new URLSearchParams();
+      if (projectId) params.set('project', projectId);
+      if (path === '/integrations' && opts?.connectorProviderId) {
+        params.set('provider', opts.connectorProviderId);
+      }
+      const query = params.toString();
+      const url = query ? path + '?' + query : path;
       if (window.location.pathname + window.location.search !== url) {
         window.history.pushState({}, '', url);
       }
@@ -371,6 +380,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pendingPrompt: opts?.pendingPrompt ?? null,
         pendingMode: opts?.pendingMode ?? null,
         pendingAttachments: opts?.pendingAttachments ?? [],
+        connectorProviderId: path === '/integrations' ? opts?.connectorProviderId ?? null : null,
       });
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
