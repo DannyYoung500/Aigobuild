@@ -16,6 +16,7 @@ import {
   estimateOperationCredits,
   formatInvoiceNumber,
   getCreditPolicy,
+  getFreePlanOrDefault,
   getPlanEntitlementFlags,
   getWalletBuckets,
   isModelAllowedForPlan,
@@ -772,9 +773,10 @@ export function checkUserAiEntitlement(input: {
   requestedModel: string;
   feature: 'ai_build' | 'ai_chat' | 'image_gen';
 }): ReturnType<typeof checkCreditAndModelEntitlement> {
+  const billing = getBilling(readStore());
   const { plan, balance } = getActivePlanAndBalanceForUser(input.userId);
   if (!plan) {
-    const policy = getCreditPolicy(getBilling(readStore()).settings);
+    const policy = getCreditPolicy(billing.settings);
     if (input.requestedModel !== 'auto' && !policy.modelTiers.freeModels.includes(input.requestedModel)) {
       return {
         allowed: false,
@@ -784,7 +786,15 @@ export function checkUserAiEntitlement(input: {
         creditsRemaining: null,
       };
     }
-    return { allowed: true, creditsRequired: 0, creditsRemaining: null };
+    const freePlan = getFreePlanOrDefault(billing.plans);
+    const freeBalance = billing.usageBalances.find((item) => item.userId === input.userId) ?? null;
+    // The free tier has a finite monthly credit wallet; Auto remains allowed but cannot fall back to paid models.
+    return checkCreditAndModelEntitlement({
+      plan: { ...freePlan, allowedModels: [] },
+      balance: freeBalance,
+      requestedModel: input.requestedModel,
+      feature: input.feature,
+    });
   }
   return checkCreditAndModelEntitlement({
     plan,
@@ -1087,14 +1097,33 @@ export async function reserveUserAiCredits(input: {
   return mutateStore((state) => {
     const billing = getBilling(state);
     const sub = getLatestSubscription(billing, input.userId);
-    if (!sub || (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'grace_period')) {
-      return { ok: true, enforced: false };
+    const hasActiveSubscription = Boolean(
+      sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period')
+    );
+    const plan = hasActiveSubscription
+      ? billing.plans.find((p) => p.id === sub?.planId) ?? null
+      : getFreePlanOrDefault(billing.plans);
+    if (!plan) {
+      return {
+        ok: false,
+        enforced: true,
+        code: 'credit_service_unavailable',
+        error: 'The Free plan credit allowance is not configured. AI requests are paused until billing is available.',
+      };
     }
-    const plan = billing.plans.find((p) => p.id === sub.planId) ?? null;
-    if (!plan) return { ok: true, enforced: false };
 
     const policy = getCreditPolicy(billing.settings);
-    const balance = ensureUsageBalanceForPlan(billing, input.userId, plan, false);
+    const effectivePlan = hasActiveSubscription ? plan : { ...plan, allowedModels: [] };
+    const modelAllowed = isModelAllowedForPlan({ plan: effectivePlan, requestedModel: input.model, policy }).allowed;
+    if (!modelAllowed) {
+      return {
+        ok: false,
+        enforced: true,
+        code: 'model_not_allowed',
+        error: `Free plan allows Free models only (${policy.modelTiers.freeModels.join(', ')}). No silent paid-model fallback is permitted.`,
+      };
+    }
+    const balance = ensureUsageBalanceForPlan(billing, input.userId, effectivePlan, false);
     if (!billing.creditReservations) billing.creditReservations = [];
 
     const est = estimateOperationCredits({
@@ -1105,7 +1134,7 @@ export async function reserveUserAiCredits(input: {
 
     const res = reserveCreditsAtomic({
       balance,
-      plan,
+      plan: effectivePlan,
       policy,
       reservations: billing.creditReservations,
       userId: input.userId,
