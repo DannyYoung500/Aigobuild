@@ -75,6 +75,7 @@ interface AppContextValue {
       pendingPrompt?: string | null;
       pendingMode?: AiMode | null;
       pendingAttachments?: PromptAttachment[];
+      connectorProviderId?: string | null;
     }
   ) => void;
   clearPendingPrompt: () => void;
