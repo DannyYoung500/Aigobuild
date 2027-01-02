@@ -543,11 +543,11 @@ export function defaultCreditPolicyRules(): CreditPolicyRulesRecord {
     chat: {
       status: 'agreed',
       pricingStatus: 'proposed',
-      simple: 1,
-      technical: 1,
-      codeExplanation: 1,
-      complexCode: 2,
-      largeAnalysis: 3,
+      simple: 0.2,
+      technical: 0.2,
+      codeExplanation: 0.2,
+      complexCode: 0.2,
+      largeAnalysis: 0.2,
       requireApprovalForAgent: true,
     },
     fixError: {
@@ -741,7 +741,7 @@ export function buildInitialPlanStructure(
         imageGenerationLimit: null,
         maxTeamMembers: 1,
         creditsPerBuild: 5,
-        creditsPerChat: 1,
+        creditsPerChat: 0.2,
         creditsPerImage: 2,
         creditExpirationDays: 30,
         resetSchedule: 'monthly',
@@ -1298,7 +1298,7 @@ export function getFreePlanOrDefault(
       monthlyAiCredits: 20,
       dailyAiLimit: null,
       creditsPerBuild: 5,
-      creditsPerChat: 1,
+      creditsPerChat: 0.2,
       creditExpirationDays: 30,
       resetSchedule: 'monthly',
       publishedBadgeRequired: true,
@@ -1673,6 +1673,8 @@ export function isModelAllowedForPlan(input: {
   };
 }
 
+const roundCreditAmount = (value: number): number => Math.round(value * 100) / 100;
+
 export function getWalletBuckets(balance: UsageBalanceRecord | null): {
   subscriptionCredits: number;
   purchasedCredits: number;
@@ -1687,23 +1689,23 @@ export function getWalletBuckets(balance: UsageBalanceRecord | null): {
       availableCredits: null,
     };
   }
-  const reservedCredits = Math.max(0, Math.round(balance.reservedCredits ?? 0));
+  const reservedCredits = Math.max(0, roundCreditAmount(balance.reservedCredits ?? 0));
   if (balance.monthlyAllowance === null && balance.subscriptionCredits === undefined) {
     return {
       subscriptionCredits: 0,
-      purchasedCredits: Math.max(0, Math.round(balance.purchasedCredits ?? balance.bonusCredits ?? 0)),
+      purchasedCredits: Math.max(0, roundCreditAmount(balance.purchasedCredits ?? balance.bonusCredits ?? 0)),
       reservedCredits,
       availableCredits: null,
     };
   }
   const subscriptionCredits =
     typeof balance.subscriptionCredits === 'number'
-      ? Math.max(0, Math.round(balance.subscriptionCredits))
-      : Math.max(0, Math.round((balance.monthlyAllowance ?? 0) - balance.creditsUsedPeriod));
+      ? Math.max(0, roundCreditAmount(balance.subscriptionCredits))
+      : Math.max(0, roundCreditAmount((balance.monthlyAllowance ?? 0) - balance.creditsUsedPeriod));
   const purchasedCredits =
     typeof balance.purchasedCredits === 'number'
       ? Math.max(0, Math.round(balance.purchasedCredits))
-      : Math.max(0, Math.round(balance.bonusCredits ?? 0));
+      : Math.max(0, roundCreditAmount(balance.bonusCredits ?? 0));
   const availableCredits = Math.max(0, subscriptionCredits + purchasedCredits - reservedCredits);
   return { subscriptionCredits, purchasedCredits, reservedCredits, availableCredits };
 }
@@ -1904,9 +1906,9 @@ export function allocateBucketDeduction(input: {
   purchasedCredits: number;
   spendingOrder: CreditSpendingOrder;
 }): { subscription: number; purchased: number; shortfall: number } {
-  const need = Math.max(0, Math.round(input.amount));
-  const subAvail = Math.max(0, Math.round(input.subscriptionCredits));
-  const purAvail = Math.max(0, Math.round(input.purchasedCredits));
+  const need = Math.max(0, roundCreditAmount(input.amount));
+  const subAvail = Math.max(0, roundCreditAmount(input.subscriptionCredits));
+  const purAvail = Math.max(0, roundCreditAmount(input.purchasedCredits));
 
   if (input.spendingOrder === 'purchased_first') {
     const purchased = Math.min(purAvail, need);
@@ -1966,8 +1968,8 @@ export function reserveCreditsAtomic(input: {
     return { ok: false, code: 'model_not_allowed', error: modelCheck.reason };
   }
 
-  const needed = Math.max(0, Math.round(input.amount));
-  const approved = typeof input.approvedCredits === 'number' ? Math.max(0, Math.round(input.approvedCredits)) : needed;
+  const needed = Math.max(0, roundCreditAmount(input.amount));
+  const approved = typeof input.approvedCredits === 'number' ? Math.max(0, roundCreditAmount(input.approvedCredits)) : needed;
   if (needed > approved) {
     return {
       ok: false,
@@ -2052,22 +2054,22 @@ export function settleCreditReservation(input: {
 
   // Hard cap: never exceed the customer's approved/reserved credit budget!
   const cap = Math.min(input.reservation.reservedCredits, input.reservation.approvedCredits);
-  const charge = Math.max(0, Math.min(cap, Math.round(input.actualCredits ?? input.reservation.reservedCredits)));
+  const charge = Math.max(0, Math.min(cap, roundCreditAmount(input.actualCredits ?? input.reservation.reservedCredits)));
   const released = Math.max(0, input.reservation.reservedCredits - charge);
 
-  const curReserved = Math.max(0, Math.round(input.balance.reservedCredits ?? 0));
+  const curReserved = Math.max(0, roundCreditAmount(input.balance.reservedCredits ?? 0));
   input.balance.reservedCredits = Math.max(0, curReserved - input.reservation.reservedCredits);
 
   const subAvail =
     typeof input.balance.subscriptionCredits === 'number'
-      ? Math.max(0, Math.round(input.balance.subscriptionCredits))
+      ? Math.max(0, roundCreditAmount(input.balance.subscriptionCredits))
       : input.balance.monthlyAllowance === null
       ? 0
-      : Math.max(0, Math.round(input.balance.monthlyAllowance - input.balance.creditsUsedPeriod));
+      : Math.max(0, roundCreditAmount(input.balance.monthlyAllowance - input.balance.creditsUsedPeriod));
   const purAvail =
     typeof input.balance.purchasedCredits === 'number'
-      ? Math.max(0, Math.round(input.balance.purchasedCredits))
-      : Math.max(0, Math.round(input.balance.bonusCredits ?? 0));
+      ? Math.max(0, roundCreditAmount(input.balance.purchasedCredits))
+      : Math.max(0, roundCreditAmount(input.balance.bonusCredits ?? 0));
 
   const split = allocateBucketDeduction({
     amount: charge,
@@ -2153,7 +2155,7 @@ export function releaseCreditReservation(input: {
   const makeId = input.makeId ?? ((p) => `${p}_${crypto.randomBytes(6).toString('hex')}`);
 
   const released = input.reservation.reservedCredits;
-  const curReserved = Math.max(0, Math.round(input.balance.reservedCredits ?? 0));
+  const curReserved = Math.max(0, roundCreditAmount(input.balance.reservedCredits ?? 0));
   input.balance.reservedCredits = Math.max(0, curReserved - released);
   input.balance.updatedAt = now;
 
