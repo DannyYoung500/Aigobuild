@@ -721,14 +721,14 @@ export function createApiApp(): express.Express {
             routedBy: 'auto',
             isFree: true,
           });
-          if (searched.sources.length > 0) {
+          if (searched.sources.length > 0 && !streamedSearchSources) {
             writeEvent({ type: 'sources', sources: searched.sources });
             writeEvent({
               type: 'activity',
               category: 'tool',
               message: `Reviewed ${searched.sources.length} source pages across ${new Set(searched.sources.map((source) => source.domain)).size} websites`,
             });
-          } else {
+          } else if (searched.sources.length === 0) {
             writeEvent({
               type: 'activity',
               category: 'tool',
