@@ -1330,23 +1330,17 @@ export function WorkspacePage() {
               {projectMenuOpen && (() => {
                 const bal = billingInfo?.usageBalance ?? null;
                 const activePlan = billingInfo?.currentPlan ?? null;
-                const monthlyLimit = bal?.monthlyAllowance ?? null;
-                const totalAvailable = monthlyLimit !== null && bal ? monthlyLimit + bal.bonusCredits : null;
+                const monthlyLimit = bal?.monthlyAllowance ?? activePlan?.entitlements.monthlyAiCredits ?? (user ? 20 : null);
+                const bonusCredits = bal?.bonusCredits ?? 0;
+                const totalAvailable = monthlyLimit !== null ? monthlyLimit + bonusCredits : null;
                 const creditsRemaining =
-                  totalAvailable !== null && bal
-                    ? Math.max(0, totalAvailable - bal.creditsUsedPeriod)
+                  totalAvailable !== null
+                    ? Math.max(0, totalAvailable - (bal?.creditsUsedPeriod ?? 0))
                     : null;
                 const creditsPct =
-                  totalAvailable && totalAvailable > 0 && bal
-                    ? Math.min(100, Math.round((creditsRemaining! / totalAvailable) * 100))
-                    : 100;
-                const dailyLimit = activePlan?.entitlements.dailyAiLimit ?? null;
-                const dailyUsed = bal?.dailyRequestsUsed ?? 0;
-                const dailyRemaining = dailyLimit !== null ? Math.max(0, dailyLimit - dailyUsed) : null;
-                const dailyPct =
-                  dailyLimit && dailyLimit > 0
-                    ? Math.min(100, Math.round((dailyRemaining! / dailyLimit) * 100))
-                    : 100;
+                  totalAvailable !== null && totalAvailable > 0
+                    ? Math.min(100, Math.round(((creditsRemaining ?? 0) / totalAvailable) * 100))
+                    : 0;
                 const resetLabel = bal?.nextResetAt
                   ? new Date(bal.nextResetAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
                   : null;
@@ -1378,29 +1372,14 @@ export function WorkspacePage() {
                     <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0e0e12] p-3 space-y-2.5">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-zinc-500">Chat allowance</span>
-                          <span className="font-mono tabular-nums text-[#09090b] dark:text-zinc-200">
-                            {dailyLimit !== null ? `${dailyRemaining} / ${dailyLimit}` : user ? 'Unlimited' : 'Sign in'}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-violet-500 transition-all"
-                            style={{ width: `${user ? dailyPct : 0}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-zinc-500">Build credits</span>
+                          <span className="text-zinc-500">AI credits</span>
                           <span className="font-mono tabular-nums text-[#09090b] dark:text-zinc-200">
                             {creditsRemaining !== null
                               ? `${creditsRemaining.toLocaleString()} left`
                               : bal && bal.bonusCredits > 0
                               ? `${bal.bonusCredits.toLocaleString()} bonus`
                               : user
-                              ? 'Active'
+                              ? 'Loading balance'
                               : 'Sign in'}
                           </span>
                         </div>
@@ -1704,16 +1683,15 @@ export function WorkspacePage() {
           {(() => {
             const bal = billingInfo?.usageBalance ?? null;
             const activePlan = billingInfo?.currentPlan ?? null;
-            const hasLimit = Boolean(bal && bal.monthlyAllowance !== null);
+            const monthlyLimit = bal?.monthlyAllowance ?? activePlan?.entitlements.monthlyAiCredits ?? (user ? 20 : null);
+            const totalAvailable = monthlyLimit !== null ? monthlyLimit + (bal?.bonusCredits ?? 0) : null;
             const remaining =
-              hasLimit && bal
-                ? Math.max(0, (bal.monthlyAllowance ?? 0) + bal.bonusCredits - bal.creditsUsedPeriod)
+              totalAvailable !== null
+                ? Math.max(0, totalAvailable - (bal?.creditsUsedPeriod ?? 0))
                 : null;
-            const estCost = activePlan
-              ? mode === 'build'
-                ? activePlan.entitlements.creditsPerBuild
-                : activePlan.entitlements.creditsPerChat
-              : null;
+            const estCost = mode === 'build'
+              ? activePlan?.entitlements.creditsPerBuild ?? 5
+              : activePlan?.entitlements.creditsPerChat ?? 1;
             const lowBalance = remaining !== null && remaining <= 10;
             return (
               <div className="px-3 sm:px-4 h-10 lg:h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#09090b] lg:dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-xs shrink-0">
