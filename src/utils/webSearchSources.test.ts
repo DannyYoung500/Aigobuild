@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractGroqSearchSources } from '../../server/webSearchSources';
+import { extractGroqSearchSources } from '../../server/webSearchSources.ts';
 
 test('extracts trusted display fields from actual Groq search result objects', () => {
   const sources = extractGroqSearchSources([
