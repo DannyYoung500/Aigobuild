@@ -45,3 +45,11 @@ export function getConnectorConnectionIntent(message: string): string | null {
   }
   return null;
 }
+
+
+/** True when the user wants to browse the connector catalogue without naming a provider. */
+export function isConnectorCatalogRequest(message: string): boolean {
+  const text = message.trim().replace(/\s+/g, ' ');
+  if (!text || text.length > 140) return false;
+  return /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:show(?:\s+me)?|open|bring\s+out|list|choose|connect)\s+(?:(?:one\s+of|the|my|available)\s+)*(?:connectors?|integrations?|tools)(?:\s+(?:catalog|catalogue|list))?[?.!]*$/i.test(text);
+}
