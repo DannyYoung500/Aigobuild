@@ -815,12 +815,17 @@ export function consumeAiCredits(input: {
   mutateStore((state) => {
     const billing = getBilling(state);
     const sub = getLatestSubscription(billing, input.userId);
-    if (!sub || (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'grace_period')) {
-      return;
-    }
-    const plan = billing.plans.find((p) => p.id === sub.planId);
+    const hasActiveSubscription = Boolean(
+      sub && (sub.status === 'active' || sub.status === 'trialing' || sub.status === 'grace_period')
+    );
+    const plan = hasActiveSubscription
+      ? billing.plans.find((p) => p.id === sub?.planId) ?? null
+      : getFreePlanOrDefault(billing.plans);
     if (!plan) return;
-    const bal = ensureUsageBalanceForPlan(billing, input.userId, plan, false);
+    const policy = getCreditPolicy(billing.settings);
+    const effectivePlan = hasActiveSubscription ? plan : { ...plan, allowedModels: [] };
+    if (!isModelAllowedForPlan({ plan: effectivePlan, requestedModel: input.model, policy }).allowed) return;
+    const bal = ensureUsageBalanceForPlan(billing, input.userId, effectivePlan, false);
     const cost =
       input.feature === 'ai_build'
         ? plan.entitlements.creditsPerBuild
@@ -1614,6 +1619,8 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
   const billing = getBilling(readStore());
   const policy = getCreditPolicy(billing.settings);
   const { plan, balance } = getActivePlanAndBalanceForUser(user.uid);
+  const effectivePlan = plan ?? getFreePlanOrDefault(billing.plans);
+  const effectiveBalance = balance ?? billing.usageBalances.find((item) => item.userId === user.uid) ?? null;
   const est = estimateOperationCredits({
     policy,
     operationType: parsed.data.operationType,
@@ -1624,8 +1631,17 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
     upscale: parsed.data.upscale,
     backgroundRemoval: parsed.data.backgroundRemoval,
   });
-  const modelCheck = isModelAllowedForPlan({ plan, requestedModel: parsed.data.model, policy });
-  const wallet = getWalletBuckets(balance);
+  const modelPlan = plan ? effectivePlan : { ...effectivePlan, allowedModels: [] };
+  const modelCheck = isModelAllowedForPlan({ plan: modelPlan, requestedModel: parsed.data.model, policy });
+  const freeAllowance = effectivePlan.entitlements.monthlyAiCredits ?? 20;
+  const wallet = effectiveBalance
+    ? getWalletBuckets(effectiveBalance)
+    : {
+        subscriptionCredits: freeAllowance,
+        purchasedCredits: 0,
+        reservedCredits: 0,
+        availableCredits: freeAllowance,
+      };
   const sufficientCredits = wallet.availableCredits === null || wallet.availableCredits >= est.estimatedCredits;
 
   res.json({
@@ -1638,7 +1654,7 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
       spendingOrder: policy.wallet.spendingOrder,
     },
     sufficientCredits,
-    planName: plan?.name ?? null,
+    planName: effectivePlan.name,
   });
 });
 
