@@ -698,11 +698,19 @@ export function createApiApp(): express.Express {
             category: 'tool',
             message: 'Searching the web for current information and checking sources',
           });
+          let streamedSearchSources = false;
           const searched = await completeGroqBrowserSearch({
             apiKey: groqKey,
             modelId: searchModel.id as 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b',
             systemInstruction,
             userContent,
+            onSources: (sources) => {
+              streamedSearchSources = true;
+              writeEvent({ type: 'sources', sources });
+            },
+            onActivity: (message) => {
+              writeEvent({ type: 'activity', category: 'tool', message });
+            },
           });
           outcome = { model: searched.model, result: searched.result, attempts: [] };
           writeEvent({
