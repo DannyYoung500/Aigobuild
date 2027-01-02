@@ -82,3 +82,14 @@ test('fix policy requires root-cause diagnosis and regression coverage', () => {
   assert.match(policy, /regression test/);
   assert.match(policy, /Do not suppress errors/);
 });
+
+
+test('AI replies never append unsolicited build-plan approval actions', () => {
+  const policy = createAiEngineeringPolicy({
+    ...base,
+    latestUserMessage: 'Explain how OAuth works',
+    researchTurn: false,
+  });
+  assert.match(policy, /Never append a Build this plan/);
+  assert.match(policy, /Only expose explicit build controls/);
+});
