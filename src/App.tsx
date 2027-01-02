@@ -3,41 +3,43 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingScreen } from './components/LoadingScreen';
 import { StudioAuthGate } from './components/StudioAuthGate';
 import { AppProvider, useApp } from './context/AppContext';
-import { AccountPage } from './pages/AccountPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { ApiBuilderPage } from './pages/ApiBuilderPage';
-import { AppDoctorPage } from './pages/AppDoctorPage';
-import { AuthPage } from './pages/AuthPage';
-import { AutomationsPage } from './pages/AutomationsPage';
-import { BillingPage } from './pages/BillingPage';
-import { CheckpointsPage } from './pages/CheckpointsPage';
-import { ConversationsPage } from './pages/ConversationsPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { DatabasePage } from './pages/DatabasePage';
-import { DeploymentsPage } from './pages/DeploymentsPage';
-import { DesignSystemsPage } from './pages/DesignSystemsPage';
-import { DocsPage } from './pages/DocsPage';
-import { EditorPage } from './pages/EditorPage';
-import { ImporterPage } from './pages/ImporterPage';
-import { IntegrationsPage } from './pages/IntegrationsPage';
-import { LandingPage } from './pages/LandingPage';
-import { MobileBuilderPage } from './pages/MobileBuilderPage';
-import { OwnerPage } from './pages/OwnerPage';
-import { PerformancePage } from './pages/PerformancePage';
-import { PricingPage } from './pages/PricingPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { SecurityPage } from './pages/SecurityPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { TasksPage } from './pages/TasksPage';
-import { TeamPage } from './pages/TeamPage';
-import { TemplatesPage } from './pages/TemplatesPage';
-import { TestingPage } from './pages/TestingPage';
-import { WorkspacePage } from './pages/WorkspacePage';
 import type { RoutePath } from './types';
+
+const AccountPage = lazy(() => import('./pages/AccountPage').then((module) => ({ default: module.AccountPage })));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage })));
+const ApiBuilderPage = lazy(() => import('./pages/ApiBuilderPage').then((module) => ({ default: module.ApiBuilderPage })));
+const AppDoctorPage = lazy(() => import('./pages/AppDoctorPage').then((module) => ({ default: module.AppDoctorPage })));
+const AuthPage = lazy(() => import('./pages/AuthPage').then((module) => ({ default: module.AuthPage })));
+const AutomationsPage = lazy(() => import('./pages/AutomationsPage').then((module) => ({ default: module.AutomationsPage })));
+const BillingPage = lazy(() => import('./pages/BillingPage').then((module) => ({ default: module.BillingPage })));
+const CheckpointsPage = lazy(() => import('./pages/CheckpointsPage').then((module) => ({ default: module.CheckpointsPage })));
+const ConversationsPage = lazy(() => import('./pages/ConversationsPage').then((module) => ({ default: module.ConversationsPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })));
+const DatabasePage = lazy(() => import('./pages/DatabasePage').then((module) => ({ default: module.DatabasePage })));
+const DeploymentsPage = lazy(() => import('./pages/DeploymentsPage').then((module) => ({ default: module.DeploymentsPage })));
+const DesignSystemsPage = lazy(() => import('./pages/DesignSystemsPage').then((module) => ({ default: module.DesignSystemsPage })));
+const DocsPage = lazy(() => import('./pages/DocsPage').then((module) => ({ default: module.DocsPage })));
+const EditorPage = lazy(() => import('./pages/EditorPage').then((module) => ({ default: module.EditorPage })));
+const ImporterPage = lazy(() => import('./pages/ImporterPage').then((module) => ({ default: module.ImporterPage })));
+const IntegrationsPage = lazy(() => import('./pages/IntegrationsPage').then((module) => ({ default: module.IntegrationsPage })));
+const LandingPage = lazy(() => import('./pages/LandingPage').then((module) => ({ default: module.LandingPage })));
+const MobileBuilderPage = lazy(() => import('./pages/MobileBuilderPage').then((module) => ({ default: module.MobileBuilderPage })));
+const OwnerPage = lazy(() => import('./pages/OwnerPage').then((module) => ({ default: module.OwnerPage })));
+const PerformancePage = lazy(() => import('./pages/PerformancePage').then((module) => ({ default: module.PerformancePage })));
+const PricingPage = lazy(() => import('./pages/PricingPage').then((module) => ({ default: module.PricingPage })));
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })));
+const SecurityPage = lazy(() => import('./pages/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
+const TasksPage = lazy(() => import('./pages/TasksPage').then((module) => ({ default: module.TasksPage })));
+const TeamPage = lazy(() => import('./pages/TeamPage').then((module) => ({ default: module.TeamPage })));
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage').then((module) => ({ default: module.TemplatesPage })));
+const TestingPage = lazy(() => import('./pages/TestingPage').then((module) => ({ default: module.TestingPage })));
+const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((module) => ({ default: module.WorkspacePage })));
 
 const PUBLIC_PATHS = new Set<RoutePath>(['/', '/login', '/signup', '/templates', '/docs', '/pricing']);
 
@@ -161,73 +163,80 @@ function Router() {
     return <StudioAuthGate sectionTitle={meta.title} description={meta.desc} />;
   }
 
-  switch (route.path) {
-    case '/':
-      return <LandingPage />;
-    case '/login':
-      return <AuthPage mode="login" />;
-    case '/signup':
-      return <AuthPage mode="signup" />;
-    case '/dashboard':
-      return <DashboardPage />;
-    case '/projects':
-      return <ProjectsPage />;
-    case '/templates':
-      return <TemplatesPage />;
-    case '/database':
-      return <DatabasePage />;
-    case '/integrations':
-      return <IntegrationsPage />;
-    case '/deployments':
-      return <DeploymentsPage />;
-    case '/analytics':
-      return <AnalyticsPage />;
-    case '/team':
-      return <TeamPage />;
-    case '/pricing':
-      return <PricingPage />;
-    case '/billing':
-      return <BillingPage />;
-    case '/docs':
-      return <DocsPage />;
-    case '/workspace':
-      return <WorkspacePage />;
-    case '/editor':
-      return <EditorPage />;
-    case '/conversations':
-      return <ConversationsPage />;
-    case '/design-systems':
-      return <DesignSystemsPage />;
-    case '/tasks':
-      return <TasksPage />;
-    case '/checkpoints':
-      return <CheckpointsPage />;
-    case '/testing':
-      return <TestingPage />;
-    case '/security':
-      return <SecurityPage />;
-    case '/doctor':
-      return <AppDoctorPage />;
-    case '/importer':
-      return <ImporterPage />;
-    case '/mobile':
-      return <MobileBuilderPage />;
-    case '/automations':
-      return <AutomationsPage />;
-    case '/api-builder':
-      return <ApiBuilderPage />;
-    case '/performance':
-      return <PerformancePage />;
-    case '/settings':
-      return <SettingsPage />;
-    case '/account':
-      return <AccountPage />;
-    case '/owner':
-      return <OwnerPage />;
-    default:
-      return <LandingPage />;
-  }
-}
+  const page = (() => {
+    switch (route.path) {
+      case '/':
+        return <LandingPage />;
+      case '/login':
+        return <AuthPage mode="login" />;
+      case '/signup':
+        return <AuthPage mode="signup" />;
+      case '/dashboard':
+        return <DashboardPage />;
+      case '/projects':
+        return <ProjectsPage />;
+      case '/templates':
+        return <TemplatesPage />;
+      case '/database':
+        return <DatabasePage />;
+      case '/integrations':
+        return <IntegrationsPage />;
+      case '/deployments':
+        return <DeploymentsPage />;
+      case '/analytics':
+        return <AnalyticsPage />;
+      case '/team':
+        return <TeamPage />;
+      case '/pricing':
+        return <PricingPage />;
+      case '/billing':
+        return <BillingPage />;
+      case '/docs':
+        return <DocsPage />;
+      case '/workspace':
+        return <WorkspacePage />;
+      case '/editor':
+        return <EditorPage />;
+      case '/conversations':
+        return <ConversationsPage />;
+      case '/design-systems':
+        return <DesignSystemsPage />;
+      case '/tasks':
+        return <TasksPage />;
+      case '/checkpoints':
+        return <CheckpointsPage />;
+      case '/testing':
+        return <TestingPage />;
+      case '/security':
+        return <SecurityPage />;
+      case '/doctor':
+        return <AppDoctorPage />;
+      case '/importer':
+        return <ImporterPage />;
+      case '/mobile':
+        return <MobileBuilderPage />;
+      case '/automations':
+        return <AutomationsPage />;
+      case '/api-builder':
+        return <ApiBuilderPage />;
+      case '/performance':
+        return <PerformancePage />;
+      case '/settings':
+        return <SettingsPage />;
+      case '/account':
+        return <AccountPage />;
+      case '/owner':
+        return <OwnerPage />;
+      default:
+        return <LandingPage />;
+    }
+  })();
+  return (
+    <Suspense fallback={<LoadingScreen message="Loading your AigoBuild workspace…" />}>
+      {page}
+    </Suspense>
+  );
+}}
 
 export default function App() {
   return (
