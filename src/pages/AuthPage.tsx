@@ -69,7 +69,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     setSubmitting(true);
     try {
       await loginWithGoogle();
-      // Supabase OAuth redirects the browser; do not race it with client navigation.
+      // OAuth redirects the browser; do not race it with client navigation.
     } catch (err) {
       setFormError(getAuthErrorMessage(err));
     } finally {
