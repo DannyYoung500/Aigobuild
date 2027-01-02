@@ -57,7 +57,7 @@ export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): stri
 
   if (input.mode === 'plan' || operation === 'chat') {
     return sharedRules + '\n\nPLAN MODE:\n' +
-      '- Answer ordinary questions directly. For an explicitly requested project or implementation plan, give a concise outline of the goal, key user flows, approach, relevant risks or dependencies, and verification.\n' +
+      '- Answer ordinary questions directly. For an explicitly requested project or implementation plan, give a concise outline of the goal, what will remain untouched, key user flows, approach, relevant risks or dependencies, and verification.\n' +
       '- Do not automatically generate file trees, exact file paths, implementation checklists, numbered build sequences, or approval prompts; include that detail only when explicitly requested.\n' +
       '- Ask at most one focused clarifying question only when a missing detail prevents a useful plan.\n' +
       '- Do not output file blocks, code changes, or claim to have modified the project in Plan mode.';
