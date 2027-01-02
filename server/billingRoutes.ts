@@ -261,7 +261,7 @@ async function loadSupabaseBillingCatalog(includeUnpublished = false) {
         imageGenerationLimit: entitlement.image_generation_limit === null || entitlement.image_generation_limit === undefined ? null : Number(entitlement.image_generation_limit),
         maxTeamMembers: entitlement.max_team_members === null || entitlement.max_team_members === undefined ? null : Number(entitlement.max_team_members),
         creditsPerBuild: Number(entitlement.credits_per_build ?? 5),
-        creditsPerChat: Number(entitlement.credits_per_chat ?? 0.2),
+        creditsPerChat: 0.2,
         creditsPerImage: Number(entitlement.credits_per_image ?? 2),
         creditExpirationDays: entitlement.credit_expiration_days === null || entitlement.credit_expiration_days === undefined ? null : Number(entitlement.credit_expiration_days),
         resetSchedule: entitlement.reset_schedule ?? 'monthly',
