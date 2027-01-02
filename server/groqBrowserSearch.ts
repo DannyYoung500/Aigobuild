@@ -98,7 +98,7 @@ export async function completeGroqBrowserSearch(input: {
       const delta = chunk.choices?.[0]?.delta;
       if (typeof delta?.content === 'string') text += delta.content;
       if (Array.isArray(delta?.executed_tools)) {
-        const nextSources = extractGroqSearchSources(delta.executed_tools, 8);
+        const nextSources = extractGroqSearchSources(delta.executed_tools, 12);
         if (nextSources.length > 0) {
           const merged = [...sources, ...nextSources];
           const seen = new Set<string>();
@@ -106,7 +106,7 @@ export async function completeGroqBrowserSearch(input: {
             if (seen.has(source.url)) return false;
             seen.add(source.url);
             return true;
-          }).slice(0, 8);
+          }).slice(0, 12);
           if (sources.length > lastSourceCount) {
             lastSourceCount = sources.length;
             input.onSources?.(sources);
