@@ -909,7 +909,7 @@ export function WorkspacePage() {
             setActiveRoutedMeta(meta);
           },
           onSources: (sources: WebSearchSource[]) => {
-            const unique = sources.filter((source, index, all) => all.findIndex((item) => item.url === source.url) === index).slice(0, 8);
+            const unique = sources.filter((source, index, all) => all.findIndex((item) => item.url === source.url) === index).slice(0, 12);
             streamSearchSourcesRef.current = unique;
             setStreamSearchSources(unique);
           },
