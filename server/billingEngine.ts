@@ -1331,7 +1331,7 @@ export function checkCreditAndModelEntitlement(input: {
       ? entitlements.creditsPerBuild
       : input.feature === 'image_gen'
       ? entitlements.creditsPerImage
-      : entitlements.creditsPerChat;
+      : 0.2;
 
   if (
     Array.isArray(input.plan.allowedModels) &&
@@ -1574,7 +1574,7 @@ export function getCreditPolicy(settings: BillingSettingsRecord | null | undefin
     ...cur,
     build: { ...base.build, ...cur.build },
     edit: { ...base.edit, ...cur.edit },
-    chat: { ...base.chat, ...cur.chat },
+    chat: { ...base.chat, ...cur.chat, simple: 0.2, technical: 0.2, codeExplanation: 0.2, complexCode: 0.2, largeAnalysis: 0.2 },
     fixError: { ...base.fixError, ...cur.fixError },
     imageStudio: { ...base.imageStudio, ...cur.imageStudio },
     videoStudio: { ...base.videoStudio, ...cur.videoStudio },
@@ -1704,7 +1704,7 @@ export function getWalletBuckets(balance: UsageBalanceRecord | null): {
       : Math.max(0, roundCreditAmount((balance.monthlyAllowance ?? 0) - balance.creditsUsedPeriod));
   const purchasedCredits =
     typeof balance.purchasedCredits === 'number'
-      ? Math.max(0, Math.round(balance.purchasedCredits))
+      ? Math.max(0, roundCreditAmount(balance.purchasedCredits))
       : Math.max(0, roundCreditAmount(balance.bonusCredits ?? 0));
   const availableCredits = Math.max(0, subscriptionCredits + purchasedCredits - reservedCredits);
   return { subscriptionCredits, purchasedCredits, reservedCredits, availableCredits };
