@@ -37,3 +37,44 @@ test('opens the connector catalogue for generic connector requests', () => {
   assert.equal(isConnectorCatalogRequest('I need a connector'), true);
   assert.equal(isConnectorCatalogRequest('What are connectors?'), false);
 });
+
+
+test('all built-in connector catalogue providers can be opened by their display names', () => {
+  const cases: Array<[string, string]> = [
+    ['GitHub', 'github'],
+    ['Vercel', 'vercel'],
+    ['GitLab', 'gitlab'],
+    ['Clerk Auth', 'auth'],
+    ['Supabase', 'supabase'],
+    ['Firebase', 'firebase'],
+    ['Supabase Storage', 'storage'],
+    ['Gmail', 'gmail'],
+    ['Google Drive', 'gdrive'],
+    ['Google Docs', 'gdocs'],
+    ['Google Sheets', 'gsheets'],
+    ['Google Calendar', 'gcalendar'],
+    ['Slack', 'slack'],
+    ['Discord', 'discord'],
+    ['Resend Email', 'email'],
+    ['Notion', 'notion'],
+    ['Linear', 'linear'],
+    ['Trello', 'trello'],
+    ['Groq', 'groq'],
+    ['OpenAI', 'openai'],
+    ['Google Gemini', 'gemini'],
+    ['Anthropic Claude', 'anthropic'],
+    ['Stripe', 'stripe'],
+    ['PayPal', 'paypal'],
+    ['Figma', 'figma'],
+    ['PostHog Analytics', 'analytics'],
+    ['Automation Webhooks', 'automation'],
+  ];
+  for (const [name, providerId] of cases) {
+    assert.equal(getConnectorConnectionIntent('Connect ' + name), providerId, name);
+  }
+});
+
+test('does not treat unrelated requests mentioning a provider as a connection command', () => {
+  assert.equal(getConnectorConnectionIntent('I need help debugging GitHub Actions'), null);
+  assert.equal(getConnectorConnectionIntent('Tell me what Supabase Storage does'), null);
+});
