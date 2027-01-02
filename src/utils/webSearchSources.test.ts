@@ -31,13 +31,13 @@ test('rejects unsafe URLs, malformed results, and duplicate URLs', () => {
 });
 
 test('limits source count and truncates untrusted titles and snippets', () => {
-  const results = Array.from({ length: 12 }, (_, i) => ({
+  const results = Array.from({ length: 15 }, (_, i) => ({
     title: 'T'.repeat(300),
     url: `https://site${i}.example.com/page`,
     content: 'S'.repeat(800),
   }));
   const sources = extractGroqSearchSources([{ search_results: { results } }]);
-  assert.equal(sources.length, 8);
+  assert.equal(sources.length, 12);
   assert.equal(sources[0].title.length, 180);
   assert.equal(sources[0].snippet.length, 320);
 });
