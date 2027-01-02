@@ -1483,9 +1483,10 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
   const catalog = isSupabaseConfigured() ? await loadSupabaseBillingCatalog() : null;
   const customer = billing.customers.find((c) => c.userId === user.uid);
   const subscription = getLatestSubscription(billing, user.uid);
-  const currentPlan = subscription
+  const selectedPlan = subscription
     ? catalog?.plans.find((p) => p.id === subscription.planId) ?? billing.plans.find((p) => p.id === subscription.planId) ?? null
     : getFreePlanOrDefault(catalog?.plans ?? billing.plans);
+  const currentPlan = selectedPlan?.isFree ? getFreePlanOrDefault([selectedPlan]) : selectedPlan;
   const availablePlans = catalog?.plans ?? billing.plans
     .filter((p) => p.published && !p.archived)
     .sort((a, b) => a.sortOrder - b.sortOrder);
