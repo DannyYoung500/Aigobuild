@@ -39,6 +39,13 @@ export interface AiStreamActivity {
   message: string;
 }
 
+export interface WebSearchSource {
+  title: string;
+  url: string;
+  snippet: string;
+  domain: string;
+}
+
 export interface StreamChatParams {
   mode: AiMode;
   provider?: AiProvider;
@@ -58,6 +65,7 @@ export interface StreamChatParams {
   signal?: AbortSignal;
   onMeta?: (meta: AiStreamMeta) => void;
   onActivity?: (activity: AiStreamActivity) => void;
+  onSources?: (sources: WebSearchSource[]) => void;
   onDelta: (chunk: string) => void;
 }
 
@@ -199,6 +207,7 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
         fallbackAttempt?: number;
         category?: 'thinking' | 'tool';
         message?: string;
+        sources?: WebSearchSource[];
       };
       try {
         event = JSON.parse(jsonStr);
@@ -207,6 +216,8 @@ export async function streamAiChat(params: StreamChatParams): Promise<string> {
       }
       if (event.type === 'activity' && event.category && event.message) {
         params.onActivity?.({ category: event.category, message: event.message });
+      } else if (event.type === 'sources' && Array.isArray(event.sources)) {
+        params.onSources?.(event.sources);
       } else if (event.type === 'meta' && event.provider && event.model) {
         params.onMeta?.({
           provider: event.provider,
