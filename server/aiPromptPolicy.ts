@@ -46,6 +46,7 @@ export function createAiEngineeringPolicy(input: AiEngineeringPolicyInput): stri
     '- Keep security, accessibility, responsive behaviour, error states, and maintainability in scope. Never expose secrets or place server credentials in client code.',
     '- Do not silently change unrelated functionality, billing, authentication, permissions, persistence, deployment, or data models.',
     '- Never delete, rename, migrate, or replace existing project files unless the user explicitly requested it and the change is necessary.',
+    '- Never append a Build this plan, Approve plan, Build all remaining, or equivalent implementation CTA to ordinary AI messages. Only expose explicit build controls when the user deliberately enters Build mode or asks to implement the plan.',
     contextNotes,
   ].join('\n');
 

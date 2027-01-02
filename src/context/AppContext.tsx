@@ -104,6 +104,7 @@ interface AppContextValue {
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (displayName: string, email: string, password: string) => Promise<{ confirmationRequired: boolean }>;
+  resendSignupEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -538,7 +539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (newName: string) => {
       const clean = newName.trim().slice(0, 80);
       if (!user || !clean) return;
-      if (!supabase) throw new Error('Supabase is not configured.');
+      if (!supabase) throw new Error('Account services are temporarily unavailable. Please try again shortly.');
       const { error } = await supabase.auth.updateUser({ data: { display_name: clean } });
       if (error) throw error;
       const { error: profileError } = await supabase.from('profiles')
@@ -608,6 +609,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { confirmationRequired: !data.session };
   }, []);
 
+  const resendSignupEmail = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Account services are temporarily unavailable. Please try again shortly.');
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: window.location.origin + '/login' },
+    });
+    if (error) throw error;
+  }, []);
+
   const logout = useCallback(async () => {
     clearGoogleWorkspaceSession();
     if (!supabase) throw new Error('Supabase is not configured.');
@@ -665,6 +676,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loginWithGoogle,
       loginWithEmail,
       signUpWithEmail,
+      resendSignupEmail,
       logout,
     }),
     [
@@ -701,6 +713,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loginWithGoogle,
       loginWithEmail,
       signUpWithEmail,
+      resendSignupEmail,
       logout,
     ]
   );

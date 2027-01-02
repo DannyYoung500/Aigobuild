@@ -78,7 +78,7 @@ test('buildChatFollowUpSuggestions handles streaming, plan mode, build mode, and
     []
   );
   const planChips = buildChatFollowUpSuggestions({ hasFiles: false, hasErrors: false, lastMode: 'plan', streaming: false });
-  assert.ok(planChips.some((c) => c.id === 'build-from-plan'));
+  assert.equal(planChips.some((c) => /build.*plan/i.test(c.label)), false);
 
   const buildChips = buildChatFollowUpSuggestions({ hasFiles: true, hasErrors: true, lastMode: 'build', streaming: false });
   assert.equal(buildChips[0].id, 'fix-detected-errors');

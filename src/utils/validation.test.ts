@@ -39,11 +39,13 @@ test('validateLoginForm and validatePrompt catch empty inputs', () => {
   assert.equal(validatePrompt('Build an invoice tracker'), null);
 });
 
-test('Supabase auth errors are explained without Firebase-specific guidance', () => {
-  assert.ok(mapAuthError('email_provider_disabled').includes('Supabase Auth'));
-  assert.ok(mapAuthError('signup_disabled').includes('sign-up is disabled'));
+test('authentication errors stay provider-neutral in user-facing messages', () => {
+  assert.doesNotMatch(mapAuthError('email_provider_disabled'), /supabase/i);
+  assert.match(mapAuthError('email_provider_disabled'), /currently unavailable/i);
+  assert.match(mapAuthError('signup_disabled'), /temporarily unavailable/i);
   assert.ok(mapAuthError('email_not_confirmed').includes('confirm your email'));
   assert.match(getAuthErrorMessage({ message: 'Invalid login credentials' }), /Invalid login credentials/i);
+  assert.doesNotMatch(getAuthErrorMessage({ message: 'Supabase is not configured.' }), /supabase/i);
 });
 
 test('filterTemplates filters by category and search query', () => {

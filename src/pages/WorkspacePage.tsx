@@ -43,7 +43,6 @@ import { SidebarNavBody } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { CodeEditor } from '../components/CodeEditor';
 import { DiffReviewModal } from '../components/DiffReviewModal';
-import { PlanChecklistCard } from '../components/PlanChecklistCard';
 import { PreviewPane } from '../components/PreviewPane';
 import { ProjectThumbnail } from '../components/ProjectThumbnail';
 import { RichSelect } from '../components/RichSelect';
@@ -106,7 +105,6 @@ import {
   type ParsedFileBlock,
 } from '../utils/fileParser';
 import { parsePlanMessage } from '../utils/clarificationParser';
-import { buildStepPrompt, extractPlanSteps } from '../utils/planParser';
 import { downloadProjectZip } from '../utils/zipExporter';
 import {
   deleteProjectSnapshot,
@@ -1857,13 +1855,7 @@ export function WorkspacePage() {
                   .slice(idx + 1)
                   .some((m) => m.role === 'user');
                 const hasActiveQuestions = Boolean(parsedPlan?.flow && !hasFollowupUserMessage);
-                const canApprovePlan =
-                  !isUser &&
-                  !researchReply &&
-                  msg.mode === 'plan' &&
-                  !msg.errorMessage &&
-                  idx === messages.length - 1 &&
-                  !hasActiveQuestions;
+                
 
                 return (
                   <article key={msg.id} className={isUser ? 'flex justify-end' : 'space-y-2'}>
@@ -2219,42 +2211,6 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {!isUser && msg.mode === 'plan' && !msg.errorMessage && !researchReply && (() => {
-                          const planSteps = extractPlanSteps(msg.content);
-                          if (planSteps.length === 0) return null;
-                          return (
-                            <PlanChecklistCard
-                              steps={planSteps}
-                              busy={streaming}
-                              onRunStep={(step, completed, total) =>
-                                void sendPrompt(buildStepPrompt(step, completed, total), 'build')
-                              }
-                              onRunAll={(remaining) =>
-                                void sendPrompt(
-                                  `Implement these remaining plan steps cleanly:\n${remaining
-                                    .map((s, i) => `${i + 1}. ${s.title}`)
-                                    .join('\n')}\n\nReturn complete working file blocks.`,
-                                  'build'
-                                )
-                              }
-                            />
-                          );
-                        })()}
-
-                        {canApprovePlan && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void sendPrompt(
-                                'Approved. Build the complete application now according to this plan.',
-                                'build'
-                              )
-                            }
-                            className="h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium hover:opacity-90 transition-opacity"
-                          >
-                            Approve plan &amp; build files
-                          </button>
-                        )}
                       </div>
                     )}
                   </article>
