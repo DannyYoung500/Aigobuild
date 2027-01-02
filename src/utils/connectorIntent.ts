@@ -26,7 +26,7 @@ const PROVIDER_ALIASES: Array<{ id: string; names: string[] }> = [
   { id: 'automation', names: ['automation'] },
 ];
 
-const CONNECT_ACTION = /^(?:please\\s+)?(?:(?:i\\s+(?:want|need)\\s+to|can\\s+you|could\\s+you|would\\s+you)\\s+)?(?:connect|link|set\\s+up|setup|open|show|bring\\s+out|add)\\s+(?:the\\s+)?/i;
+const CONNECT_ACTION = /^(?:please\s+)?(?:(?:i\s+(?:want|need)\s+to|can\s+you|could\s+you|would\s+you)\s+)?(?:connect|link|set\s+up|setup|open|show|bring\s+out|add)\s+(?:the\s+)?/i;
 
 /**
  * Detect a clear request to open a provider's connection screen.
@@ -34,13 +34,18 @@ const CONNECT_ACTION = /^(?:please\\s+)?(?:(?:i\\s+(?:want|need)\\s+to|can\\s+yo
  * link, set up, open, show, or add that named connector.
  */
 export function getConnectorConnectionIntent(message: string): string | null {
-  const text = message.trim().replace(/\\s+/g, ' ');
+  const text = message.trim().replace(/\s+/g, ' ');
   if (!text || text.length > 180) return null;
   const actionMatch = text.match(CONNECT_ACTION);
   if (!actionMatch) return null;
-  const target = text.slice(actionMatch[0].length).toLowerCase().replace(/^(?:(?:my|our|your|the)\\s+)?/, '');
+  const target = text.slice(actionMatch[0].length).toLowerCase().replace(/^(?:(?:my|our|your|the)\s+)?/, '');
   for (const provider of PROVIDER_ALIASES) {
-    if (provider.names.some((name) => target === name || target.startsWith(name + ' ') || target.startsWith(name + '.') || target.startsWith(name + ','))) {
+    if (provider.names.some((name) =>
+      target === name ||
+      target.startsWith(name + ' ') ||
+      target.startsWith(name + '.') ||
+      target.startsWith(name + ',')
+    )) {
       return provider.id;
     }
   }
