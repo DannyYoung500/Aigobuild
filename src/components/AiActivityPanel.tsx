@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, LoaderCircle, Wrench, BrainCircuit } from 'lucide-react';
+import { Check, ChevronDown, LoaderCircle, Wrench, BrainCircuit, CircleAlert, Ban } from 'lucide-react';
 import type { AiStreamActivity } from '../services/aiClient';
 
 interface AiActivityPanelProps {
   activities: AiStreamActivity[];
   isStreaming: boolean;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
 }
 
-export function AiActivityPanel({ activities, isStreaming }: AiActivityPanelProps) {
+export function AiActivityPanel({ activities, isStreaming, status }: AiActivityPanelProps) {
   const [expanded, setExpanded] = useState(true);
 
   useEffect(() => {
@@ -23,11 +24,11 @@ export function AiActivityPanel({ activities, isStreaming }: AiActivityPanelProp
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><BrainCircuit className="h-4 w-4" /></span>
           <span className="min-w-0">
             <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">Thinking</span>
-            <span className="mt-0.5 block truncate text-[11px] text-zinc-500 dark:text-zinc-400">{isStreaming ? activities[activities.length - 1].message : 'Activity completed'}</span>
+            <span className="mt-0.5 block truncate text-[11px] text-zinc-500 dark:text-zinc-400">{isStreaming ? activities[activities.length - 1].message : status === 'failed' ? 'Task stopped because an error occurred' : status === 'cancelled' ? 'Stopped by you' : 'Activity completed'}</span>
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          {isStreaming ? <LoaderCircle className="h-4 w-4 animate-spin text-violet-500" aria-label="Working" /> : <Check className="h-4 w-4 text-emerald-500" aria-label="Completed" />}
+          {isStreaming ? <LoaderCircle className="h-4 w-4 animate-spin text-violet-500" aria-label="Working" /> : status === 'failed' ? <CircleAlert className="h-4 w-4 text-red-500" aria-label="Failed" /> : status === 'cancelled' ? <Ban className="h-4 w-4 text-zinc-500" aria-label="Cancelled" /> : <Check className="h-4 w-4 text-emerald-500" aria-label="Completed" />}
           <ChevronDown className={`h-4 w-4 text-zinc-400 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </span>
       </button>
