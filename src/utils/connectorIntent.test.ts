@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { getConnectorConnectionIntent } from './connectorIntent.ts';
+
+test('routes explicit provider connection requests', () => {
+  assert.equal(getConnectorConnectionIntent('Connect GitHub'), 'github');
+  assert.equal(getConnectorConnectionIntent('Please connect my Supabase account'), null);
+  assert.equal(getConnectorConnectionIntent('Please connect Supabase'), 'supabase');
+  assert.equal(getConnectorConnectionIntent('I want to link Google Drive'), 'gdrive');
+  assert.equal(getConnectorConnectionIntent('Bring out the Slack connector'), 'slack');
+  assert.equal(getConnectorConnectionIntent('Open the Vercel integration'), 'vercel');
+});
+
+test('does not route ordinary coding or information requests', () => {
+  assert.equal(getConnectorConnectionIntent('Build a website with a GitHub link'), null);
+  assert.equal(getConnectorConnectionIntent('What is GitHub?'), null);
+  assert.equal(getConnectorConnectionIntent('Search online for Supabase alternatives'), null);
+  assert.equal(getConnectorConnectionIntent('Connect my website form to the database'), null);
+});
