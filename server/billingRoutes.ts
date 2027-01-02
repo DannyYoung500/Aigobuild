@@ -1480,7 +1480,7 @@ billingRouter.get('/billing/me', requireAuth, async (req: Request, res: Response
   const subscription = getLatestSubscription(billing, user.uid);
   const currentPlan = subscription
     ? catalog?.plans.find((p) => p.id === subscription.planId) ?? billing.plans.find((p) => p.id === subscription.planId) ?? null
-    : catalog?.plans.find((p) => p.isFree) ?? null;
+    : getFreePlanOrDefault(catalog?.plans ?? billing.plans);
   const availablePlans = catalog?.plans ?? billing.plans
     .filter((p) => p.published && !p.archived)
     .sort((a, b) => a.sortOrder - b.sortOrder);
