@@ -1,11 +1,12 @@
 import { isResearchRequest } from '../src/utils/aiIntent.ts';
-
-import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';\nimport { extractGroqSearchSources, type WebSearchSource } from './webSearchSources.ts';
+import type { AiCatalogModel, GroqStreamResult } from './aiRouter.ts';
+import { extractGroqSearchSources, type WebSearchSource } from './webSearchSources.ts';
 
 export interface GroqBrowserSearchResult {
   text: string;
   model: AiCatalogModel;
   result: GroqStreamResult;
+  sources: WebSearchSource[];
 }
 
 /**
@@ -50,7 +51,7 @@ export async function completeGroqBrowserSearch(input: {
         tool_choice: 'auto',
         tools: [{ type: 'browser_search' }],
         messages: [
-          { role: 'system', content: input.systemInstruction + '\\n\\nFor time-sensitive facts or explicit web-search requests, use browser search, verify the sources, and cite them in your answer. For stable facts, answer from your own knowledge without searching.' },
+          { role: 'system', content: input.systemInstruction + '\n\nFor time-sensitive facts or explicit web-search requests, use browser search, verify the sources, and cite them in your answer. For stable facts, answer from your own knowledge without searching.' },
           { role: 'user', content: input.userContent },
         ],
       }),
@@ -65,10 +66,17 @@ export async function completeGroqBrowserSearch(input: {
       throw new Error(`Groq browser search failed (HTTP ${response.status}): ${detail.slice(0, 240)}`);
     }
     const payload = await response.json() as {
-      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }>; executed_tools?: unknown } }>;
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }>;
+          executed_tools?: unknown;
+        };
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
-    const message = payload.choices?.[0]?.message;\n    const content = message?.content;\n    const sources = extractGroqSearchSources(message?.executed_tools);
+    const message = payload.choices?.[0]?.message;
+    const content = message?.content;
+    const sources = extractGroqSearchSources(message?.executed_tools);
     const text = typeof content === 'string'
       ? content.trim()
       : Array.isArray(content)
@@ -93,6 +101,7 @@ export async function completeGroqBrowserSearch(input: {
     return {
       text,
       model,
+      sources,
       result: {
         model: modelId,
         inputTokens: payload.usage?.prompt_tokens ?? 0,
