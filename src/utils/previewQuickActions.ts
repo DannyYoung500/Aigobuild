@@ -176,7 +176,7 @@ export function buildChatFollowUpSuggestions(params: {
   lastMode: AiMode;
   streaming: boolean;
 }): ChatFollowUpSuggestion[] {
-  const { hasFiles, hasErrors, lastMode, streaming } = params;
+  const { hasFiles, hasErrors, streaming } = params;
   if (streaming) return [];
 
   const suggestions: ChatFollowUpSuggestion[] = [];
