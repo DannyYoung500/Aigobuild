@@ -46,3 +46,39 @@ test('ordinary research is not converted into an implementation plan', () => {
   assert.match(policy, /CONVERSATIONAL CHAT BOUNDARY/);
   assert.doesNotMatch(policy, /numbered build sequences/);
 });
+
+
+test('build and edit engineering policies require evidence-based implementation and verification', () => {
+  const buildPolicy = createAiEngineeringPolicy({
+    mode: 'build',
+    operationType: 'build',
+    suppliedFileCount: 3,
+    latestUserMessage: 'Add an export button',
+  });
+  assert.match(buildPolicy, /inspect the relevant implementation, its callers, types, and nearby tests/);
+  assert.match(buildPolicy, /add or update focused regression tests/);
+  assert.match(buildPolicy, /verify both sides of the interaction/);
+  assert.match(buildPolicy, /EXISTING PROJECT PRESERVATION/);
+
+  const editPolicy = createAiEngineeringPolicy({
+    mode: 'build',
+    operationType: 'edit',
+    suppliedFileCount: 2,
+    latestUserMessage: 'Improve the settings form',
+  });
+  assert.match(editPolicy, /EDIT MODE/);
+  assert.match(editPolicy, /smallest complete change/);
+  assert.match(editPolicy, /Report exactly what ran/);
+});
+
+test('fix policy requires root-cause diagnosis and regression coverage', () => {
+  const policy = createAiEngineeringPolicy({
+    mode: 'build',
+    operationType: 'fix_error',
+    suppliedFileCount: 2,
+    latestUserMessage: 'Fix the failing save request',
+  });
+  assert.match(policy, /Diagnose the underlying cause/);
+  assert.match(policy, /regression test/);
+  assert.match(policy, /Do not suppress errors/);
+});
