@@ -712,6 +712,20 @@ export function createApiApp(): express.Express {
             routedBy: 'auto',
             isFree: true,
           });
+          if (searched.sources.length > 0) {
+            writeEvent({ type: 'sources', sources: searched.sources });
+            writeEvent({
+              type: 'activity',
+              category: 'tool',
+              message: `Reviewed ${searched.sources.length} source pages across ${new Set(searched.sources.map((source) => source.domain)).size} websites`,
+            });
+          } else {
+            writeEvent({
+              type: 'activity',
+              category: 'tool',
+              message: 'Search completed; the provider did not return displayable source records',
+            });
+          }
           writeEvent({ type: 'delta', text: searched.text });
         } else {
           outcome = await executeFreeAutoChat({
@@ -722,16 +736,21 @@ export function createApiApp(): express.Express {
             reasoning,
             ownerFreeAllowlist: access.ownerFreeModels,
             onAttemptStart: (candidate, idx) => {
-            writeEvent({
-              type: 'meta',
-              provider: candidate.provider,
-              model: candidate.id,
-              label: candidate.label,
-              routedBy: 'auto',
-              isFree: true,
-              fallbackAttempt: idx,
-            });
-          },
+              writeEvent({
+                type: 'meta',
+                provider: candidate.provider,
+                model: candidate.id,
+                label: candidate.label,
+                routedBy: 'auto',
+                isFree: true,
+                fallbackAttempt: idx,
+              });
+              writeEvent({
+                type: 'activity',
+                category: 'thinking',
+                message: `Generating your response with ${candidate.label}`,
+              });
+            },
             onDelta: (text) => writeEvent({ type: 'delta', text }),
           });
         }
