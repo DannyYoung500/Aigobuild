@@ -10,6 +10,8 @@ test('routes explicit provider connection requests', () => {
   assert.equal(getConnectorConnectionIntent('I want to link Google Drive'), 'gdrive');
   assert.equal(getConnectorConnectionIntent('Bring out the Slack connector'), 'slack');
   assert.equal(getConnectorConnectionIntent('Open the Vercel integration'), 'vercel');
+  assert.equal(getConnectorConnectionIntent('Show me the GitHub connector'), 'github');
+  assert.equal(getConnectorConnectionIntent('Can you connect GitLab?'), 'gitlab');
 });
 
 test('does not route ordinary coding or information requests', () => {
