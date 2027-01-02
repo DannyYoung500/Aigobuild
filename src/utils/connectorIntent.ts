@@ -26,7 +26,7 @@ const PROVIDER_ALIASES: Array<{ id: string; names: string[] }> = [
   { id: 'automation', names: ['automation'] },
 ];
 
-const CONNECT_ACTION = /^(?:please\s+)?(?:(?:i\s+(?:want|need)\s+to|can\s+you|could\s+you|would\s+you)\s+)?(?:connect|link|set\s+up|setup|open|show(?:\s+me)?|bring\s+out|add)\s+(?:the\s+)?/i;
+const CONNECT_ACTION = /^(?:please\s+)?(?:(?:i\s+(?:want|need)\s+to|can\s+you|could\s+you|would\s+you)\s+)?(?:connect|link|set\s+up|setup|open|show(?:\s+me)?|bring\s+out|add)\s+(?:to\s+)?(?:the\s+)?/i;
 
 export function getConnectorConnectionIntent(message: string): string | null {
   const text = message.trim().replace(/\s+/g, ' ');
