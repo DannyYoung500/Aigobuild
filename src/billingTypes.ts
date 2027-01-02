@@ -362,6 +362,7 @@ export interface BillingUsageBalance {
   subscriptionCredits?: number;
   purchasedCredits?: number;
   reservedCredits?: number;
+  availableCredits?: number;
   dailyRequestsUsed: number;
   dailyWindowDate: string;
   imageGenerationsUsed: number;
