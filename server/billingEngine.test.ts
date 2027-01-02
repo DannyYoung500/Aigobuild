@@ -867,6 +867,20 @@ test('default Free entitlement is finite and charges one chat credit and five bu
   assert.equal(freePlan.entitlements.creditsPerChat, 1);
   assert.equal(freePlan.entitlements.creditsPerBuild, 5);
 
+  const legacyFree = {
+    ...freePlan,
+    entitlements: {
+      ...freePlan.entitlements,
+      monthlyAiCredits: 25,
+      dailyAiLimit: 10,
+      creditsPerBuild: 2,
+    },
+  };
+  const normalizedLegacyFree = getFreePlanOrDefault([legacyFree], 'system', Date.UTC(2027, 0, 2));
+  assert.equal(normalizedLegacyFree.entitlements.monthlyAiCredits, 20);
+  assert.equal(normalizedLegacyFree.entitlements.dailyAiLimit, null);
+  assert.equal(normalizedLegacyFree.entitlements.creditsPerBuild, 5);
+
   const now = Date.UTC(2027, 0, 2, 12);
   const balance: UsageBalanceRecord = {
     userId: 'free-user',
