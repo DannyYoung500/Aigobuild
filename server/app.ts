@@ -90,7 +90,7 @@ const ChatRequestSchema = z.object({
   operationType: z.enum(['build', 'edit', 'chat', 'fix_error']).optional(),
   complexity: z.string().trim().max(40).optional(),
   idempotencyKey: z.string().trim().min(6).max(120).optional(),
-  approvedCredits: z.number().int().min(0).max(100000).optional(),
+  approvedCredits: z.number().min(0).max(100000).optional(),
 });
 
 const TitleRequestSchema = z.object({
