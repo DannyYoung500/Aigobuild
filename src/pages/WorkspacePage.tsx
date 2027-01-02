@@ -164,6 +164,7 @@ export function WorkspacePage() {
   const [activeStreamOperationType, setActiveStreamOperationType] = useState<'build' | 'edit' | 'chat' | 'fix_error'>('chat');
   const [streamActivities, setStreamActivities] = useState<AiStreamActivity[]>([]);
   const [completedStreamActivities, setCompletedStreamActivities] = useState<AiStreamActivity[]>([]);
+  const [activityStatus, setActivityStatus] = useState<'running' | 'completed' | 'failed' | 'cancelled'>('completed');
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [loadingProject, setLoadingProject] = useState(false);
@@ -251,7 +252,6 @@ export function WorkspacePage() {
   const [previewUndoToast, setPreviewUndoToast] = useState<{ message: string } | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [expandedBuildIds, setExpandedBuildIds] = useState<Set<string>>(new Set());
-  const [stepsExpanded, setStepsExpanded] = useState(false);
   const [latestDeployment, setLatestDeployment] = useState<{
     url: string | null;
     status: 'draft' | 'deploying' | 'ready' | 'error';
@@ -849,6 +849,7 @@ export function WorkspacePage() {
       streamActivitiesRef.current = [];
       setStreamActivities([]);
       setCompletedStreamActivities([]);
+      setActivityStatus('running');
 
       const aiTask = createAiTask({
         projectId,
@@ -967,6 +968,7 @@ export function WorkspacePage() {
         );
       } catch (err) {
         if (controller.signal.aborted) {
+          setActivityStatus('cancelled');
           const stoppedMsg = await saveProjectMessage(user?.uid ?? null, projectId, {
             role: 'assistant',
             mode: targetMode,
@@ -980,6 +982,7 @@ export function WorkspacePage() {
             { at: Date.now(), level: 'warn', message: 'Generation stopped by user.' }
           );
         } else {
+          setActivityStatus('failed');
           const message = err instanceof Error ? err.message : 'AI request failed.';
           setAiError(message);
           const errMsg = await saveProjectMessage(user?.uid ?? null, projectId, {
@@ -2336,7 +2339,7 @@ export function WorkspacePage() {
                     </div>
                   )}
 
-                  <AiActivityPanel activities={streamActivities} isStreaming />
+                  <AiActivityPanel activities={streamActivities} isStreaming status="running" />
 
                   {mode === 'build' && liveSummary && (
                     <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm px-1">
@@ -2352,7 +2355,7 @@ export function WorkspacePage() {
               );
             })()}
             {!streaming && completedStreamActivities.length > 0 && (
-              <AiActivityPanel activities={completedStreamActivities} isStreaming={false} />
+              <AiActivityPanel activities={completedStreamActivities} isStreaming={false} status={activityStatus} />
             )}
             <div ref={bottomRef} />
             </div>
