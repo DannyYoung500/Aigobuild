@@ -236,7 +236,7 @@ function Router() {
       {page}
     </Suspense>
   );
-}}
+}
 
 export default function App() {
   return (
