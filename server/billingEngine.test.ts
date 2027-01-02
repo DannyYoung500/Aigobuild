@@ -860,11 +860,11 @@ test('model tiering, entitlements, badge injection, and draft seeders match PDF 
 
 
 
-test('default Free entitlement is finite and charges one chat credit and five build credits', () => {
+test('default Free entitlement is finite and charges 0.2 credits per chat and five per build', () => {
   const freePlan = getFreePlanOrDefault([], 'system', Date.UTC(2027, 0, 2));
   assert.equal(freePlan.isFree, true);
   assert.equal(freePlan.entitlements.monthlyAiCredits, 20);
-  assert.equal(freePlan.entitlements.creditsPerChat, 1);
+  assert.equal(freePlan.entitlements.creditsPerChat, 0.2);
   assert.equal(freePlan.entitlements.creditsPerBuild, 5);
 
   const legacyFree = {
@@ -903,7 +903,7 @@ test('default Free entitlement is finite and charges one chat credit and five bu
     nowMs: now,
   });
   assert.equal(chat.allowed, true);
-  assert.equal(chat.creditsRequired, 1);
+  assert.equal(chat.creditsRequired, 0.2);
   assert.equal(chat.creditsRemaining, 1);
 
   const exhausted = checkCreditAndModelEntitlement({
@@ -951,4 +951,55 @@ test('default Free entitlement is finite and charges one chat credit and five bu
   });
   assert.equal(blockedReservation.ok, false);
   assert.equal(blockedReservation.code, 'credits_exhausted');
+});
+
+test('each AI chat response reserves and settles exactly 0.2 credits', () => {
+  const policy = defaultCreditPolicyRules();
+  const estimate = estimateOperationCredits({ policy, operationType: 'chat', complexity: 'simple' });
+  assert.equal(estimate.estimatedCredits, 0.2);
+  const balance: UsageBalanceRecord = {
+    userId: 'fractional-chat-user',
+    planId: 'free',
+    monthlyAllowance: 20,
+    bonusCredits: 0,
+    creditsUsedPeriod: 0,
+    subscriptionCredits: 20,
+    purchasedCredits: 0,
+    reservedCredits: 0,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: '2027-01-02',
+    imageGenerationsUsed: 0,
+    periodStart: Date.UTC(2027, 0, 1),
+    nextResetAt: Date.UTC(2027, 1, 1),
+    updatedAt: Date.UTC(2027, 0, 2),
+  };
+  const reservations: CreditReservationRecord[] = [];
+  const reserved = reserveCreditsAtomic({
+    balance,
+    plan: { ...getFreePlanOrDefault([]), allowedModels: [] },
+    policy,
+    reservations,
+    userId: 'fractional-chat-user',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'fractional-chat-2027-01-02-1',
+    operationType: 'chat',
+    complexity: 'simple',
+    model: 'auto',
+    amount: estimate.estimatedCredits,
+  });
+  assert.equal(reserved.ok, true);
+  assert.equal(reserved.reservation?.reservedCredits, 0.2);
+  const ledger: UsageLedgerRecord[] = [];
+  const settled = settleCreditReservation({
+    balance,
+    reservation: reserved.reservation!,
+    ledger,
+    policy,
+    makeId: (prefix) => prefix + '_fractional',
+  });
+  assert.equal(settled.chargedCredits, 0.2);
+  assert.equal(balance.creditsUsedPeriod, 0.2);
+  assert.equal(balance.subscriptionCredits, 19.8);
+  assert.equal(ledger[0].creditsDelta, -0.2);
 });
