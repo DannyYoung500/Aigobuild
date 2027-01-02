@@ -1855,13 +1855,6 @@ export function WorkspacePage() {
                   .slice(idx + 1)
                   .some((m) => m.role === 'user');
                 const hasActiveQuestions = Boolean(parsedPlan?.flow && !hasFollowupUserMessage);
-                const canApprovePlan =
-                  !isUser &&
-                  !researchReply &&
-                  msg.mode === 'plan' &&
-                  !msg.errorMessage &&
-                  idx === messages.length - 1 &&
-                  !hasActiveQuestions;
 
                 return (
                   <article key={msg.id} className={isUser ? 'flex justify-end' : 'space-y-2'}>
@@ -2217,20 +2210,6 @@ export function WorkspacePage() {
                           </div>
                         )}
 
-                        {canApprovePlan && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void sendPrompt(
-                                'Approved. Build the complete application now according to this plan.',
-                                'build'
-                              )
-                            }
-                            className="h-9 px-4 rounded-lg bg-[#09090b] dark:bg-[#fafafa] text-[#fafafa] dark:text-[#09090b] text-xs font-medium hover:opacity-90 transition-opacity"
-                          >
-                            Approve plan &amp; build files
-                          </button>
-                        )}
                       </div>
                     )}
                   </article>
