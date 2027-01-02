@@ -1272,6 +1272,17 @@ export function verifyPaystackWebhookSignature(input: {
   }
 }
 
+export function getFreePlanOrDefault(
+  plans: BillingPlanRecord[],
+  actorEmail = 'system',
+  nowMs = Date.now()
+): BillingPlanRecord {
+  const configuredFreePlan = plans.find((plan) => plan.isFree && !plan.archived);
+  if (configuredFreePlan) return configuredFreePlan;
+
+  let sequence = 0;
+  return buildSpecDraftPlans(actorEmail, nowMs, (prefix) => prefix + '_free_default_' + (++sequence))[0];
+}
 export function checkCreditAndModelEntitlement(input: {
   plan: BillingPlanRecord | null;
   balance: UsageBalanceRecord | null;
