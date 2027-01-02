@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { AlertCircle, ArrowLeft, Loader2, MailCheck } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { ProviderLogo } from '../components/ProviderLogo';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../lib/supabase';
 import { getAuthErrorMessage, validateLoginForm, validateSignUpForm } from '../utils/validation';
 import landingHeroMonolith from '../assets/images/landing_hero_monolith_1798392391317.jpg';
 
@@ -17,6 +18,18 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldown((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   const isSignUp = mode === 'signup';
 
@@ -36,7 +49,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       if (isSignUp) {
         const result = await signUpWithEmail(displayName, email, password);
         if (result.confirmationRequired) {
-          setFormNotice('Your account has been created. Check your inbox for the Supabase confirmation link, then return here to sign in.');
+          setVerificationEmail(email.trim());
+          setResendCooldown(60);
           setPassword('');
           setConfirmPassword('');
           return;
@@ -49,6 +63,27 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       setFormError(getAuthErrorMessage(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!supabase || !verificationEmail || resendCooldown > 0 || resending) return;
+    setResending(true);
+    setResendMessage(null);
+    setFormError(null);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: verificationEmail,
+        options: { emailRedirectTo: window.location.origin + '/login' },
+      });
+      if (error) throw error;
+      setResendCooldown(60);
+      setResendMessage('A new confirmation email has been sent.');
+    } catch {
+      setFormError('We couldn’t resend the email right now. Please wait a moment and try again.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -66,6 +101,62 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   };
 
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  if (verificationEmail) {
+    return (
+      <main className="min-h-screen bg-[#09090b] text-[#fafafa] flex items-center justify-center px-5 py-10">
+        <section className="w-full max-w-md rounded-3xl border border-zinc-800 bg-[#111113] px-6 py-9 sm:px-9 sm:py-10 text-center shadow-[0_24px_90px_rgba(0,0,0,0.55)] aigo-pop-in">
+          <div className="flex justify-center mb-7">
+            <div className="inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
+              <BrandMark size={22} />
+              <span>AigoBuild</span>
+            </div>
+          </div>
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full border border-violet-400/30 bg-violet-500/10 shadow-[0_0_42px_rgba(139,92,246,0.24)]">
+            <MailCheck className="h-8 w-8 text-violet-300" strokeWidth={1.7} />
+          </div>
+          <h1 className="font-display text-2xl sm:text-[1.7rem] font-semibold tracking-[-0.03em]">
+            Verify your email to start building
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-zinc-400">
+            Your AIgoBuild account has been created. We've sent a confirmation link to your email address. Click the link to activate your account, then sign in to access your workspace.
+          </p>
+          <div className="mt-6 inline-flex max-w-full items-center rounded-full border border-zinc-700 bg-zinc-900 px-4 py-2 text-sm text-zinc-200">
+            <span className="truncate">{verificationEmail}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => { window.location.href = 'mailto:'; }}
+            className="mt-7 flex h-11 w-full items-center justify-center rounded-xl bg-[#fafafa] px-4 text-sm font-semibold text-[#09090b] transition-colors hover:bg-zinc-200"
+          >
+            Open email app
+          </button>
+          <p className="mt-6 text-xs leading-5 text-zinc-400">
+            Didn't receive the email? Check your spam folder or resend it.
+          </p>
+          <div className="mt-2 min-h-6 text-sm">
+            <button
+              type="button"
+              onClick={() => void handleResendConfirmation()}
+              disabled={resendCooldown > 0 || resending}
+              className="font-medium text-violet-300 underline underline-offset-4 transition-colors hover:text-violet-200 disabled:cursor-not-allowed disabled:text-zinc-500 disabled:no-underline"
+            >
+              {resending ? 'Sending…' : resendCooldown > 0 ? `Resend email in ${resendCooldown}s` : 'Resend email'}
+            </button>
+          </div>
+          {resendMessage && <p role="status" className="mt-2 text-xs text-emerald-300">{resendMessage}</p>}
+          {formError && <p role="alert" className="mt-2 text-xs text-rose-300">{formError}</p>}
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="mt-8 text-sm text-zinc-400 transition-colors hover:text-[#fafafa]"
+          >
+            Back to sign in
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#fafafa] flex flex-col lg:grid lg:grid-cols-12">
