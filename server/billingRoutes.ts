@@ -777,9 +777,9 @@ export function checkUserAiEntitlement(input: {
   feature: 'ai_build' | 'ai_chat' | 'image_gen';
 }): ReturnType<typeof checkCreditAndModelEntitlement> {
   const billing = getBilling(readStore());
+  const policy = getCreditPolicy(billing.settings);
   const { plan, balance } = getActivePlanAndBalanceForUser(input.userId);
-  if (!plan) {
-    const policy = getCreditPolicy(billing.settings);
+  if (!plan || plan.isFree) {
     if (input.requestedModel !== 'auto' && !policy.modelTiers.freeModels.includes(input.requestedModel)) {
       return {
         allowed: false,
@@ -789,10 +789,10 @@ export function checkUserAiEntitlement(input: {
         creditsRemaining: null,
       };
     }
-    const freePlan = getFreePlanOrDefault(billing.plans);
+    const freePlan = plan ? getFreePlanOrDefault([plan]) : getFreePlanOrDefault(billing.plans);
     const freeBalance = isSupabaseConfigured()
       ? null
-      : billing.usageBalances.find((item) => item.userId === input.userId) ?? null;
+      : balance ?? billing.usageBalances.find((item) => item.userId === input.userId) ?? null;
     // The free tier has a finite monthly credit wallet; Auto remains allowed but cannot fall back to paid models.
     return checkCreditAndModelEntitlement({
       plan: { ...freePlan, allowedModels: [] },
@@ -828,7 +828,7 @@ export function consumeAiCredits(input: {
       : getFreePlanOrDefault(billing.plans);
     if (!plan) return;
     const policy = getCreditPolicy(billing.settings);
-    const effectivePlan = hasActiveSubscription ? plan : { ...plan, allowedModels: [] };
+    const effectivePlan = !hasActiveSubscription || plan.isFree ? { ...plan, allowedModels: [] } : plan;
     if (!isModelAllowedForPlan({ plan: effectivePlan, requestedModel: input.model, policy }).allowed) return;
     const bal = ensureUsageBalanceForPlan(billing, input.userId, effectivePlan, false);
     const cost =
@@ -1009,8 +1009,9 @@ export async function reserveUserAiCredits(input: {
       const billing = getBilling(readStore());
       const active = getActivePlanAndBalanceForUser(input.userId);
       const policy = getCreditPolicy(billing.settings);
-      const modelAllowed = active.plan
-        ? isModelAllowedForPlan({ plan: active.plan, requestedModel: input.model, policy }).allowed
+      const modelPlan = active.plan?.isFree ? { ...active.plan, allowedModels: [] } : active.plan;
+      const modelAllowed = modelPlan
+        ? isModelAllowedForPlan({ plan: modelPlan, requestedModel: input.model, policy }).allowed
         : input.model === 'auto' || policy.modelTiers.freeModels.includes(input.model);
       if (!modelAllowed) {
         return {
@@ -1637,7 +1638,7 @@ billingRouter.post('/billing/estimate', requireAuth, (req: Request, res: Respons
     upscale: parsed.data.upscale,
     backgroundRemoval: parsed.data.backgroundRemoval,
   });
-  const modelPlan = plan ? effectivePlan : { ...effectivePlan, allowedModels: [] };
+  const modelPlan = !plan || plan.isFree ? { ...effectivePlan, allowedModels: [] } : effectivePlan;
   const modelCheck = isModelAllowedForPlan({ plan: modelPlan, requestedModel: parsed.data.model, policy });
   const freeAllowance = effectivePlan.entitlements.monthlyAiCredits ?? 20;
   const wallet = effectiveBalance
