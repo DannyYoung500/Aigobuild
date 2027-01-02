@@ -42,6 +42,7 @@ import {
 import { SidebarNavBody } from '../components/AppShell';
 import { BrandMark } from '../components/BrandMark';
 import { AiActivityPanel } from '../components/AiActivityPanel';
+import { WebSearchSources } from '../components/WebSearchSources';
 import { CodeEditor } from '../components/CodeEditor';
 import { DiffReviewModal } from '../components/DiffReviewModal';
 import { PlanChecklistCard } from '../components/PlanChecklistCard';
@@ -66,6 +67,7 @@ import {
   type AiProviderStatus,
   type AiStreamMeta,
   type AiStreamActivity,
+  type WebSearchSource,
   type ToolContextItem,
 } from '../services/aiClient';
 import { ProviderLogo } from '../components/ProviderLogo';
@@ -165,6 +167,7 @@ export function WorkspacePage() {
   const [streamActivities, setStreamActivities] = useState<AiStreamActivity[]>([]);
   const [completedStreamActivities, setCompletedStreamActivities] = useState<AiStreamActivity[]>([]);
   const [activityStatus, setActivityStatus] = useState<'running' | 'completed' | 'failed' | 'cancelled'>('completed');
+  const [streamSearchSources, setStreamSearchSources] = useState<WebSearchSource[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [loadingProject, setLoadingProject] = useState(false);
@@ -261,6 +264,7 @@ export function WorkspacePage() {
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamActivitiesRef = useRef<AiStreamActivity[]>([]);
+  const streamSearchSourcesRef = useRef<WebSearchSource[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pendingQuickLabelRef = useRef<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
@@ -850,6 +854,8 @@ export function WorkspacePage() {
       setStreamActivities([]);
       setCompletedStreamActivities([]);
       setActivityStatus('running');
+      streamSearchSourcesRef.current = [];
+      setStreamSearchSources([]);
 
       const aiTask = createAiTask({
         projectId,
@@ -902,6 +908,11 @@ export function WorkspacePage() {
           onMeta: (meta) => {
             setActiveRoutedMeta(meta);
           },
+          onSources: (sources: WebSearchSource[]) => {
+            const unique = sources.filter((source, index, all) => all.findIndex((item) => item.url === source.url) === index).slice(0, 12);
+            streamSearchSourcesRef.current = unique;
+            setStreamSearchSources(unique);
+          },
           onActivity: (activity: AiStreamActivity) => {
             const nextActivities = appendAiActivity(streamActivitiesRef.current, activity);
             streamActivitiesRef.current = nextActivities;
@@ -952,6 +963,7 @@ export function WorkspacePage() {
           mode: targetMode,
           content: assistantContent || 'No response text was returned by the model.',
           filePaths: savedPaths,
+          webSources: streamSearchSourcesRef.current.length > 0 ? streamSearchSourcesRef.current : undefined,
         });
         setMessages((prev) => [...prev, assistantMsg]);
         updateAiTask(
@@ -2000,6 +2012,8 @@ export function WorkspacePage() {
                           </div>
                         ) : null}
 
+                        {msg.webSources && msg.webSources.length > 0 && <WebSearchSources sources={msg.webSources} />}
+
                         {msg.filePaths.length > 0 && (() => {
                           const isLatestBuild = msg.id === lastBuildMsgId;
                           const isExpanded = expandedBuildIds.has(msg.id);
@@ -2340,6 +2354,7 @@ export function WorkspacePage() {
                   )}
 
                   <AiActivityPanel activities={streamActivities} isStreaming status="running" />
+                  <WebSearchSources sources={streamSearchSources} />
 
                   {mode === 'build' && liveSummary && (
                     <div className="aigo-prose text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap text-xs sm:text-sm px-1">

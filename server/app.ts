@@ -691,17 +691,26 @@ export function createApiApp(): express.Express {
           candidate.id === 'openai/gpt-oss-20b' || candidate.id === 'openai/gpt-oss-120b'
         );
         let outcome: AutoRoutingOutcome;
+        let autoTextStarted = false;
         if (searchModel && (task === 'chat' || task === 'plan')) {
           writeEvent({
             type: 'activity',
             category: 'tool',
             message: 'Searching the web for current information and checking sources',
           });
+          let streamedSearchSources = false;
           const searched = await completeGroqBrowserSearch({
             apiKey: groqKey,
             modelId: searchModel.id as 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b',
             systemInstruction,
             userContent,
+            onSources: (sources) => {
+              streamedSearchSources = true;
+              writeEvent({ type: 'sources', sources });
+            },
+            onActivity: (message) => {
+              writeEvent({ type: 'activity', category: 'tool', message });
+            },
           });
           outcome = { model: searched.model, result: searched.result, attempts: [] };
           writeEvent({
@@ -712,6 +721,20 @@ export function createApiApp(): express.Express {
             routedBy: 'auto',
             isFree: true,
           });
+          if (searched.sources.length > 0 && !streamedSearchSources) {
+            writeEvent({ type: 'sources', sources: searched.sources });
+            writeEvent({
+              type: 'activity',
+              category: 'tool',
+              message: `Reviewed ${searched.sources.length} source pages across ${new Set(searched.sources.map((source) => source.domain)).size} websites`,
+            });
+          } else if (searched.sources.length === 0) {
+            writeEvent({
+              type: 'activity',
+              category: 'tool',
+              message: 'Search completed; the provider did not return displayable source records',
+            });
+          }
           writeEvent({ type: 'delta', text: searched.text });
         } else {
           outcome = await executeFreeAutoChat({
@@ -722,17 +745,32 @@ export function createApiApp(): express.Express {
             reasoning,
             ownerFreeAllowlist: access.ownerFreeModels,
             onAttemptStart: (candidate, idx) => {
-            writeEvent({
-              type: 'meta',
-              provider: candidate.provider,
-              model: candidate.id,
-              label: candidate.label,
-              routedBy: 'auto',
-              isFree: true,
-              fallbackAttempt: idx,
-            });
-          },
-            onDelta: (text) => writeEvent({ type: 'delta', text }),
+              writeEvent({
+                type: 'meta',
+                provider: candidate.provider,
+                model: candidate.id,
+                label: candidate.label,
+                routedBy: 'auto',
+                isFree: true,
+                fallbackAttempt: idx,
+              });
+              writeEvent({
+                type: 'activity',
+                category: 'thinking',
+                message: `Generating your response with ${candidate.label}`,
+              });
+            },
+            onDelta: (text) => {
+              if (!autoTextStarted) {
+                autoTextStarted = true;
+                writeEvent({
+                  type: 'activity',
+                  category: 'thinking',
+                  message: 'Drafting the response from the selected model',
+                });
+              }
+              writeEvent({ type: 'delta', text });
+            },
           });
         }
 
