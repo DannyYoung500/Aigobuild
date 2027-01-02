@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getConnectorConnectionIntent } from './connectorIntent.ts';
+import { getConnectorConnectionIntent, isConnectorCatalogRequest } from './connectorIntent.ts';
 
 test('routes explicit provider connection requests', () => {
   assert.equal(getConnectorConnectionIntent('Connect GitHub'), 'github');
@@ -20,4 +20,12 @@ test('does not route ordinary coding or information requests', () => {
   assert.equal(getConnectorConnectionIntent('What is GitHub?'), null);
   assert.equal(getConnectorConnectionIntent('Search online for Supabase alternatives'), null);
   assert.equal(getConnectorConnectionIntent('Connect my website form to the database'), null);
+});
+
+
+test('opens the connector catalogue for generic connector requests', () => {
+  assert.equal(isConnectorCatalogRequest('Show me the connectors'), true);
+  assert.equal(isConnectorCatalogRequest('Bring out available integrations'), true);
+  assert.equal(isConnectorCatalogRequest('Connect one of the tools'), true);
+  assert.equal(isConnectorCatalogRequest('What are connectors?'), false);
 });
