@@ -479,6 +479,8 @@ function ensureUsageBalanceForPlan(
       ? now + DAY_MS
       : plan.entitlements.resetSchedule === 'never'
       ? now + 3650 * DAY_MS
+      : plan.isFree
+      ? Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1)
       : now + 30 * DAY_MS;
 
   if (!bal) {
