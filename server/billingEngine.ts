@@ -1282,10 +1282,31 @@ export function getFreePlanOrDefault(
   nowMs = Date.now()
 ): BillingPlanRecord {
   const configuredFreePlan = plans.find((plan) => plan.isFree && !plan.archived);
-  if (configuredFreePlan) return configuredFreePlan;
-
   let sequence = 0;
-  return buildSpecDraftPlans(actorEmail, nowMs, (prefix) => prefix + '_free_default_' + (++sequence))[0];
+  const plan = configuredFreePlan ??
+    buildSpecDraftPlans(actorEmail, nowMs, (prefix) => prefix + '_free_default_' + (++sequence))[0];
+
+  // Keep the Free tier aligned with the platform's approved wallet rules even when
+  // an older draft plan is still present in the local store or billing catalogue.
+  return {
+    ...plan,
+    isFree: true,
+    priceMonthlyCents: 0,
+    priceAnnualCents: 0,
+    entitlements: {
+      ...plan.entitlements,
+      monthlyAiCredits: 20,
+      dailyAiLimit: null,
+      creditsPerBuild: 5,
+      creditsPerChat: 1,
+      creditExpirationDays: 30,
+      resetSchedule: 'monthly',
+      publishedBadgeRequired: true,
+      githubSyncIncluded: false,
+      modelTier: 'free',
+      rolloverMonths: 0,
+    },
+  };
 }
 export function checkCreditAndModelEntitlement(input: {
   plan: BillingPlanRecord | null;
