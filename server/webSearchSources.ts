@@ -18,7 +18,7 @@ function cleanText(value: unknown, maxLength: number): string {
 }
 
 /** Extract only provider-returned search results; never infer sources from model prose. */
-export function extractGroqSearchSources(executedTools: unknown, limit = 8): WebSearchSource[] {
+export function extractGroqSearchSources(executedTools: unknown, limit = 12): WebSearchSource[] {
   if (!Array.isArray(executedTools)) return [];
   const sources: WebSearchSource[] = [];
   const seen = new Set<string>();
