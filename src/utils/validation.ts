@@ -107,6 +107,7 @@ export function getAuthErrorMessage(error: unknown): string {
     if (typeof candidate.message === 'string' && candidate.message.trim()) {
       const message = candidate.message.trim();
       const normalized = message.toLowerCase();
+      if (normalized.includes('supabase')) return 'Account services are temporarily unavailable. Please try again shortly.';
       if (normalized.includes('email provider') && normalized.includes('disabled')) return mapAuthError('email_provider_disabled');
       if (normalized.includes('signups') && normalized.includes('disabled')) return mapAuthError('signup_disabled');
       if (normalized.includes('email not confirmed')) return mapAuthError('email_not_confirmed');
