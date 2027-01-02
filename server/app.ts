@@ -691,6 +691,7 @@ export function createApiApp(): express.Express {
           candidate.id === 'openai/gpt-oss-20b' || candidate.id === 'openai/gpt-oss-120b'
         );
         let outcome: AutoRoutingOutcome;
+        let autoTextStarted = false;
         if (searchModel && (task === 'chat' || task === 'plan')) {
           writeEvent({
             type: 'activity',
@@ -751,7 +752,17 @@ export function createApiApp(): express.Express {
                 message: `Generating your response with ${candidate.label}`,
               });
             },
-            onDelta: (text) => writeEvent({ type: 'delta', text }),
+            onDelta: (text) => {
+              if (!autoTextStarted) {
+                autoTextStarted = true;
+                writeEvent({
+                  type: 'activity',
+                  category: 'thinking',
+                  message: 'Drafting the response from the selected model',
+                });
+              }
+              writeEvent({ type: 'delta', text });
+            },
           });
         }
 
