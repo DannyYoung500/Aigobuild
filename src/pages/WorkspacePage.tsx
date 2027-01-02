@@ -1693,7 +1693,7 @@ export function WorkspacePage() {
                 : null;
             const estCost = mode === 'build'
               ? activePlan?.entitlements.creditsPerBuild ?? 5
-              : activePlan?.entitlements.creditsPerChat ?? 0.2;
+              : 0.2;
             const lowBalance = remaining !== null && remaining <= 10;
             return (
               <div className="px-3 sm:px-4 h-10 lg:h-9 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#09090b] lg:dark:bg-[#0b0b0d] flex items-center justify-between gap-2 text-xs shrink-0">
