@@ -26,13 +26,8 @@ const PROVIDER_ALIASES: Array<{ id: string; names: string[] }> = [
   { id: 'automation', names: ['automation'] },
 ];
 
-const CONNECT_ACTION = /^(?:please\s+)?(?:(?:i\s+(?:want|need)\s+to|can\s+you|could\s+you|would\s+you)\s+)?(?:connect|link|set\s+up|setup|open|show|bring\s+out|add)\s+(?:the\s+)?/i;
+const CONNECT_ACTION = /^(?:please\s+)?(?:(?:i\s+(?:want|need)\s+to|can\s+you|could\s+you|would\s+you)\s+)?(?:connect|link|set\s+up|setup|open|show(?:\s+me)?|bring\s+out|add)\s+(?:the\s+)?/i;
 
-/**
- * Detect a clear request to open a provider's connection screen.
- * Returns a catalogue provider ID only when the user explicitly asks to connect,
- * link, set up, open, show, or add that named connector.
- */
 export function getConnectorConnectionIntent(message: string): string | null {
   const text = message.trim().replace(/\s+/g, ' ');
   if (!text || text.length > 180) return null;
@@ -40,12 +35,11 @@ export function getConnectorConnectionIntent(message: string): string | null {
   if (!actionMatch) return null;
   const target = text.slice(actionMatch[0].length).toLowerCase().replace(/^(?:(?:my|our|your|the)\s+)?/, '');
   for (const provider of PROVIDER_ALIASES) {
-    if (provider.names.some((name) =>
-      target === name ||
-      target.startsWith(name + ' ') ||
-      target.startsWith(name + '.') ||
-      target.startsWith(name + ',')
-    )) {
+    if (provider.names.some((name) => {
+      if (!target.startsWith(name)) return false;
+      const next = target[name.length];
+      return next === undefined || /[\s.,!?]/.test(next);
+    })) {
       return provider.id;
     }
   }
