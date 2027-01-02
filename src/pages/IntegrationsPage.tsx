@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -75,6 +75,7 @@ export function IntegrationsPage() {
 
   // Connected-app settings / connect workflow view
   const [detailProviderId, setDetailProviderId] = useState<string | null>(null);
+  const lastAutoOpenedProviderId = useRef<string | null>(null);
   const [activeConnectorId, setActiveConnectorId] = useState<string | null>(null);
   const [addAccountMode, setAddAccountMode] = useState(false);
 
@@ -246,20 +247,25 @@ export function IntegrationsPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Deep-link from an AI connector request (for example, "connect GitHub").
-  // Reuse the same provider setup form and credential verification flow as the Integrations catalogue.
+  // Deep-link from an AI connector request after both the catalogue and account list load.
+  // Open each requested provider once so background refreshes cannot reset an active setup form.
   useEffect(() => {
     const requestedProviderId = route.connectorProviderId;
-    if (!requestedProviderId || catalog.length === 0) return;
+    if (!requestedProviderId) {
+      lastAutoOpenedProviderId.current = null;
+      return;
+    }
+    if (loading || catalog.length === 0 || lastAutoOpenedProviderId.current === requestedProviderId) return;
     const item = catalog.find((provider) => provider.id === requestedProviderId);
+    lastAutoOpenedProviderId.current = requestedProviderId;
     if (item) {
       openProvider(item);
     } else {
       setLoadError('That connector is not available in this workspace.');
     }
-    // openProvider is a local state initializer; route/catalog changes are the intended triggers.
+    // openProvider is a local state initializer; route/catalog/loading changes are the intended triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route.connectorProviderId, catalog, connectors]);
+  }, [route.connectorProviderId, catalog, loading]);
 
   const handleConnectSubmit = async (e: FormEvent) => {
     e.preventDefault();
