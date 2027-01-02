@@ -1334,7 +1334,9 @@ export function WorkspacePage() {
                 const bonusCredits = bal?.bonusCredits ?? 0;
                 const totalAvailable = monthlyLimit !== null ? monthlyLimit + bonusCredits : null;
                 const creditsRemaining =
-                  totalAvailable !== null
+                  typeof bal?.availableCredits === 'number'
+                    ? bal.availableCredits
+                    : totalAvailable !== null
                     ? Math.max(0, totalAvailable - (bal?.creditsUsedPeriod ?? 0))
                     : null;
                 const creditsPct =
@@ -1686,7 +1688,9 @@ export function WorkspacePage() {
             const monthlyLimit = bal?.monthlyAllowance ?? activePlan?.entitlements.monthlyAiCredits ?? (user ? 20 : null);
             const totalAvailable = monthlyLimit !== null ? monthlyLimit + (bal?.bonusCredits ?? 0) : null;
             const remaining =
-              totalAvailable !== null
+              typeof bal?.availableCredits === 'number'
+                ? bal.availableCredits
+                : totalAvailable !== null
                 ? Math.max(0, totalAvailable - (bal?.creditsUsedPeriod ?? 0))
                 : null;
             const estCost = mode === 'build'
