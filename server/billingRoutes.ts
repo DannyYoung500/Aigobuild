@@ -1124,7 +1124,7 @@ export async function reserveUserAiCredits(input: {
     }
 
     const policy = getCreditPolicy(billing.settings);
-    const effectivePlan = hasActiveSubscription ? plan : { ...plan, allowedModels: [] };
+    const effectivePlan = !hasActiveSubscription || plan.isFree ? { ...plan, allowedModels: [] } : plan;
     const modelAllowed = isModelAllowedForPlan({ plan: effectivePlan, requestedModel: input.model, policy }).allowed;
     if (!modelAllowed) {
       return {
