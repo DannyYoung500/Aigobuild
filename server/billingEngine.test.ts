@@ -897,4 +897,40 @@ test('default Free entitlement is finite and charges one chat credit and five bu
   });
   assert.equal(exhausted.allowed, false);
   assert.equal(exhausted.code, 'credits_exhausted');
+
+  const reservation = reserveCreditsAtomic({
+    balance: { ...balance, creditsUsedPeriod: 15, reservedCredits: 0 },
+    plan: { ...freePlan, allowedModels: [] },
+    policy: defaultCreditPolicyRules(),
+    reservations: [],
+    userId: 'free-user',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'free-build-jan-2027',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'auto',
+    amount: 5,
+    nowMs: now,
+  });
+  assert.equal(reservation.ok, true);
+  assert.equal(reservation.reservation?.reservedCredits, 5);
+
+  const blockedReservation = reserveCreditsAtomic({
+    balance: { ...balance, creditsUsedPeriod: 20, reservedCredits: 0 },
+    plan: { ...freePlan, allowedModels: [] },
+    policy: defaultCreditPolicyRules(),
+    reservations: [],
+    userId: 'free-user',
+    workspaceId: null,
+    projectId: null,
+    idempotencyKey: 'free-build-exhausted-jan-2027',
+    operationType: 'build',
+    complexity: 'standard',
+    model: 'auto',
+    amount: 5,
+    nowMs: now,
+  });
+  assert.equal(blockedReservation.ok, false);
+  assert.equal(blockedReservation.code, 'credits_exhausted');
 });
