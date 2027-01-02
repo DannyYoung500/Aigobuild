@@ -4,7 +4,8 @@ import { getConnectorConnectionIntent } from './connectorIntent.ts';
 
 test('routes explicit provider connection requests', () => {
   assert.equal(getConnectorConnectionIntent('Connect GitHub'), 'github');
-  assert.equal(getConnectorConnectionIntent('Please connect my Supabase account'), null);
+  assert.equal(getConnectorConnectionIntent('Connect my GitHub account'), 'github');
+  assert.equal(getConnectorConnectionIntent('Please connect my Supabase account'), 'supabase');
   assert.equal(getConnectorConnectionIntent('Please connect Supabase'), 'supabase');
   assert.equal(getConnectorConnectionIntent('I want to link Google Drive'), 'gdrive');
   assert.equal(getConnectorConnectionIntent('Bring out the Slack connector'), 'slack');
