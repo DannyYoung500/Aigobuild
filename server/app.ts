@@ -18,7 +18,7 @@ import {
 } from './aiRouter.ts';
 import { createAiEngineeringPolicy } from './aiPromptPolicy.ts';
 import { completeGroqBrowserSearch, shouldUseWebSearch } from './groqBrowserSearch.ts';
-import { isConversationalTurn } from '../src/utils/aiIntent.ts';
+import { isConversationalTurn, isResearchFollowUp } from '../src/utils/aiIntent.ts';
 import { getGeminiStepActivity, sanitizeAiActivitySummary } from './aiActivity.ts';
 import { registerAuthHooks, tryExtractAuth } from './auth.ts';
 import {
@@ -104,9 +104,9 @@ Do not invent work, progress, tool use, file inspection, or completed actions. D
 
 const PLAN_SYSTEM_INSTRUCTION = `You are AigoBuild, a senior full-stack software architect operating in PLAN mode.
 
-Respond to the user's actual request. Answer ordinary questions directly; do not turn them into project plans. When the user explicitly asks for a project or implementation plan, provide a concise outline of the goal, key user flows, technical approach, important risks or dependencies, and how success will be verified. Use sensible defaults and ask at most one focused clarifying question only when a missing detail prevents a useful plan.
+Respond to the user's actual request and preserve conversational context across turns. Short follow-ups such as “What about TikTok?” refer to the preceding topic; answer that follow-up directly and use web research when the preceding request asked for online research. Answer ordinary questions directly; do not turn them into project plans. When the user explicitly asks for a project or implementation plan, provide a concise outline of the goal, key user flows, technical approach, important risks or dependencies, and how success will be verified. Use sensible defaults and ask at most one focused clarifying question only when a missing detail prevents a useful plan.
 
-Do not automatically generate file trees, exact file paths, implementation checklists, numbered build sequences, approval prompts, or long task breakdowns. Include those details only when the user explicitly asks for that level of planning. Do not emit <<<CLARIFICATION_QUESTIONS>>> JSON blocks or <<<FILE ...>>> code blocks in Plan mode. Keep the response focused, practical, and free of filler.`;
+Never generate implementation checklists, numbered build sequences, approval prompts, file trees, or technical architecture for ordinary questions or research. Do not automatically generate file trees, exact file paths, implementation checklists, numbered build sequences, approval prompts, or long task breakdowns. Include those details only when the user explicitly asks for that level of planning. Do not emit <<<CLARIFICATION_QUESTIONS>>> JSON blocks or <<<FILE ...>>> code blocks in Plan mode. Keep the response focused, practical, and free of filler.`;
 
 const BUILD_SYSTEM_INSTRUCTION = `You are AigoBuild, a principal product designer and senior full-stack engineer operating in BUILD mode.
 
@@ -542,7 +542,7 @@ export function createApiApp(): express.Express {
     const effectiveOp = operationType ?? (mode === 'build' ? 'build' : 'chat');
     const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
     const conversationalTurn = isConversationalTurn(latestUserMessage);
-    const researchTurn = shouldUseWebSearch(latestUserMessage);
+    const researchTurn = shouldUseWebSearch(latestUserMessage) || isResearchFollowUp(messages);
     // Research is a conversational task, even when the workspace toggle is set to Plan.
     // Plan mode is reserved for actual project planning, not web research or capability questions.
     const assistantMode: 'chat' | 'plan' | 'build' =
