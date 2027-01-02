@@ -1673,7 +1673,7 @@ billingRouter.post('/billing/reservations', requireAuth, async (req: Request, re
     model: z.string().trim().min(1).max(80).optional().default('gemini-helium'),
     workspaceId: z.string().trim().max(128).nullable().optional().default(null),
     projectId: z.string().trim().max(128).nullable().optional().default(null),
-    approvedCredits: z.number().int().min(0).max(100000).optional(),
+    approvedCredits: z.number().min(0).max(100000).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
