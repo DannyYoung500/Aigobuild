@@ -16,6 +16,7 @@ import {
   estimateOperationCredits,
   formatInvoiceNumber,
   getPlanEntitlementFlags,
+  getFreePlanOrDefault,
   getWalletBuckets,
   injectPublishedBadgeHtml,
   isModelAllowedForPlan,
@@ -853,3 +854,47 @@ test('model tiering, entitlements, badge injection, and draft seeders match PDF 
   assert.ok(escaped.includes('left:14px;'));
 });
 
+
+
+test('default Free entitlement is finite and charges one chat credit and five build credits', () => {
+  const freePlan = getFreePlanOrDefault([], 'system', Date.UTC(2027, 0, 2));
+  assert.equal(freePlan.isFree, true);
+  assert.equal(freePlan.entitlements.monthlyAiCredits, 20);
+  assert.equal(freePlan.entitlements.creditsPerChat, 1);
+  assert.equal(freePlan.entitlements.creditsPerBuild, 5);
+
+  const now = Date.UTC(2027, 0, 2, 12);
+  const balance: UsageBalanceRecord = {
+    userId: 'free-user',
+    planId: freePlan.id,
+    monthlyAllowance: 20,
+    bonusCredits: 0,
+    creditsUsedPeriod: 19,
+    dailyRequestsUsed: 0,
+    dailyWindowDate: new Date(now).toISOString().slice(0, 10),
+    imageGenerationsUsed: 0,
+    periodStart: Date.UTC(2027, 0, 1),
+    nextResetAt: Date.UTC(2027, 1, 1),
+    updatedAt: now,
+  };
+  const chat = checkCreditAndModelEntitlement({
+    plan: { ...freePlan, allowedModels: [] },
+    balance,
+    requestedModel: 'auto',
+    feature: 'ai_chat',
+    nowMs: now,
+  });
+  assert.equal(chat.allowed, true);
+  assert.equal(chat.creditsRequired, 1);
+  assert.equal(chat.creditsRemaining, 1);
+
+  const exhausted = checkCreditAndModelEntitlement({
+    plan: { ...freePlan, allowedModels: [] },
+    balance: { ...balance, creditsUsedPeriod: 20 },
+    requestedModel: 'auto',
+    feature: 'ai_chat',
+    nowMs: now,
+  });
+  assert.equal(exhausted.allowed, false);
+  assert.equal(exhausted.code, 'credits_exhausted');
+});
