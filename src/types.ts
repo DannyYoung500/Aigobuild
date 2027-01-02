@@ -104,6 +104,7 @@ export interface ProjectMessage {
   content: string;
   filePaths: string[];
   screenshots?: ScreenshotAttachment[];
+  webSources?: Array<{ title: string; url: string; snippet: string; domain: string }>;
   errorMessage?: string;
   createdAt: number;
 }
