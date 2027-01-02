@@ -15,6 +15,11 @@ test('routes explicit provider connection requests', () => {
   assert.equal(getConnectorConnectionIntent('Can you connect GitLab?'), 'gitlab');
   assert.equal(getConnectorConnectionIntent('Connect Clerk Auth'), 'auth');
   assert.equal(getConnectorConnectionIntent('Set up Resend Email'), 'email');
+  assert.equal(getConnectorConnectionIntent('I need the GitHub connector'), 'github');
+  assert.equal(getConnectorConnectionIntent('Connect me to Supabase Storage'), 'storage');
+  assert.equal(getConnectorConnectionIntent('Open connector for Google Gemini'), 'gemini');
+  assert.equal(getConnectorConnectionIntent('Connect PostHog Analytics'), 'analytics');
+  assert.equal(getConnectorConnectionIntent('Bring out Webhooks'), 'automation');
 });
 
 test('does not route ordinary coding or information requests', () => {
@@ -29,5 +34,6 @@ test('opens the connector catalogue for generic connector requests', () => {
   assert.equal(isConnectorCatalogRequest('Show me the connectors'), true);
   assert.equal(isConnectorCatalogRequest('Bring out available integrations'), true);
   assert.equal(isConnectorCatalogRequest('Connect one of the tools'), true);
+  assert.equal(isConnectorCatalogRequest('I need a connector'), true);
   assert.equal(isConnectorCatalogRequest('What are connectors?'), false);
 });
