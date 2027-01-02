@@ -67,7 +67,7 @@ test('buildInitialPlanStructure creates editable draft structure with zero inven
   assert.equal(plans[0].isFree, true);
   assert.equal(plans[0].entitlements.monthlyAiCredits, 20);
   assert.equal(plans[0].entitlements.dailyAiLimit, null);
-  assert.equal(plans[0].entitlements.creditsPerChat, 1);
+  assert.equal(plans[0].entitlements.creditsPerChat, 0.2);
   assert.equal(plans[0].entitlements.creditsPerBuild, 5);
   assert.equal(plans[1].priceMonthlyCents, null);
   assert.equal(plans[2].priceMonthlyCents, null);
