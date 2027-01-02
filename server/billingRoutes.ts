@@ -765,7 +765,8 @@ export function getActivePlanAndBalanceForUser(userId: string): {
   if (!sub || (sub.status !== 'active' && sub.status !== 'trialing' && sub.status !== 'grace_period')) {
     return { plan: null, subscription: sub, balance: null };
   }
-  const plan = billing.plans.find((p) => p.id === sub.planId) ?? null;
+  const storedPlan = billing.plans.find((p) => p.id === sub.planId) ?? null;
+  const plan = storedPlan?.isFree ? getFreePlanOrDefault([storedPlan]) : storedPlan;
   const balance = billing.usageBalances.find((b) => b.userId === userId) ?? null;
   return { plan, subscription: sub, balance };
 }
